@@ -76,7 +76,7 @@ for line in (root/"tests.jsonl").read_text().splitlines():
     name="tests/"+path.name
     add(name,path.read_bytes())
     cases.append(record["target"]["name"])
-if not {"archive","offline","folder","adatom_store","adatom_core","adatom_station"}.issubset(cases):
+if not {"archive","offline","folder","research","ocr","zotero","adatom_store","adatom_core","adatom_station"}.issubset(cases):
     raise ValueError("Missing test executables")
 script=b"""#!/bin/sh
 export PATH=/bin

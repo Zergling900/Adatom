@@ -19,10 +19,20 @@ fn station(cmd: &str, root: &Path, arg: Option<&Path>, key: Option<&str>) -> Out
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    if let Some(value) = key {
-        writeln!(p.stdin.take().unwrap(), "{value}").unwrap();
+    // A rejected volume exits before reading its pairing key. Fast guests
+    // can close the pipe before the parent has had its first time slice.
+    let written = key
+        .filter(|_| cmd == "pair")
+        .map(|value| writeln!(p.stdin.take().unwrap(), "{value}"));
+    let output = p.wait_with_output().unwrap();
+    if let Some(Err(error)) = written {
+        assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe);
+        assert!(
+            !output.status.success(),
+            "a successful pairing must read the key"
+        );
     }
-    p.wait_with_output().unwrap()
+    output
 }
 
 #[test]

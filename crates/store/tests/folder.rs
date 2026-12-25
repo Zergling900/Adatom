@@ -257,3 +257,63 @@ fn damaged_upload_does_not_hold_back_notes_and_can_recover() {
     assert_eq!(b.read_pdf(&hash).unwrap(), PDF);
     assert_eq!(a.heads().unwrap(), b.heads().unwrap());
 }
+
+// Emulate two independent desktop client mirrors. Real cloud accounts,
+// networking and OAuth never enter this contract test.
+#[test]
+fn two_independent_mirrors_survive_partial_arrival_and_local_unmount() {
+    fn replicate(a: &std::path::Path, b: &std::path::Path) {
+        fs::create_dir_all(b).unwrap();
+        for file in fs::read_dir(a).unwrap() {
+            let file = file.unwrap();
+            let to = b.join(file.file_name());
+            if file.file_type().unwrap().is_dir() {
+                replicate(&file.path(), &to);
+            } else if !to.exists() {
+                fs::copy(file.path(), to).unwrap();
+            }
+        }
+    }
+    let tmp = tempdir().unwrap();
+    let x = tmp.path().join("本机 甲");
+    let y = tmp.path().join("本机 乙");
+    fs::create_dir(&x).unwrap();
+    let mut a = Store::open(tmp.path().join("a")).unwrap();
+    let mut b = Store::open(tmp.path().join("b")).unwrap();
+    let hash = digest(PDF);
+    let doc = a
+        .import_pdf(PDF, "demo.pdf", json!({"title":"Initial"}), None)
+        .unwrap();
+    a.link_folder(&x, None).unwrap();
+    let key = a.sync_key().unwrap();
+    a.sync_once().unwrap();
+    replicate(&x, &y);
+    let part = std::path::Path::new("Adatom-v1/pdf")
+        .join(&hash)
+        .join("0.part");
+    fs::remove_file(y.join(&part)).unwrap();
+    b.link_folder(&y, Some(&key)).unwrap();
+    assert_eq!(b.sync_once().unwrap().imported, 1);
+    assert!(b.download_pdf(&hash).is_err());
+    b.pin(&hash, true).unwrap();
+    let offline = tmp.path().join("unmounted");
+    fs::rename(&y, &offline).unwrap();
+    b.edit(vec![Edit::new(
+        json!({"kind":"note","paper":doc["doc"],"text":"Second device"}),
+    )])
+    .unwrap();
+    assert!(b.sync_once().is_err());
+    assert!(!y.exists());
+    assert_eq!(b.snapshot().unwrap()["pending"], 1);
+    fs::rename(&offline, &y).unwrap();
+    replicate(&x, &y);
+    let recovered = b.sync_once().unwrap();
+    assert_eq!((recovered.published, recovered.downloaded), (1, 1));
+    replicate(&y, &x);
+    assert_eq!(a.sync_once().unwrap().imported, 1);
+    assert_eq!(a.heads().unwrap(), b.heads().unwrap());
+    assert_eq!(b.read_pdf(&hash).unwrap(), PDF);
+    b.disconnect().unwrap();
+    assert!(b.sync_once().is_err());
+    assert_eq!(b.read_pdf(&hash).unwrap(), PDF);
+}

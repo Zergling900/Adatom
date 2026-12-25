@@ -45,6 +45,17 @@ fn main() -> Result<()> {
         b.snapshot()?["available"].as_array().unwrap().is_empty(),
         "意外自动下载原文"
     );
+    if env::args_os().nth(2).as_deref() == Some(std::ffi::OsStr::new("--verify-reuse")) {
+        ensure!(vectors > 0, "需要已有向量的备份");
+        let script =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../scripts/semantic-check.mjs");
+        let status = std::process::Command::new("node")
+            .arg(script)
+            .arg(&target)
+            .arg("--reuse-only")
+            .status()?;
+        ensure!(status.success(), "新设备无法直接检索已同步向量");
+    }
     for hash in hashes.as_array().unwrap() {
         b.pin(hash.as_str().context("无效附件")?, true)?;
     }

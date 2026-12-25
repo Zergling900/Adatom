@@ -615,6 +615,45 @@ mod tests {
         );
     }
     #[test]
+    #[ignore = "public arXiv query only, requires network"]
+    fn live_arxiv_example() -> Result<()> {
+        let mut s = fixture();
+        s.provider = "arxiv".into();
+        s.query = "graphene".into();
+        let page = records(
+            &s,
+            dated("2024-06-01").unwrap(),
+            dated("2024-06-08").unwrap(),
+        )?;
+        ensure!(
+            page.items.iter().any(|entry| entry["url"]
+                .as_str()
+                .is_some_and(|url| url.contains("arxiv.org/abs/"))),
+            "未收到 arXiv 示例记录"
+        );
+        Ok(())
+    }
+    #[test]
+    #[ignore = "public journal feed only, requires network"]
+    fn live_rss_example() -> Result<()> {
+        let mut s = fixture();
+        s.provider = "rss".into();
+        s.feed = "https://rss.arxiv.org/rss/cond-mat".into();
+        let page = records(
+            &s,
+            dated("2000-01-01").unwrap(),
+            time::OffsetDateTime::now_utc().date(),
+        )?;
+        ensure!(
+            page.items
+                .iter()
+                .all(|item| item["title"].is_string() && item["authors"].is_array()),
+            "RSS 元数据不可用"
+        );
+        println!("public feed items={}", page.items.len());
+        Ok(())
+    }
+    #[test]
     #[ignore = "uses public Crossref example, requires network"]
     fn live_example() {
         let out = records(

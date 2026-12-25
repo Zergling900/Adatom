@@ -4,8 +4,13 @@ import { resolve } from "node:path";
 import { semantic } from "../src/semantic.ts";
 import { visibleRows } from "../src/model.ts";
 const dir = resolve(process.argv[2]);
+const reuseOnly = process.argv.includes("--reuse-only");
 function run(bin, args, input) {
-  const r = spawnSync(resolve("target/debug/" + bin), args, {
+  const path =
+    bin === "adatom-library"
+      ? process.env.ADATOM_CLI
+      : process.env.ADATOM_WORKER;
+  const r = spawnSync(path || resolve("target/debug/" + bin), args, {
     encoding: "utf8",
     input: JSON.stringify(input),
     maxBuffer: 128 * 1024 * 1024,
@@ -16,17 +21,23 @@ function run(bin, args, input) {
 }
 const cli = (cmd, input) => run("adatom-library", [cmd, dir], input);
 const embed = async (inputs, language) => {
+  if (reuseOnly && (inputs.length !== 1 || !queries.includes(inputs[0])))
+    throw Error("Expected cached documents");
   const res = run("adatom-apple", [], { op: "embed", inputs, language });
   if (res.error) throw Error(res.error);
   return res;
 };
-for (const query of ["tungsten surface diffusion", "helium bubble formation"]) {
+const queries = ["tungsten surface diffusion", "helium bubble formation"];
+for (const query of queries) {
   const rows = visibleRows(cli("semantic-input"));
   const { generated, matched, errors, results } = await semantic(
     rows,
     query,
     embed,
-    async (edits) => cli("store-vectors", edits),
+    async (edits) => {
+      if (reuseOnly) throw Error("Unexpected generation on receiving device");
+      return cli("store-vectors", edits);
+    },
     () => {},
   );
   console.log({
@@ -36,5 +47,10 @@ for (const query of ["tungsten surface diffusion", "helium bubble formation"]) {
     results: results.length,
     top: results[0]?.score,
   });
-  if (errors.length || !results.length) process.exitCode = 1;
+  if (
+    errors.length ||
+    !results.length ||
+    (reuseOnly && (generated || !matched))
+  )
+    process.exitCode = 1;
 }
