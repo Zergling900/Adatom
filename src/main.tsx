@@ -1,4 +1,5 @@
 import { bindDevice } from "./localKeys";
+import { Backups } from "./Backups";
 import { Profiles } from "./Profiles";
 import { LibraryHealth } from "./LibraryHealth";
 import { Discovery } from "./Discovery";
@@ -28,7 +29,6 @@ import {
   Upload,
   CheckCircle2,
   AlertCircle,
-  HardDriveDownload,
   FileSearch,
   RefreshCw,
 } from "lucide-react";
@@ -684,34 +684,6 @@ function Settings({
 }) {
   const [busy, work] = useState(false),
     [result, report] = useState("");
-  async function backup(external: boolean) {
-    work(true);
-    report("正在创建一致性快照并校验附件…");
-    try {
-      const res = await api<{
-        path: string;
-        available: number;
-        missing: number;
-        missingSources: number;
-      } | null>(external ? "backupTo" : "backup");
-      report(
-        res
-          ? "已备份 " +
-              res.available +
-              " 份本地附件。未下载 " +
-              res.missing +
-              " 份，源库缺少原件 " +
-              res.missingSources +
-              " 份。备份位置 " +
-              res.path
-          : "已取消",
-      );
-    } catch (e) {
-      report(err(e));
-    } finally {
-      work(false);
-    }
-  }
   const remaining = snap.available.filter((h) => !snap.indexed.includes(h));
   async function index() {
     work(true);
@@ -736,7 +708,12 @@ function Settings({
     }
   }
   return (
-    <Modal title="文献库设置" close={close}>
+    <Modal
+      title="文献库设置"
+      close={() => {
+        if (!busy) close();
+      }}
+    >
       <div className="formBody">
         <Profiles busy={busy} work={work} />
         <h3>本机存储</h3>
@@ -761,32 +738,11 @@ function Settings({
         <button className="plain" disabled={busy} onClick={models}>
           AI 模型、术语表与自动摘要
         </button>
-        <h3>独立备份</h3>
-        <p>
-          保存未加密的文献库快照和本机
-          PDF。建议使用可信的加密硬盘。未取得的原件无法备份。
-        </p>
-        <div className="line">
-          <button
-            disabled={busy}
-            className="plain"
-            onClick={() => backup(false)}
-          >
-            <HardDriveDownload />
-            本机备份
-          </button>
-          <button
-            disabled={busy}
-            className="plain"
-            onClick={() => backup(true)}
-          >
-            备份到…
-          </button>
-        </div>
-        <p role="status">{result}</p>
+        {result && <p role="status">{result}</p>}
+        <Backups busy={busy} work={work} />
       </div>
       <footer>
-        <button className="primary" onClick={close}>
+        <button className="primary" disabled={busy} onClick={close}>
           完成
         </button>
       </footer>

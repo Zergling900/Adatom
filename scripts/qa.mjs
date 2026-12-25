@@ -24,7 +24,8 @@ run(
     resolve("node_modules/@tauri-apps/cli/tauri.js"),
     "build",
     "--debug",
-    ...(views ? ["--features", "qa-views"] : []),
+    "--features",
+    views ? "qa-runner,qa-views" : "qa-runner",
     ...(mac ? ["--bundles", "app"] : ["--no-bundle"]),
     "--config",
     JSON.stringify({

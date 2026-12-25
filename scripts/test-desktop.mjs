@@ -34,7 +34,7 @@ try {
   for (const phase of backup
     ? [process.env.ADATOM_QA_ALL_PAGES === "1" ? "allpages" : "copy"]
     : ["first", "restart", "reopen"]) {
-    const p = spawnSync(exe, [], {
+    const p = spawnSync(exe, ["--adatom-fixture-window"], {
       env: { ...process.env, ADATOM_TEST_HOME: root, ADATOM_DIAGNOSTIC: phase },
       encoding: "utf8",
       timeout: backup ? 1200000 : 180000,
@@ -55,6 +55,7 @@ try {
         "discovery",
         "evidence",
         "health",
+        "backup",
       ]) {
         const file = name + ".png";
         if (existsSync(join(root, file)))

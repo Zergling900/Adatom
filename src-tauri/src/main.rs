@@ -7,6 +7,8 @@ mod profiles;
 #[cfg(all(debug_assertions, feature = "qa-views", target_os = "macos"))]
 mod qa;
 mod scheduler;
+#[cfg(feature = "qa-runner")]
+mod selftest;
 mod writing;
 use adatom_store::{Edit, MAX_PDF, Store};
 use anyhow::{Context, Result, ensure};
@@ -147,6 +149,16 @@ enum Action {
     ZoteroFrom,
     Backup,
     BackupTo,
+    BackupEncrypted {
+        pass: String,
+    },
+    VerifyEncrypted {
+        pass: String,
+    },
+    RestoreEncrypted {
+        name: String,
+        pass: String,
+    },
     ExportData {
         selections: Vec<adatom_store::Selection>,
     },
@@ -353,6 +365,30 @@ impl Library {
                 };
                 Ok(json!(Store::open(&self.root)?.import_zotero(&path)?))
             }
+            Action::BackupEncrypted { pass } => {
+                let Some(path) = rfd::FileDialog::new()
+                    .set_title("保存到新的 .tar.age 加密备份文件")
+                    .set_file_name(format!("Adatom-{}.tar.age", adatom_store::now()))
+                    .save_file()
+                else {
+                    return Ok(Value::Null);
+                };
+                self.lock()?.backup_encrypted(&path, pass)
+            }
+            Action::VerifyEncrypted { pass } => {
+                let Some(path) = pick_encrypted("选择要校验的加密备份") else {
+                    return Ok(Value::Null);
+                };
+                Store::verify_encrypted(&path, pass)
+            }
+            Action::RestoreEncrypted { name, pass } => {
+                let Some(path) = pick_encrypted("选择要恢复的加密备份") else {
+                    return Ok(Value::Null);
+                };
+                Ok(json!(profiles::from_encrypted(
+                    &self.base, &name, &path, pass
+                )?))
+            }
             Action::Backup => self.lock()?.backup(&self.base.join("backups")),
             Action::BackupTo => {
                 let Some(parent) = rfd::FileDialog::new()
@@ -431,6 +467,13 @@ fn lookup(doi: &str) -> Result<Value> {
         "Crossref 返回的 DOI 不匹配"
     );
     Ok(response["message"].take())
+}
+
+fn pick_encrypted(title: &str) -> Option<PathBuf> {
+    rfd::FileDialog::new()
+        .set_title(title)
+        .add_filter("Adatom 加密备份", &["age"])
+        .pick_file()
 }
 
 type Reply<T> = std::result::Result<T, String>;
@@ -532,6 +575,12 @@ async fn diagnostic(app: tauri::AppHandle, message: String) -> Reply<String> {
     if phase == "restart" && message.starts_with("capture ") {
         qa::snapshot(&app, &message[8..]).await?;
     }
+    #[cfg(feature = "qa-runner")]
+    if message.starts_with("QA OK ")
+        && let Some(bytes) = selftest::peak_bytes()
+    {
+        eprintln!("diagnostic metric app_peak_bytes={bytes}");
+    }
     eprintln!("diagnostic {message}");
     if message.starts_with("QA OK ") {
         app.exit(0);
@@ -543,6 +592,23 @@ async fn diagnostic(app: tauri::AppHandle, message: String) -> Reply<String> {
 }
 
 fn main() {
+    let context = tauri::generate_context!();
+    #[cfg(feature = "qa-runner")]
+    {
+        if !cfg!(debug_assertions) || context.config().identifier != selftest::ID {
+            eprintln!("Self-check requires a separate Adatom QA debug bundle.");
+            std::process::exit(2);
+        }
+        if !std::env::args_os().any(|a| a == "--adatom-fixture-window") {
+            selftest::start();
+        }
+        if std::env::var_os("ADATOM_TEST_HOME").is_none()
+            || std::env::var_os("ADATOM_DIAGNOSTIC").is_none()
+        {
+            eprintln!("Missing temporary test directory or check phase.");
+            std::process::exit(2);
+        }
+    }
     tauri::Builder::default()
         .setup(|app| {
             let base = if cfg!(debug_assertions) {
@@ -563,7 +629,11 @@ fn main() {
                 allowance: Arc::new(ai::Allowance::default()),
                 scheduler: Arc::new(Mutex::new(Scheduler::new(idle))),
                 store: Arc::new(Mutex::new(store)),
-                home: app.path().home_dir()?,
+                home: if cfg!(feature = "qa-runner") {
+                    base.clone()
+                } else {
+                    app.path().home_dir()?
+                },
                 root,
                 base,
             });
@@ -577,6 +647,6 @@ fn main() {
             import_pdf,
             diagnostic
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("could not start Adatom");
 }

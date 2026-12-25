@@ -72,7 +72,11 @@ sync-key-v1
 *.xlsm
 *.docx
 *.pptx
+*.age
+*.tar
 *.tar.gz
+*.tar.xz
+.adatom-*/
 *.tgz
 *.7z
 *.wasm

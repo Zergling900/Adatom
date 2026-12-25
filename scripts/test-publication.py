@@ -46,7 +46,7 @@ with tempfile.TemporaryDirectory(prefix="adatom-guard-") as scratch:
     disguised.unlink()
     expect(True)
     for name in ["sync-key-v1", "exchange.sealed", "export.csv", "paper.pdf",
-                 "library.sqlite3", "data.json", "src/private.key", "notebook.ipynb"]:
+                 "library.sqlite3", "archive.tar.age", "archive.tar", "docs.archive.age", "data.json", "src/private.key", "notebook.ipynb"]:
         path = root / name
         path.write_text("fictional data")
         git("add", name)
@@ -55,6 +55,7 @@ with tempfile.TemporaryDirectory(prefix="adatom-guard-") as scratch:
         path.unlink()
     expect(True)
     for payload in [
+        "age-encryption.org/v1\n", "AGE-SECRET-KEY-" + "X" * 60,
         "%PDF-1.7\n", "version https://git-lfs.github.com/spec/v1\noid sha256:example\n",
         "PRAGMA foreign_keys=OFF;\n", 'INSERT INTO "records" VALUES(1);\n',
         json.dumps({"schema": ".".join(["adatom", "observations", "v1"]), "records": [{"id": "sample"}]}),

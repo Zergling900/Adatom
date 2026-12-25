@@ -1,10 +1,11 @@
 [package]
 name = "adatom"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 publish = false
 
 [features]
+qa-runner = ["dep:windows-sys"]
 qa-views = ["dep:objc2-web-kit", "dep:objc2-app-kit", "dep:objc2-foundation", "dep:block2"]
 
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -15,6 +16,9 @@ block2 = {version="0.6",optional=true}
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
 base64="0.23"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", optional = true, features = ["Win32_System_ProcessStatus", "Win32_System_Threading"] }
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

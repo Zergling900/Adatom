@@ -38,8 +38,11 @@ npm run tauri -- build --bundles nsis
 
 ```bash
 scripts/bootstrap-cross.sh windows
+scripts/cross-build.sh windows-check
 scripts/cross-build.sh windows
 ```
+
+`windows-check` 使用 `qa-runner`、独立应用标识、合成输入和 debug 目标。正常构建先清除诊断环境。两者都生成前端资源，请依次运行。打包后，使用[离线自检](docs/TEST_STRATEGY.md)比较屏幕缩放及重启记录。
 
 将 `target/x86_64-pc-windows-gnullvm/release` 下的 `adatom.exe` 与同目录的 `WebView2Loader.dll` 一起使用。`adatom-library.exe`、`adatom-station.exe` 是命令行工具。
 
@@ -60,6 +63,6 @@ scripts/cross-build.sh guest-x64
 
 ## 本机构建归档
 
-分别完成三个平台的构建后运行 `scripts/package-local.sh`。包在 `releases/<版本>`。脚本只拷贝清单内的程序与说明，解压检查 Mac 签名与命令行文件，再生成 `SHA256SUMS`。目标已存在时可提供新的后缀，如 `scripts/package-local.sh verify`。构建包、调试截图、文献、数据库和机器日志由 Git 忽略。
+完成三个平台及独立 Windows 自检的构建后运行 `scripts/package-local.sh`。包在 `releases/<版本>`。脚本只拷贝清单内的程序与说明，分别制作 Mac 桌面、Mac CLI、Windows 桌面、Windows 自检及两个 Linux 归档。核对离线链接、正式和测试程序的分离、Mac 签名与命令行文件后生成 `SHA256SUMS`。目标已存在时可提供新的后缀，如 `scripts/package-local.sh verify`。构建包、调试截图、文献、数据库和机器日志由 Git 忽略。
 
 详细验收见[测试策略](docs/TEST_STRATEGY.md)和[本版结果](docs/VALIDATION.md)。遇到环境故障先区分 Vite、Swift、Rust 以及打包阶段。若需重建依赖，先保留锁文件，在独立工作树执行 `scripts/dev npm ci --offline --no-fund --no-audit`。

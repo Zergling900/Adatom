@@ -92,6 +92,11 @@ bad=0
 for test in /tests/*; do
   echo "Testing $test"
   "$test" --test-threads=2 || bad=1
+  case "$test" in
+    /tests/adatom_store-*)
+      "$test" --test-threads=1 --ignored --exact backup::portable::tests::portable_password_backup_workflow || bad=1
+      ;;
+  esac
 done
 if [ "$bad" -eq 0 ]; then echo ADATOM_LINUX_OK; else echo ADATOM_LINUX_FAILED; fi
 busybox poweroff -f

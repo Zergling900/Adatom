@@ -14,6 +14,15 @@ scripts/dev npm run qa
 - 同步覆盖单调调度、连续闲置、忙时手动合并、乱序、重复、损坏包、文件等待、分片重试、缓存释放、离线分支、墓碑、独立客户端镜像和挂载目录消失。
 - 采集和模型使用固定响应及模拟器。检查跨日重放、日期区间拆分、反馈、授权失效、输入范围、向量不兼容、证据缺失、限额和无外部调用路径。
 
+## 没有开发环境的 Windows 电脑
+
+1. 将带 `windows-x64-check.zip` 后缀的自检包解压到独立文件夹。保留同目录的 `WebView2Loader.dll`，系统需要可用的 WebView2 Runtime。日常使用请解压正式的 `windows-x64.zip`。
+2. 双击 `Adatom-check.exe`，程序用合成库启动三次。让窗口自动完成，期间不需要输入文献或口令。若从命令行运行，`Adatom-check.exe --no-pause` 不要求按回车。成功退出码为 0。
+3. 控制台显示 `first`、`restart`、`reopen` 各自的结果、耗时与应用进程峰值字节数。分别核对导入和失败恢复、选区与稿件操作、重启后状态。任一阶段超时、崩溃或缺失完成标记都按失败处理。测试结束清理临时样本，不会上传报告。
+4. 在常用的屏幕缩放设置下运行，记录 `dpr`（设备像素比）、`ink_outside_css`（实际字形超出文字层的最大边距）、`center_y_css`（纵向中心差）及 `highlight_delta_css`（跨词选区转成高亮后坐标与尺寸的最大差）。距离以 CSS 像素计量。采样使用固定的单行 PDF。进程内存不包含其他 WebView 子进程。
+
+另需在正式程序里用合成 PDF 人工检查真实拖放、跨词鼠标拖选、触控和不同 DPI 屏幕之间移动窗口。离线自检不配置云盘、真实模型、OCR 或 TeX。Mac 的隔离诊断版本可用同一启动器，在 `scripts/dev npm run qa` 后执行 `"target/debug/bundle/macos/Adatom QA.app/Contents/MacOS/adatom" --no-pause`。请勿把诊断应用当成生产应用。
+
 ## 可选集成
 
 ```bash
@@ -21,9 +30,14 @@ scripts/dev npm run qa -- --full --views
 scripts/dev cargo test --locked -p adatom installed_tools -- --ignored
 scripts/dev cargo test --locked -p adatom agents:: -- --include-ignored
 scripts/dev cargo test --locked -p adatom-station --lib live_ -- --ignored --test-threads=1
+scripts/dev cargo test --locked --release -p adatom-store --lib backup::portable -- --include-ignored --test-threads=1
 ```
 
-前两项在支持的 Mac 上使用合成文档，检查 OCR、系统模型、TeX 参考文献、五套模板、定位、导出及编译目录限制。第三项包括隔离环境中的本机 Codex 握手及两种写作协议的录制消息。末项向公开书目服务发送固定查询，可能受网络与来源限流影响，未访问个人库。
+前两项在支持的 Mac 上使用合成文档，检查 OCR、系统模型、TeX 参考文献、五套模板、定位、导出及编译目录限制。第三项包括隔离环境中的本机 Codex 握手及两种写作协议的录制消息。第四项向公开书目服务发送固定查询，可能受网络与来源限流影响，未访问个人库。
+
+最后一项在临时库跑真实口令加密、回读与恢复，另测错误口令、截断、篡改、不可覆盖、非普通条目和设备身份更新。请用 release 模式运行完整口令测试。默认离线套件只测归档解析、权限边界与界面交互。
+
+互操作复测使用[备份指南](PORTABLE_BACKUP.md)中的交互命令和独立的合成库。用系统 tar 解包后，再通过普通目录恢复。将附件与原始样本逐份比较，核对书目、阅读进度、全文索引、修订历史、库 ID 与设备 ID。不把口令、归档文件或终端日志放入仓库。
 
 ## 经授权的离线副本
 
@@ -51,7 +65,7 @@ node scripts/recognize.mjs "$LIBRARY"
 
 1. 正式构建与 `io.github.zergling900.adatom.qa` 诊断应用分开。检查构建标识、已安装应用的签名和组件可执行性。
 2. 对新版本重复执行完整性审计、空库还原和双端交换，保留上一个可用备份。
-3. [开发环境](../DEVELOPMENT.md)列出五个包的构建、两种 Linux 测试和 Windows 原生复核命令。检查分发包内没有私有配置、研究资料、测试环境与运行日志。
+3. [开发环境](../DEVELOPMENT.md)列出六个包的构建、两种 Linux 测试和 Windows 原生复核命令。检查分发包内没有私有配置、研究资料、测试环境与运行日志。
 4. 在仓库根目录用下列命令检查待推送历史，再逐项核对变更。确认目标远端、可见性和分支，保持快进更新。
 
 ```bash

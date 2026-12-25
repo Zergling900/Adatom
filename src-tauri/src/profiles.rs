@@ -90,15 +90,31 @@ pub fn list(base: &Path, current: &Path) -> Result<Value> {
     Ok(json!(profiles))
 }
 pub fn make(base: &Path, name: &str, source: Option<&Path>) -> Result<String> {
+    build_profile(base, name, |root| {
+        if let Some(src) = source {
+            Store::restore(src, root)
+        } else {
+            Store::open(root).map(drop)
+        }
+    })
+}
+
+pub fn from_encrypted(base: &Path, name: &str, source: &Path, pass: String) -> Result<String> {
+    build_profile(base, name, |root| {
+        Store::restore_encrypted(source, root, pass)
+    })
+}
+
+fn build_profile(
+    base: &Path,
+    name: &str,
+    load: impl FnOnce(&Path) -> Result<()>,
+) -> Result<String> {
     let name = validate(name)?;
     let parent = base.join("libraries");
     let work = tempfile::tempdir_in(&parent)?;
     let root = work.path().join("db");
-    if let Some(src) = source {
-        Store::restore(src, &root)?;
-    } else {
-        Store::open(&root)?;
-    }
+    load(&root)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;

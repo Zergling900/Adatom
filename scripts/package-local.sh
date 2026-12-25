@@ -35,7 +35,7 @@ codesign --verify --deep --strict "$work/unpack/Adatom.app"
 
 folder() {
   mkdir -p "$work/$1/docs"
-  cp docs/{STATION,SYNC_PROTOCOL,USER_GUIDE,RESEARCH_DATA}.md "$work/$1/docs/"
+  cp docs/{STATION,SYNC_PROTOCOL,USER_GUIDE,RESEARCH_DATA,PORTABLE_BACKUP}.md "$work/$1/docs/"
   python3 - "$work/$1/docs" <<'PY'
 from pathlib import Path
 import re, sys
@@ -71,6 +71,42 @@ Adatom · Windows 11 x64
 EOF
 (cd "$work" && /usr/bin/zip -q -X -r "$out/$win.zip" "$win")
 unzip -tq "$out/$win.zip"
+diagnostic="$prefix-windows-x64-check"
+check=target/x86_64-pc-windows-gnullvm/debug
+mkdir -p "$work/$diagnostic"
+for item in adatom.exe WebView2Loader.dll; do
+  file "$check/$item" |grep -q 'x86-64'
+done
+python3 - "$check/adatom.exe" "target/x86_64-pc-windows-gnullvm/release/adatom.exe" <<'PY'
+from pathlib import Path
+import sys
+qa, prod = (Path(x).read_bytes() for x in sys.argv[1:])
+for marker in [b"io.github.zergling900.adatom.qa", b"--adatom-fixture-window", b"synthetic offline self-check"]:
+    if marker not in qa:
+        raise SystemExit("Missing self-check marker")
+for marker in [b"--adatom-fixture-window", b"synthetic offline self-check"]:
+    if marker in prod:
+        raise SystemExit("Diagnostic code in production")
+PY
+cp "$check/adatom.exe" "$work/$diagnostic/Adatom-check.exe"
+cp "$check/WebView2Loader.dll" "$work/$diagnostic/"
+cat > "$work/$diagnostic/README.txt" <<'EOF'
+Adatom · Windows 11 x64 离线自检
+
+解压全部文件，保留同目录的 WebView2Loader.dll。需要已安装 WebView2 Runtime。
+双击 Adatom-check.exe。无须安装开发工具，无须连接 Zotero、云盘或模型。
+自检依次打开三次窗口，请等它们自己关闭。不需要拖入自己的文献。
+控制台最后显示 PASS 或 FAIL，按回车关闭。在终端可加 --no-pause 并读取退出码。
+本程序只用临时合成样本。正常完成后清理样本，不自动上传报告。
+app_peak_bytes 是应用进程的峰值工作集，不包括独立 WebView2 子进程。
+dpr 是设备像素比。ink_outside_css 表示文字超出可选层的最大边距。
+center_y_css 是文字层与绘制文字的纵向中心偏差。highlight_delta_css 是选区转成高亮后的最大坐标或尺寸偏差。以上距离均为 CSS 像素。
+自检不覆盖真实鼠标拖放、触控、云盘登录、OCR 或 TeX。已交叉编译，尚未在 Windows 实机运行。
+这是独立的合成测试程序。日常阅读和保存请使用正式包内的 adatom.exe。
+EOF
+(cd "$work" && /usr/bin/zip -q -X -r "$out/$diagnostic.zip" "$diagnostic")
+unzip -tq "$out/$diagnostic.zip"
+
 for tuple in 'linux-arm64 aarch64-unknown-linux-musl/release' 'linux-x64 x86_64-unknown-linux-musl/release' 'macos-arm64-cli release';do
   read -r platform bin <<< "$tuple"
   name="$prefix-$platform"

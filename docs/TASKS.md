@@ -9,10 +9,10 @@
 | 1.2 | PDF 拖入、指纹查重、损坏拒绝、磁盘写入错误不产生悬空书目 | `pdf.test.mjs`、`offline.rs` |
 | 1.3 | 检索、集合路径、标签、收藏、进度、书目编辑、版本与回收站 | `app.spec.tsx`、`qaInteractions.ts` |
 | 1.4 | 一键待引用、多条独立记录、补项目/章节/页码/原文/用途 | `app.spec.tsx`、`evidence.test.mjs` |
-| 1.5 | 原生桌面三次启动与多份样本。Windows GUI 已交叉编译，尚无原生窗口验证 | `scripts/qa.mjs`、`scripts/cross-build.sh` |
+| 1.5 | 原生桌面三次启动、跨词定位、回滚和内存记录。Windows GUI 和独立自检已交叉编译，尚无原生窗口验证 | `scripts/qa.mjs`、`scripts/cross-build.sh` |
 | 2.1 | 多标签、缩放旋转、选区回跳、版本保留、OCR、Markdown 笔记 | `Reader.tsx`、`qaInteractions.ts`、`ocr.rs` |
 | 2.2 | DOI 识别与预览、引文导入导出、Zotero 快照、手工与自动补件 | `scripts/check-citations.mjs`、`zotero.rs`、[格式差异](VALIDATION.md) |
-| 2.3 | 独立快照、缺件清单、恢复为新库、数据审计 | `profiles.rs`、`offline.rs`、`audit.rs` |
+| 2.3 | 普通目录和加密文件、缺件清单、恢复为新库、数据审计 | `profiles.rs`、`offline.rs`、`portable.rs`、`backups.spec.tsx`、`audit.rs` |
 | 3.1 | SyncGate、目录锁、乱序补传、幂等、并发分支、墓碑和恢复 | `crates/core`、`folder.rs` |
 | 3.2 | 统一网盘目录、认证加密、独立镜像、断线、固定与缓存。未连接真实账号 | `folder.rs`、`verify_replica.rs` |
 | 4.1 | 本地策略、摘要与翻译、外发权限、预算、证据与缺项 | `semantic.ts`、`ai.rs`、`diagnostic.ts` |

@@ -6,6 +6,44 @@ fn main() -> Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     let command = args.first().and_then(|s| s.to_str()).unwrap_or_default();
     let path = |i: usize| args.get(i).map(Path::new).context("缺少路径参数");
+    if matches!(
+        command,
+        "backup-encrypted" | "restore-encrypted" | "verify-encrypted"
+    ) {
+        use age::secrecy::{ExposeSecret, SecretString};
+        use std::io::IsTerminal;
+        anyhow::ensure!(
+            args.len() == if command == "verify-encrypted" { 2 } else { 3 },
+            "只提供路径参数，请勿把备份口令写在命令行中"
+        );
+        anyhow::ensure!(
+            std::io::stdin().is_terminal(),
+            "请输入口令，需在交互终端运行"
+        );
+        if command == "backup-encrypted" {
+            anyhow::ensure!(path(1)?.join("library.sqlite3").is_file(), "找不到文献库");
+            let store = Store::open(path(1)?)?;
+            let pass = SecretString::from(rpassword::prompt_password(
+                "新备份口令（至少 12 个字符）: ",
+            )?);
+            let again = SecretString::from(rpassword::prompt_password("再次输入口令: ")?);
+            anyhow::ensure!(
+                pass.expose_secret() == again.expose_secret(),
+                "两次输入的口令不一致"
+            );
+            println!(
+                "{}",
+                store.backup_encrypted(path(2)?, pass.expose_secret().to_owned())?
+            );
+            return Ok(());
+        }
+        let pass = rpassword::prompt_password("备份口令: ")?;
+        if command == "verify-encrypted" {
+            println!("{}", Store::verify_encrypted(path(1)?, pass)?);
+            return Ok(());
+        }
+        return Store::restore_encrypted(path(1)?, path(2)?, pass);
+    }
     if command == "restore" {
         return Store::restore(path(1)?, path(2)?);
     }
@@ -23,7 +61,7 @@ fn main() -> Result<()> {
             | "store-vectors"
     ) {
         bail!(
-            "adatom-library import-zotero LIBRARY ZOTERO | check LIBRARY | backup LIBRARY PARENT | restore BACKUP NEW_LIBRARY"
+            "adatom-library import-zotero LIBRARY ZOTERO | check LIBRARY | backup LIBRARY PARENT | restore BACKUP NEW_LIBRARY | backup-encrypted LIBRARY FILE.tar.age | verify-encrypted FILE.tar.age | restore-encrypted FILE.tar.age NEW_LIBRARY"
         );
     }
     if command != "import-zotero" && !path(1)?.join("library.sqlite3").is_file() {

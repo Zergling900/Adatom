@@ -61,7 +61,7 @@ ICONS = {
     "src-tauri/icons/icon.png": "cb2d4509e4762b62426ab63cc9545dc4e5d30d0eb411462a6c9a6db51b413cd9",
 }
 SUSPICIOUS_NAME = re.compile(
-    r"\.(?:db|db3|sqlite\d*|pdf|bib|ris|dump|csv|tsv|pem|key|sealed|parquet|jsonl)(?:\.|$)",
+    r"\.(?:db|db3|sqlite\d*|pdf|bib|ris|dump|csv|tsv|pem|key|sealed|parquet|jsonl|age|tar)(?:\.|$)",
     re.I,
 )
 PRIVATE = re.compile(
@@ -70,7 +70,7 @@ PRIVATE = re.compile(
     rb"|(?:[/]Users[/]|[/]home[/]|[A-Za-z]:\\Users\\)[^/\s\\]{2,}[/\\]"
     rb"|(?:^|\n)@(?:article|book|misc|inproceedings)\{[^\n]+,\s*\n"
     rb"|(?:^|\n)TY  - [A-Z]+\r?\n"
-    rb"|(?:^|\n)(?:%PDF-[0-9]|version https://git-lfs\.github\.com/spec/v1\b)"
+    rb"|(?:^|\n)(?:%PDF-[0-9]|age-encryption\.org/v1\b|AGE-SECRET-KEY-[A-Z0-9]+|version https://git-lfs\.github\.com/spec/v1\b)"
     rb"|(?:^|\n)(?i:PRAGMA foreign_keys[ ]*=[ ]*OFF;|INSERT INTO [^\n]{1,180} VALUES\()"
     rb'|"schema"\s*:\s*"adatom\.observations\.v1"\s*,\s*"records"\s*:\s*\['
     rb"|(?:^|\n)[A-Za-z0-9+/]{4096}"

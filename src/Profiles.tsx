@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { PassphrasePrompt } from "./Backups";
 import { invoke } from "@tauri-apps/api/core";
 import { FolderClock, LibraryBig, Plus } from "lucide-react";
 import { api, err } from "./model";
@@ -26,9 +27,11 @@ export function Profiles({
       .then(list)
       .catch((e) => tell(err(e)));
   }, []);
+  const [encrypted, setEncrypted] = useState(false);
   const current = items.find((v) => v.current);
   function begin(k: Mode) {
     choose(k);
+    setEncrypted(false);
     target(undefined);
     tell("");
     edit(
@@ -39,12 +42,14 @@ export function Profiles({
           : "",
     );
   }
-  async function apply() {
+  async function apply(pass?: string) {
     if (!mode || busy || !name.trim()) return;
     work(true);
     tell(
       mode === "restore"
-        ? "选择备份文件夹后，程序会检查文献库与每一份 PDF…"
+        ? encrypted
+          ? "选择文件后，程序会解密并校验文献库和附件…"
+          : "选择备份文件夹后，程序会检查文献库与每一份 PDF…"
         : "正在保存…",
     );
     try {
@@ -52,10 +57,13 @@ export function Profiles({
         await api("renameLibrary", { name });
         tell("已更新名称");
       } else {
-        const id = await api<string | null>("newLibrary", {
-          name,
-          restore: mode === "restore",
-        });
+        const id =
+          mode === "restore" && encrypted
+            ? await api<string | null>("restoreEncrypted", { name, pass })
+            : await api<string | null>("newLibrary", {
+                name,
+                restore: mode === "restore",
+              });
         if (!id) {
           tell("已取消选择");
           return;
@@ -133,6 +141,7 @@ export function Profiles({
           <label>
             文献库名称
             <input
+              disabled={busy}
               maxLength={64}
               value={name}
               placeholder="输入本机显示名称"
@@ -140,23 +149,52 @@ export function Profiles({
             />
           </label>
           {mode === "restore" && (
-            <small>
-              只选择您信任的 Adatom
-              备份文件夹。系统会创建独立副本，配对密钥与订阅许可需单独设置。
-            </small>
+            <>
+              <label>
+                备份类型
+                <select
+                  disabled={busy}
+                  value={encrypted ? "file" : "folder"}
+                  onChange={(e) => {
+                    setEncrypted(e.target.value === "file");
+                    tell("");
+                  }}
+                >
+                  <option value="folder">普通文件夹 · manifest.json</option>
+                  <option value="file">加密文件 · .tar.age</option>
+                </select>
+              </label>
+              <small>
+                只打开您信任的 Adatom
+                备份。恢复结果保存在新的本机库中，本机库未加密。请在切换后重新设置设备授权。
+              </small>
+            </>
           )}
-          <div className="line">
-            <button disabled={busy} onClick={() => choose(undefined)}>
-              取消
-            </button>
-            <button
-              className="primary"
-              disabled={busy || !name.trim()}
-              onClick={apply}
-            >
-              {mode === "restore" ? "选择备份并恢复" : titles[mode]}
-            </button>
-          </div>
+          {mode === "restore" && encrypted ? (
+            <PassphrasePrompt
+              busy={busy}
+              disabled={!name.trim()}
+              submit={apply}
+              cancel={() => {
+                choose(undefined);
+                tell("");
+              }}
+              submitLabel="选择文件并恢复"
+            />
+          ) : (
+            <div className="line">
+              <button disabled={busy} onClick={() => choose(undefined)}>
+                取消
+              </button>
+              <button
+                className="primary"
+                disabled={busy || !name.trim()}
+                onClick={() => apply()}
+              >
+                {mode === "restore" ? "选择备份并恢复" : titles[mode]}
+              </button>
+            </div>
+          )}
         </div>
       )}
       {select && (

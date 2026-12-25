@@ -1678,3 +1678,34 @@ dialog.wide:has(.evidenceLayout) {
     padding: 12px 20px;
   }
 }
+
+.backups {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  border-top: 1px solid var(--line);
+  padding: 15px 0 3px;
+}
+.backups p,
+.backups h3 {
+  margin: 0;
+}
+.backups details {
+  font-size: 13px;
+}
+.backups details p {
+  margin: 10px 0;
+}
+.backups summary {
+  cursor: pointer;
+  line-height: 2.2;
+}
+.backups .line {
+  flex-wrap: wrap;
+}
+.backupPass [role="alert"] {
+  color: #9f301a;
+}
+.profilePrompt .backupPass {
+  padding: 0;
+}

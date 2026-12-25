@@ -45,7 +45,7 @@ struct Guest {
                 monitor.done = true
             }
         }
-        let deadline = Date().addingTimeInterval(120)
+        let deadline = Date().addingTimeInterval(300)
         while !monitor.done && deadline.timeIntervalSinceNow > 0 {
             RunLoop.main.run(until: Date().addingTimeInterval(0.10))
         }

@@ -34,6 +34,7 @@ pub async fn snapshot(app: &tauri::AppHandle, name: &str) -> Reply<()> {
             | "discovery"
             | "evidence"
             | "health"
+            | "backup"
     ) {
         return Err("invalid QA shot name".into());
     }

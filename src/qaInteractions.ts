@@ -130,6 +130,51 @@ export async function templatesCheck(papers: Article[]) {
     await trace("typeset " + name);
   }
 }
+// The fixture has exactly one line of black type on a white page. Compare
+// its painted pixels with the text layer independently of saved highlights.
+function sampleInk(span: HTMLElement) {
+  const canvas = document.querySelector<HTMLCanvasElement>(".paper canvas")!;
+  const frame = canvas.getBoundingClientRect(),
+    line = span.getBoundingClientRect();
+  const w = canvas.width,
+    h = Math.ceil(canvas.height / 4);
+  const data = canvas.getContext("2d")!.getImageData(0, 0, w, h).data;
+  let x0 = w,
+    x1 = -1,
+    y0 = h,
+    y1 = -1;
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const p = (y * w + x) * 4;
+      if (data[p + 3] < 180 || data[p] + data[p + 1] + data[p + 2] > 380)
+        continue;
+      x0 = Math.min(x0, x);
+      x1 = Math.max(x1, x);
+      y0 = Math.min(y0, y);
+      y1 = Math.max(y1, y);
+    }
+  if (x1 <= x0 || y1 <= y0 || line.height <= 0)
+    throw Error("missing painted text");
+  const left = frame.left + (x0 * frame.width) / w,
+    right = frame.left + ((x1 + 1) * frame.width) / w;
+  const top = frame.top + (y0 * frame.height) / canvas.height,
+    bottom = frame.top + ((y1 + 1) * frame.height) / canvas.height;
+  return {
+    outside: Math.max(
+      0,
+      line.left - left,
+      right - line.right,
+      line.top - top,
+      bottom - line.bottom,
+    ),
+    centerY: (line.top + line.bottom - top - bottom) / 2,
+    height: line.height,
+  };
+}
+function relative(rect: DOMRect) {
+  const page = query(".paper")!.getBoundingClientRect();
+  return [rect.left - page.left, rect.top - page.top, rect.width, rect.height];
+}
 export async function interact() {
   const problems = new Set<string>();
   const observer = new MutationObserver(() => {
@@ -178,6 +223,58 @@ export async function interact() {
     query(".health")?.textContent?.includes("已逐份核对 1 份 PDF"),
   );
   await shot("health");
+  await button("加密备份", "dialog[open]");
+  await until(
+    "two masked passphrase fields",
+    () =>
+      document.querySelectorAll(".backupPass input[type=password]").length ===
+      2,
+  );
+  if (
+    !document.querySelector<HTMLButtonElement>(
+      ".backupPass button[type=submit]",
+    )?.disabled
+  )
+    throw Error("empty password accepted");
+  query(".backupPass")?.scrollIntoView({ block: "center" });
+  await shot("backup");
+  const fields = Array.from(
+    document.querySelectorAll<HTMLInputElement>(".backupPass input"),
+  );
+  for (const field of fields) {
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )!.set!.call(field, "demo passphrase example");
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  await until(
+    "matching passphrases",
+    () =>
+      !document.querySelector<HTMLButtonElement>(
+        ".backupPass button[type=submit]",
+      )?.disabled,
+  );
+  await button("取消", ".backupPass");
+  await button("校验加密文件", "dialog[open]");
+  await until(
+    "single verification field",
+    () =>
+      document.querySelectorAll(".backupPass input[type=password]").length ===
+      1,
+  );
+  if (document.querySelector<HTMLInputElement>(".backupPass input")!.value)
+    throw Error("passphrase carried over");
+  await button("取消", ".backupPass");
+  await button("从备份恢复", ".profiles");
+  const source = document.querySelector<HTMLSelectElement>(".profiles select")!;
+  source.value = "file";
+  source.dispatchEvent(new Event("change", { bubbles: true }));
+  await until("encrypted restore", () =>
+    query(".profiles .backupPass input[type=password]"),
+  );
+  await button("取消", ".profiles .backupPass");
+  await trace("portable backup controls and restore mode");
   await click('dialog[open] button[aria-label="关闭对话框"]');
   await button("证据表", ".sidebar");
   await until(
@@ -241,14 +338,37 @@ export async function interact() {
   const span = await until("text span", () => query(".paper .textLayer span"));
   const range = document.createRange();
   range.setStart(span.firstChild!, 0);
-  range.setEnd(span.firstChild!, 6);
+  range.setEnd(span.firstChild!, 13);
+  if (range.toString() !== "Adatom sample")
+    throw Error("multi-word selection mismatch");
+  const ink = sampleInk(span);
+  const picked = relative(range.getBoundingClientRect());
   const selection = getSelection()!;
   selection.removeAllRanges();
   selection.addRange(range);
   document.dispatchEvent(new Event("selectionchange"));
   await until("annotation", () => query(".clipBar"));
   await button("高亮", ".clipBar");
-  await until("mark", () => query(".mark.highlight"));
+  const highlight = await until("mark", () => query(".mark.highlight"));
+  const saved = relative(highlight.getBoundingClientRect());
+  const delta = Math.max(...saved.map((n, i) => Math.abs(n - picked[i])));
+  await trace(
+    "metric dpr=" +
+      window.devicePixelRatio.toFixed(2) +
+      " ink_outside_css=" +
+      ink.outside.toFixed(2) +
+      " center_y_css=" +
+      ink.centerY.toFixed(2) +
+      " highlight_delta_css=" +
+      delta.toFixed(2),
+  );
+  if (
+    !Number.isFinite(ink.outside + ink.centerY + delta) ||
+    ink.outside > Math.max(3, ink.height * 0.2) ||
+    Math.abs(ink.centerY) > ink.height * 0.35 ||
+    delta > 2
+  )
+    throw Error("text layer or saved rectangle out of tolerance");
   await click('button[title="旋转 90°"]');
   await click('button[title="放大"]');
   await wait(320);
@@ -323,7 +443,7 @@ export async function interact() {
     !selectRows(snap.revisions, "manuscript")[0].data.tex.includes("Demo:W110")
   )
     throw Error("writer failed to save");
-  if (selectRows(snap.revisions, "mark")[0].data.text !== "Adatom")
+  if (selectRows(snap.revisions, "mark")[0].data.text !== "Adatom sample")
     throw Error("mark text mismatch");
   if (snap.progress[0]?.page !== 1 || snap.progress[0]?.zoom !== 125)
     throw Error("progress not saved by reader");

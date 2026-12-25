@@ -4,14 +4,32 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p .tools/guest .tools/cross
 case "$1" in
-windows)
+windows|windows-check)
 source scripts/env.sh
 export PATH="$PWD/.tools/mingw/bin:$PATH"
 export CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_LINKER=x86_64-w64-mingw32-clang
 export CC_x86_64_pc_windows_gnullvm=x86_64-w64-mingw32-clang
 export AR_x86_64_pc_windows_gnullvm=x86_64-w64-mingw32-ar
 export CARGO_BUILD_JOBS=5
-unset VITE_ADATOM_QA
+unset VITE_ADATOM_QA VITE_ADATOM_PORTABLE_QA ADATOM_TEST_HOME ADATOM_DIAGNOSTIC TAURI_CONFIG
+if [ "$1" = windows-check ];then
+  export VITE_ADATOM_QA=1 VITE_ADATOM_PORTABLE_QA=1
+  export TAURI_CONFIG='{"identifier":"io.github.zergling900.adatom.qa","productName":"Adatom QA"}'
+  npm run build > .tools/win-check-assets.log 2>&1 || { tail -20 .tools/win-check-assets.log;exit 1; }
+  cargo build --locked --offline -p adatom --features qa-runner,tauri/custom-protocol --target x86_64-pc-windows-gnullvm >.tools/win-check-build.log 2>&1 || { tail -34 .tools/win-check-build.log|cut -c1-240;exit 1; }
+  check=target/x86_64-pc-windows-gnullvm/debug
+  file "$check/adatom.exe" "$check/WebView2Loader.dll"
+  test -s "$check/WebView2Loader.dll"
+  python3 - "$check/adatom.exe" <<'PY'
+import sys
+from pathlib import Path
+binary = Path(sys.argv[1]).read_bytes()
+for marker in [b"io.github.zergling900.adatom.qa",b"--adatom-fixture-window",b"synthetic offline self-check"]:
+    if marker not in binary:
+        raise SystemExit("Wrong diagnostic build")
+PY
+  exit 0
+fi
 npm run build > .tools/win-assets.log 2>&1 || { tail -20 .tools/win-assets.log;exit 1; }
 cargo build --locked --offline -p adatom -p adatom-station -p adatom-store --release --features tauri/custom-protocol --target x86_64-pc-windows-gnullvm >.tools/win-release.log 2>&1 || { tail -40 .tools/win-release.log | cut -c1-300; exit 1; }
 file target/x86_64-pc-windows-gnullvm/release/*.exe
@@ -52,5 +70,5 @@ grep -E 'Linux|test result:|ADATOM_|failed|FAILED' ".tools/guest/serial-$arch.lo
 grep -q ADATOM_LINUX_OK ".tools/guest/serial-$arch.log"
 fi
 ;;
-*) echo 'usage: scripts/cross-build.sh windows|linux|guest|guest-x64';exit 1;;
+*) echo 'usage: scripts/cross-build.sh windows|windows-check|linux|guest|guest-x64';exit 1;;
 esac

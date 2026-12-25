@@ -29,7 +29,7 @@ export async function diagnose() {
       );
       await check(
         "marks and manuscript persist",
-        selectRows(snap.revisions, "mark")[0]?.data.text === "Adatom" &&
+        selectRows(snap.revisions, "mark")[0]?.data.text === "Adatom sample" &&
           selectRows(snap.revisions, "manuscript")[0]?.data.tex.includes(
             "Demo:W110",
           ),
@@ -121,6 +121,23 @@ export async function diagnose() {
     }
     if (phase === "first") {
       await check("empty", snap.revisions.length === 0);
+      let rejected = false;
+      try {
+        await importPDF(
+          new File([new Uint8Array([1, 2, 3, 4, 5])], "invalid.pdf", {
+            type: "application/pdf",
+          }),
+        );
+      } catch {
+        rejected = true;
+      }
+      const empty = await api<Snapshot>("snapshot");
+      await check(
+        "damaged input leaves no data",
+        rejected &&
+          empty.revisions.length === 0 &&
+          empty.available.length === 0,
+      );
       const file = new File([sample()], "demo.pdf", {
         type: "application/pdf",
       });
@@ -131,6 +148,35 @@ export async function diagnose() {
       );
       const duplicate = await importPDF(file);
       await check("dedup", duplicate.duplicate);
+      const before = await api<Snapshot>("snapshot");
+      rejected = false;
+      try {
+        await api("save", {
+          edits: [
+            create({
+              kind: "note",
+              paper: imported.doc,
+              text: "rollback sample",
+            }),
+            create({
+              kind: "note",
+              paper: crypto.randomUUID(),
+              text: "nonexistent paper",
+            }),
+          ],
+        });
+      } catch {
+        rejected = true;
+      }
+      const after = await api<Snapshot>("snapshot");
+      await check(
+        "failed batch rolled back",
+        rejected &&
+          before.revisions.length === after.revisions.length &&
+          before.pending === after.pending &&
+          selectRows(after.revisions, "note").length === 0,
+      );
+
       await api("progress", {
         hash: imported.hash,
         page: 2,
