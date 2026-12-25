@@ -43,6 +43,7 @@ import {
 import { mergeTerms, type Term } from "./personalTerms";
 import {
   threads,
+  historyEvent,
   saveThread,
   rememberChats,
   setRememberChats,
@@ -96,6 +97,7 @@ export const scopes: Record<Scope, string> = {
 };
 export type ChatSeed = {
   thread?: string;
+  temporary?: boolean;
   provider: Provider;
   items: Message[];
   useHistory: boolean;
@@ -135,6 +137,8 @@ export function useAssistant(props: AssistantProps) {
     () => props.seed?.thread ?? crypto.randomUUID(),
   );
   const [remember, rememberLocally] = useState(rememberChats);
+  const [temporary, makeTemporary] = useState(props.seed?.temporary ?? false);
+  const [shared, markShared] = useState(false);
   const [provider, pick] = useState<Provider>(props.seed?.provider ?? "codex");
   const [useHistory, includeHistory] = useState(props.seed?.useHistory ?? true);
   const [writingScope, setWritingScope] = useState<Scope>("auto");
@@ -194,13 +198,33 @@ export function useAssistant(props: AssistantProps) {
     [],
   );
   useEffect(() => {
-    if (!remember || !items.length) return;
+    function refresh(e?: Event) {
+      try {
+        markShared(!!threads().find((t) => t.id === thread)?.shared);
+        if (
+          (e as CustomEvent | undefined)?.detail?.detached?.includes(thread)
+        ) {
+          revoke();
+          fail(
+            "其他设备已更新或停止同步这段对话。当前窗口只在本机继续，请从历史中查看同步版本。",
+          );
+        }
+      } catch (e) {
+        fail(err(e));
+      }
+    }
+    refresh();
+    window.addEventListener(historyEvent, refresh);
+    return () => window.removeEventListener(historyEvent, refresh);
+  }, [thread]);
+  useEffect(() => {
+    if (!remember || temporary || !items.length) return;
     try {
       saveThread(thread, provider, items);
     } catch (e) {
       fail("本机会话保存失败，当前窗口可继续。 " + err(e));
     }
-  }, [items, provider, thread, remember]);
+  }, [items, provider, thread, remember, temporary]);
   useEffect(() => {
     revoke();
     addReading([]);
@@ -252,8 +276,9 @@ export function useAssistant(props: AssistantProps) {
     approve(undefined);
     report("");
   }
-  function clear() {
+  function clear(asTemporary = false) {
     if (committing) return;
+    makeTemporary(asTemporary);
     if (phase || pending) stop();
     stopped.current = last.current;
     changeThread(crypto.randomUUID());
@@ -396,6 +421,7 @@ export function useAssistant(props: AssistantProps) {
           throw Error("项目已变化，未创建新稿。");
         const seed: ChatSeed = {
           thread,
+          temporary,
           provider,
           useHistory,
           reviewAll,
@@ -745,7 +771,7 @@ export function useAssistant(props: AssistantProps) {
       {
         id,
         question: prompt,
-        ephemeral: !remember,
+        ephemeral: temporary || !remember,
         provider:
           providers[provider] +
           (import.meta.env.VITE_ADATOM_QA === "1" ? " · 模拟" : ""),
@@ -845,6 +871,8 @@ export function useAssistant(props: AssistantProps) {
   return {
     provider,
     thread,
+    temporary,
+    shared,
     remember,
     savePreference,
     threads,

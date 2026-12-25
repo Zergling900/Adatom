@@ -505,3 +505,56 @@ test("a scoped index lookup proposes only matching pages and can be declined wit
   expect(app.messages).toHaveLength(1);
   expect(app.messages[0]).not.toContain("Unquoted original page 3");
 });
+
+test("manually share one saved thread, ask a temporary reading question and return without a trace of it", async () => {
+  const app = fixture();
+  app.replies.push(
+    "Initial draft answer",
+    "Confidential sample response",
+    "Continue the draft",
+  );
+  await app.send("Discuss the paper");
+  await app.click("仅发送本轮");
+  await screen.findByText("Initial draft answer");
+  await app.click("历史对话");
+  const box = (await screen.findByLabelText(
+    "同步对话 Discuss the paper",
+  )) as HTMLInputElement;
+  expect(box.checked).toBe(false);
+  fireEvent.click(box);
+  expect(threads()[0].shared).toBeTruthy();
+  await app.click("关闭");
+  await screen.findByText("已选同步");
+  await app.click("新建对话");
+  await app.click("临时对话");
+  app.view(reading());
+  await screen.findByText("临时对话");
+  await app.send("One-off lookup");
+  await screen.findByText("仅发送本轮");
+  expect(payload().recentConversation).toEqual([]);
+  await app.click("仅发送本轮");
+  await screen.findByText("Confidential sample response");
+  app.view();
+  await screen.findByText("Confidential sample response");
+  expect(threads()).toHaveLength(1);
+  expect(localStorage.getItem(localKey("conversations"))).not.toMatch(
+    /One-off|Confidential sample response/,
+  );
+  await app.click("历史对话");
+  fireEvent.click(await screen.findByText("Discuss the paper"));
+  await screen.findByText("Initial draft answer");
+  expect(screen.queryByText("Confidential sample response")).toBeNull();
+  await app.send("Continue");
+  await screen.findByText("仅发送本轮");
+  expect(payload().recentConversation).toHaveLength(1);
+  expect(JSON.stringify(payload())).not.toMatch(
+    /Confidential sample response|One-off lookup/,
+  );
+  await app.click("仅发送本轮");
+  await screen.findByText("Continue the draft");
+  expect(threads()[0].items).toHaveLength(2);
+  expect(threads()[0].shared).toBeTruthy();
+  await app.click("历史对话");
+  fireEvent.click(await screen.findByLabelText("同步对话 Discuss the paper"));
+  expect(threads()[0].shared).toBeUndefined();
+});

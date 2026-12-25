@@ -84,6 +84,8 @@ try {
         "intent",
         "ai",
         "chat-history",
+        "personal-sync",
+        "temporary-chat",
         "notes",
         "discovery",
         "evidence",

@@ -14,7 +14,8 @@
 | 2.2 | DOI 识别与预览、引文导入导出、Zotero 快照、手工与自动补件 | `scripts/check-citations.mjs`、`zotero.rs`、[格式差异](VALIDATION.md) |
 | 2.3 | 普通目录和加密文件、缺件清单、恢复为新库、数据审计 | `profiles.rs`、`offline.rs`、`portable.rs`、`backups.spec.tsx`、`audit.rs` |
 | 3.1 | SyncGate、目录锁、乱序补传、幂等、并发分支、墓碑和恢复 | `crates/core`、`folder.rs` |
-| 3.2 | 统一网盘目录、认证加密、独立镜像、断线、固定与缓存。未连接真实账号 | `folder.rs`、`verify_replica.rs` |
+| 3.2 | 统一网盘目录、认证加密、独立镜像、断线、固定与缓存。自动化检查使用独立临时目录 | `folder.rs`、`verify_replica.rs` |
+| 3.3 | 手选问答、临时对话、独立的词典同步、目录用量、离线续写分支与恢复隔离 | `personal.rs`、`personal.spec.tsx`、`chat.spec.tsx`、`qaInteractions.ts`、[同步协议](SYNC_PROTOCOL.md) |
 | 4.1 | 本地策略、摘要与翻译、外发权限、预算、证据与缺项 | `semantic.ts`、`ai.rs`、`diagnostic.ts` |
 | 4.2 | 版本化向量、维度检查、跨端复用、关键词降级 | `semantic-check.mjs`、`verify_replica.rs --verify-reuse` |
 | 4.3 | [PDF 划词](TRANSLATION.md)、系统语言包、材料学示例与本机覆盖、按次 Google 对照 | `translation.test.mjs`、`translation.spec.tsx`、`translation.rs`、`qaInteractions.ts` |

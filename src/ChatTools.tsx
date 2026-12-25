@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { historyEvent, selectThread } from "./chatHistory";
 import { Check, History, Search, Trash2, Undo2 } from "lucide-react";
 import { Modal } from "./Forms";
 import { err } from "./model";
@@ -24,14 +25,29 @@ export function ChatHistory({ ui, close }: { ui: UI; close: () => void }) {
     }
   });
   const [query, filter] = useState("");
+  useEffect(() => {
+    const refresh = () => {
+      try {
+        update(ui.threads());
+        remove("");
+      } catch (e) {
+        fail(err(e));
+      }
+    };
+    window.addEventListener(historyEvent, refresh);
+    return () => window.removeEventListener(historyEvent, refresh);
+  }, []);
   const [removing, remove] = useState("");
-  const matches = chats.filter((t) =>
-    [
-      t.title,
-      providers[t.provider],
-      ...t.items.flatMap((m) => [m.question, m.answer]),
-    ].some((v) => v.toLowerCase().includes(query.toLowerCase().trim())),
-  );
+  const matches = chats
+    .slice()
+    .sort((a, b) => Number(!!b.shared) - Number(!!a.shared))
+    .filter((t) =>
+      [
+        t.title,
+        providers[t.provider],
+        ...t.items.flatMap((m) => [m.question, m.answer]),
+      ].some((v) => v.toLowerCase().includes(query.toLowerCase().trim())),
+    );
   return (
     <Modal title="历史对话" close={close}>
       <div className="formBody">
@@ -49,6 +65,11 @@ export function ChatHistory({ ui, close }: { ui: UI; close: () => void }) {
             }}
           />
         </label>
+        <small className="syncHint">
+          已选 {chats.filter((t) => t.shared).length}{" "}
+          个。勾选后同步已有及后续问答，最多最近 24
+          轮，可能含原文。请在各设备的“同步与冲突管理”中开启。取消勾选后保留各设备的本机记录。
+        </small>
         {ui.hasReview && <small>请先处理待审修改，再切换对话。</small>}
         {ui.question && (
           <small>切换前请留意，未发出的输入和附件不会保存。</small>
@@ -75,8 +96,31 @@ export function ChatHistory({ ui, close }: { ui: UI; close: () => void }) {
                       {new Date(t.updated).toLocaleString()} · {t.items.length}{" "}
                       轮
                     </small>
+                    {!!t.shared && (
+                      <small className="lastReply">
+                        {t.items.at(-1)?.answer?.slice(0, 64)}
+                      </small>
+                    )}
                   </span>
                 </button>
+                <label className="check shareToggle">
+                  <input
+                    type="checkbox"
+                    aria-label={"同步对话 " + t.title}
+                    checked={!!t.shared}
+                    disabled={!ui.remember && !t.shared}
+                    onChange={(e) => {
+                      try {
+                        update(selectThread(t.id, e.target.checked, t.updated));
+                        fail("");
+                        remove("");
+                      } catch (e) {
+                        fail(err(e));
+                      }
+                    }}
+                  />
+                  同步
+                </label>
                 <button
                   aria-label={
                     (removing === t.id ? "确认删除对话 " : "删除对话 ") +
@@ -108,7 +152,7 @@ export function ChatHistory({ ui, close }: { ui: UI; close: () => void }) {
           )}
         </div>
         <small>
-          只保存在本机当前文献库。切回时不会发送消息，也不会恢复附件、操作或直发权限。新内容较多时，最早的记录会自动移除。
+          未选对话只在本机保存。切回时不会发送消息，也不会恢复附件、操作或直发权限。用“＋”开临时对话可跳过历史。
         </small>
       </div>
       <footer>

@@ -10,6 +10,7 @@ import {
 } from "./model";
 import { draft, prepare, templates, type Template } from "./writing";
 import { openPDF, pageText } from "./pdf";
+import { threads } from "./chatHistory";
 
 // Synthetic replies for the isolated diagnostic WebView only. The Rust QA
 // backend separately refuses real writing requests, including when this queue is empty.
@@ -686,6 +687,9 @@ export async function interact() {
   await until("history list", () =>
     query(".threadRow b")?.textContent?.includes("写作时先讨论"),
   );
+  await click(".threadRow .shareToggle input");
+  if (threads().filter((t) => t.shared).length !== 1)
+    throw Error("chat selection did not persist");
   await shot("chat-history");
   await click(".threadRow button");
   await until("history restored", () =>
@@ -707,6 +711,23 @@ export async function interact() {
   await trace(
     "shared chat, reading selection and pages, dictionary approval, history switch, no attachment replay",
   );
+  await click('.chatHeader button[title="新建对话"]');
+  await button("临时对话", "dialog[open]");
+  reply("这是一条临时回答。");
+  await chatMessage("仅此窗口的临时提问");
+  const temporary = await chatPayload();
+  if (temporary.recentConversation.length)
+    throw Error("temporary chat inherited earlier context");
+  await button("仅发送本轮", "dialog[open]");
+  await until("temporary answer", () =>
+    query(".writerChat")?.textContent?.includes("这是一条临时回答"),
+  );
+  await shot("temporary-chat");
+  await click('.chatHeader button[title="新建对话"]');
+  await button("新建对话", "dialog[open]");
+  if (JSON.stringify(threads()).includes("仅此窗口的临时提问"))
+    throw Error("temporary answer persisted");
+  await trace("temporary discussion excluded from the local archive");
   await button("打开文件夹", ".writer .tools");
   await until(
     "working directory",
@@ -1151,6 +1172,53 @@ export async function interact() {
   await click('button[title="每日发现"]');
   await shot("discovery");
   await click('dialog[open] button[aria-label="关闭对话框"]');
+  await click('button[aria-label="同步与冲突管理"]');
+  await click(".syncForm input[type=checkbox]");
+  await button("选择父目录并连接", "dialog[open]");
+  await until("paired and opt in off", () =>
+    query(".personalSync input:not(:disabled)"),
+  );
+  if (query(".personalSync input:checked"))
+    throw Error("unexpected automatic sharing");
+  await click(
+    '.personalSync input[aria-label="同步手动选中的对话"]:not(:disabled)',
+  );
+  await until("chat enrolled", () =>
+    query(
+      '.personalSync input[aria-label="同步手动选中的对话"]:checked:not(:disabled)',
+    ),
+  );
+  await click('.personalSync input[aria-label="同步个人词典"]:not(:disabled)');
+  await until("dictionary enrolled", () =>
+    query(
+      '.personalSync input[aria-label="同步个人词典"]:checked:not(:disabled)',
+    ),
+  );
+  await button("立即同步", "dialog[open]");
+  await until(
+    "encrypted personal copies",
+    () => document.querySelectorAll(".personalSync label small").length === 2,
+    20000,
+  );
+  await shot("personal-sync");
+  const copies = await api<{ copies: { rows: unknown[] }[] }>(
+    "personalCopies",
+    { kind: "chats" },
+  );
+  const printed = JSON.stringify(copies);
+  if (
+    copies.copies.length !== 1 ||
+    copies.copies[0].rows.length !== 1 ||
+    !printed.includes("两页都给出") ||
+    printed.includes("仅此窗口的临时提问") ||
+    printed.includes("main.tex") ||
+    printed.includes("Adatom sample page")
+  )
+    throw Error("personal sync did not match selection");
+  await button("关闭", "dialog[open]");
+  await trace(
+    "selective encrypted sync, terms and visible sizes in a temporary exchange directory",
+  );
   observer.disconnect();
   if (problems.size) throw Error([...problems].join(" ").slice(0, 500));
   await trace("native UI selection, progress write, intent and writer");

@@ -2,6 +2,8 @@
 
 当前工具链使用 Node 24.24.0、Rust 1.101.0、Tauri 2、React 19、TypeScript 7 和 PDF.js 6。依赖以 `package-lock.json` 与 `Cargo.lock` 为准。工程根目录执行命令。macOS 下 `scripts/dev` 设置项目内的 Node、Cargo、rustup 和 npm 缓存目录，无需改动用户登录配置。交互式使用可以 `source scripts/env.sh`。
 
+选择性同步的本机合并代码使用现有前端依赖。`adatom-store` 直接引用锁文件中已有的 `flate2`。验证时使用单独的合成文献库和临时目录，参见[可复现测试](docs/TEST_STRATEGY.md)。
+
 ## Apple Silicon Mac
 
 需要 Command Line Tools 和可用的 Swift 编译器。首次引导联网下载工具及锁定依赖。只在缓存已完整的环境使用离线安装。

@@ -52,6 +52,13 @@ export async function diagnose() {
             ),
           ),
       );
+      await check(
+        "only selected chat retained for sync",
+        !!snap.personalSync?.terms &&
+          !!snap.personalSync?.chats &&
+          threads().filter((t) => t.shared).length === 1 &&
+          !JSON.stringify(threads()).includes("仅此窗口的临时提问"),
+      );
       await check("QA OK reopen");
       return;
     }

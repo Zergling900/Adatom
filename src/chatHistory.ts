@@ -1,4 +1,5 @@
 import { localKey } from "./localKeys.ts";
+import { localBook, uuid, writeList } from "./personalReplica.ts";
 import type { Provider } from "./assistantPlan.ts";
 import type { Message } from "./useAssistant.ts";
 import type { CitationSource } from "./ProjectData.tsx";
@@ -7,16 +8,17 @@ export type Thread = {
   id: string;
   updated: number;
   title: string;
+  shared?: string;
   provider: Provider;
   items: Message[];
 };
-const historyKey = () => localKey("conversations");
+export const historyEvent = "adatom-history-refresh";
 const preference = () => localKey("rememberChats");
 const providerName = { codex: "Codex", agy: "Gemini" };
 const validString = (v: unknown): v is string =>
   typeof v === "string" && !!v.trim();
 
-function source(v: CitationSource): CitationSource {
+export function source(v: CitationSource): CitationSource {
   if (
     !v ||
     !validString(v.doc) ||
@@ -32,14 +34,21 @@ function source(v: CitationSource): CitationSource {
 
 // Only completed text and the references needed to recheck a future send.
 // A transcript is never an executable plan, an attachment cache or a grant.
-function transcript(items: Message[], provider: Provider): Message[] {
+function transcript(
+  items: Message[],
+  provider: Provider,
+  stored = false,
+): Message[] {
   return items
     .filter(
       (m) =>
         m &&
         !m.error &&
         !m.ephemeral &&
-        (m.status === "done" || m.status === "review" || m.history === true) &&
+        (m.status === "done" ||
+          m.status === "review" ||
+          (stored && m.status === "cancelled") ||
+          m.history === true) &&
         validString(m.question) &&
         validString(m.answer) &&
         validString(m.provider),
@@ -62,15 +71,15 @@ function transcript(items: Message[], provider: Provider): Message[] {
 }
 
 export function threads(): Thread[] {
-  const raw = localStorage.getItem(historyKey());
-  if (!raw) return [];
-  const entries: Thread[] = JSON.parse(raw);
-  if (!Array.isArray(entries)) throw Error("本机对话列表不可用");
-  return entries.map((t) => {
+  const book = localBook<Thread>("conversations");
+  const entries = Array.isArray(book) ? book : book.data;
+  return entries.map((t, i) => {
     if (
       !t ||
       !validString(t.id) ||
       !validString(t.title) ||
+      (t.shared !== undefined && !uuid(t.shared)) ||
+      !!t.shared !== (!Array.isArray(book) && !!book.marks[i]) ||
       !Number.isSafeInteger(t.updated) ||
       (t.provider !== "codex" && t.provider !== "agy") ||
       !Array.isArray(t.items)
@@ -79,9 +88,10 @@ export function threads(): Thread[] {
     return {
       id: t.id,
       title: t.title,
+      ...(t.shared ? { shared: t.shared } : {}),
       updated: t.updated,
       provider: t.provider,
-      items: transcript(t.items, t.provider),
+      items: transcript(t.items, t.provider, true),
     };
   });
 }
@@ -94,11 +104,38 @@ export function rememberChats() {
 }
 export function setRememberChats(on: boolean) {
   localStorage.setItem(preference(), on ? "on" : "off");
+  window.dispatchEvent(new Event("adatom-chat-preference"));
+}
+function storeHistory(next: Thread[]) {
+  writeList(
+    "conversations",
+    next.map(({ id, title, shared, updated, provider, items }) => ({
+      id,
+      title,
+      ...(shared ? { shared } : {}),
+      updated,
+      provider,
+      items,
+    })),
+    (t) => !!t.shared,
+    next.some((t) => !!t.shared),
+  );
+}
+export function selectThread(id: string, on: boolean, updated: number) {
+  const list = threads();
+  const target = list.find((t) => t.id === id);
+  if (!target || target.updated !== updated)
+    throw Error("对话已变化，请重新选择");
+  if (on && !rememberChats()) throw Error("请先在聊天设置中开启本机保存");
+  if (on && !target.shared) target.shared = crypto.randomUUID();
+  if (!on) delete target.shared;
+  storeHistory(list);
+  window.dispatchEvent(new Event(historyEvent));
+  return list;
 }
 export function removeThread(id: string) {
   const next = threads().filter((t) => t.id !== id);
-  if (next.length) localStorage.setItem(historyKey(), JSON.stringify(next));
-  else localStorage.removeItem(historyKey());
+  storeHistory(next);
   return next;
 }
 
@@ -121,16 +158,22 @@ export function saveThread(
   )
     return;
   const next = [
-    { id, provider, title, updated: Date.now(), items },
+    {
+      id,
+      title,
+      ...(prior?.shared ? { shared: prior.shared } : {}),
+      updated: Date.now(),
+      provider,
+      items,
+    },
     ...list.filter((t) => t.id !== id),
-  ].slice(0, 32);
-  // Leave WebView storage room for unsaved manuscript drafts. Drop the
-  // oldest sessions first and never strip source provenance from a turn.
-  while (JSON.stringify(next).length > 750_000) {
-    if (next.length === 1) {
-      if (items.length <= 1) throw Error("本次对话过长，仅保留在当前窗口");
-      items.shift();
-    } else next.pop();
+  ];
+  // Never silently unselect shared conversations to make room for local history.
+  while (next.length > 32 || JSON.stringify(next).length > 750_000) {
+    const oldest = next.findLastIndex((t, i) => i > 0 && !t.shared);
+    if (oldest >= 1) next.splice(oldest, 1);
+    else if (next.length <= 32 && items.length > 1) items.shift();
+    else throw Error("已选对话占满容量，本次仅保留在窗口。可取消部分同步选择");
   }
-  localStorage.setItem(historyKey(), JSON.stringify(next));
+  storeHistory(next);
 }

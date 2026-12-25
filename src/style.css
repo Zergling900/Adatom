@@ -1834,3 +1834,27 @@ dialog.wide:has(.evidenceLayout) {
 .profilePrompt .backupPass {
   padding: 0;
 }
+.personalSync {
+  display: grid;
+  gap: 9px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.personalSync small {
+  line-height: 1.55;
+  color: var(--muted);
+}
+.personalSync .dangerText {
+  color: #a53d30;
+}
+.personalSync label small {
+  margin-left: auto;
+  font-weight: 400;
+}
+.termConflicts {
+  display: grid;
+  gap: 5px;
+  max-height: 200px;
+  overflow-y: auto;
+}

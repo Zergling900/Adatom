@@ -12,7 +12,7 @@ mod selftest;
 mod translation;
 mod workspace;
 mod writing;
-use adatom_store::{Edit, MAX_PDF, Store};
+use adatom_store::{Edit, MAX_PDF, PersonalKind, PersonalSync, Store};
 use anyhow::{Context, Result, ensure};
 use scheduler::Scheduler;
 use serde::Deserialize;
@@ -130,6 +130,18 @@ enum Action {
         signal: String,
     },
     SyncKey,
+    SetPersonalSync {
+        flags: PersonalSync,
+    },
+    PersonalCopies {
+        kind: PersonalKind,
+    },
+    WritePersonal {
+        kind: PersonalKind,
+        library: String,
+        expected: Option<String>,
+        state: Value,
+    },
     SetIdle {
         minutes: u32,
     },
@@ -220,6 +232,13 @@ impl Library {
                 Ok(json!(profiles::make(&self.base, &name, source.as_deref())?))
             }
             Action::LinkFolder { secret } => {
+                #[cfg(feature = "qa-runner")]
+                let folder = {
+                    let dir = self.base.join("synthetic-exchange");
+                    fs::create_dir_all(&dir)?;
+                    dir
+                };
+                #[cfg(not(feature = "qa-runner"))]
                 let Some(folder) = rfd::FileDialog::new()
                     .set_title("选择交换目录的父文件夹")
                     .pick_folder()
@@ -230,6 +249,19 @@ impl Library {
                 Ok(Value::Null)
             }
             Action::SyncKey => Ok(json!(self.lock()?.sync_key()?)),
+            Action::SetPersonalSync { flags } => {
+                self.lock()?.set_personal_sync(flags)?;
+                Ok(Value::Null)
+            }
+            Action::PersonalCopies { kind } => Store::open(&self.root)?.personal_copies(kind),
+            Action::WritePersonal {
+                kind,
+                library,
+                expected,
+                state,
+            } => {
+                Store::open(&self.root)?.write_personal(kind, &library, expected.as_deref(), state)
+            }
             Action::SetIdle { minutes } => {
                 ensure!((1..=60).contains(&minutes), "无效闲置时长");
                 self.lock()?.set_preference("idle", &minutes.to_string())?;

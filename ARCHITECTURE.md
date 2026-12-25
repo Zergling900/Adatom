@@ -31,6 +31,8 @@ flowchart TD
 | `src/useAssistant.ts`、`assistantContext.ts`、`assistantPlan.ts`、`src-tauri/src/agents.rs` | 发送时捕获内存快照，显示实际上下文，核对文献版本，启动独立协议进程。对回复做结构检查、作用域检查、文本比较与操作授权 |
 | `src/readingContext.ts`、`src/useAssistant.ts`、`src/ChatTools.tsx` | 同一助手状态在阅读与写作之间移动。选段、页码和 OCR 只从当前附件取得，可用 `matching_pages` 在本篇索引寻找其他页。补读逐次核对 |
 | `src/chatHistory.ts`、`src/personalTerms.ts` | 独立于库修订的本机问答与个人词典。历史恢复不执行操作，个人译法只在确认后写入 |
+| `src/PersonalSyncPanel.tsx`、`src/personalSync.ts`、`src/personalReplica.ts` | 各设备分别开启。选中的对话和词典独立合并，离线续写保留分支，临时对话跳过持久化 |
+| `crates/store/src/folder/personal.rs` | 可选的有界快照，严格核对字段和大小，压缩后加密，每台设备按类别替换自己的文件，不增加文献修订 |
 | `src/ChangeReview.tsx`、`src/WritingAssistant.tsx` | 对照编辑器只读。聊天栏集中确认整批修改。仅接受后更新文件缓冲区 |
 | `src-tauri/src` | 检查命令参数、原生文件选择、切库、后台执行、TeX、模型和可选助手。前端不能直接指定任意待读文件的绝对路径 |
 | `src-tauri/apple/Worker.swift` | 通过标准输入输出接收单次任务，分别使用 Vision、Natural Language 和可用的系统语言模型 |

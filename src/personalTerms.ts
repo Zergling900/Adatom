@@ -1,4 +1,4 @@
-import { localKey } from "./localKeys.ts";
+import { values, writeList } from "./personalReplica.ts";
 
 export type Term = { source: string; translation: string };
 const capacity = 512;
@@ -41,11 +41,9 @@ export function literalTerm(source: unknown, translation: unknown): Term {
   };
 }
 
-// The stored dictionary is not appended to prompts or synced records.
+// Personal terms never enter model prompts or the document revision log.
 export function readTerms(): Term[] {
-  const raw = localStorage.getItem(localKey("personalTerms"));
-  if (!raw) return [];
-  const entries: unknown = JSON.parse(raw);
+  const entries = values<Term>("personalTerms");
   if (!Array.isArray(entries) || entries.length > capacity)
     throw Error("本机词典格式异常，未覆盖已有内容");
   return entries.map((item) => literalTerm(item?.source, item?.translation));
@@ -59,7 +57,7 @@ export function storeTerms(previous: Term[], next: Term[]) {
   const values = next.map((entry) =>
     literalTerm(entry.source, entry.translation),
   );
-  localStorage.setItem(localKey("personalTerms"), JSON.stringify(values));
+  writeList("personalTerms", values, () => true);
   return values;
 }
 

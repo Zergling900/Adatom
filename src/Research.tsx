@@ -1,4 +1,5 @@
 import { localKey } from "./localKeys";
+import { termsEvent } from "./personalSync";
 import { readTerms, storeTerms, type Term } from "./personalTerms";
 import {
   currentDefinition,
@@ -51,6 +52,11 @@ export function useResearch(
   appleTranslation = false,
 ) {
   const [personal, updateTerms] = useState<Term[]>([]);
+  useEffect(() => {
+    const refresh = () => updateTerms(readTerms());
+    window.addEventListener(termsEvent, refresh);
+    return () => window.removeEventListener(termsEvent, refresh);
+  }, [device]);
   function saveTerms(next: Term[]) {
     updateTerms(storeTerms(personal, next));
   }

@@ -376,8 +376,16 @@ export function WritingAssistant(host: AssistantProps) {
     <div className="assistantPanel">
       <div className="chatHeader">
         <MessagesSquare />
+        {ui.shared && (
+          <small
+            className="sharingBadge"
+            title="这段对话已选中，配对设备需另行开启对话同步"
+          >
+            已选同步
+          </small>
+        )}
         <b className="threadTitle" title={ui.items[0]?.question || "聊天"}>
-          {ui.items[0]?.question || "聊天"}
+          {ui.temporary ? "临时对话" : ui.items[0]?.question || "聊天"}
         </b>
         <span className="spacer" />
         {reading && (
@@ -396,10 +404,7 @@ export function WritingAssistant(host: AssistantProps) {
         <button
           title="新建对话"
           disabled={ui.committing}
-          onClick={() => {
-            if (ui.items.length || ui.question) show("clear");
-            else ui.clear();
-          }}
+          onClick={() => show("clear")}
         >
           <Plus />
         </button>
@@ -664,14 +669,25 @@ export function WritingAssistant(host: AssistantProps) {
         <Modal title="新建对话" close={close}>
           <div className="formBody">
             <p>
-              {ui.remember
-                ? "已完成的问答会留在本机历史中。"
+              {ui.remember && !ui.temporary
+                ? "已完成的问答会留在历史中。"
                 : "未保存的问答将从窗口移除。"}
               输入草稿、附件、待审建议和发送授权会清除。已应用的改动保留。
+            </p>
+            <p>
+              临时对话只留在当前窗口，切换对话或退出后不进历史、不参加同步。发给助手的内容仍由订阅服务处理。
             </p>
           </div>
           <footer>
             <button onClick={close}>取消</button>
+            <button
+              onClick={() => {
+                ui.clear(true);
+                close();
+              }}
+            >
+              临时对话
+            </button>
             <button
               className="primary"
               onClick={() => {
@@ -800,7 +816,7 @@ export function WritingAssistant(host: AssistantProps) {
               在本机保存对话，最多 32 个会话、每个 24 轮
             </label>
             <small>
-              关闭保存后，已有记录仍可在历史中手动删除。聊天内容可能包含原文节选。
+              关闭保存会暂停本机对话同步，已有记录仍可手动删除。临时对话不受此设置影响。
             </small>
             {host.dictionary && <PersonalTerms dict={host.dictionary} />}
             <p>

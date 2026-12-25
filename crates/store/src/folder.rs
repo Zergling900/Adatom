@@ -1,11 +1,13 @@
 //! Encrypted, append-only folder transport. A successful pass means a
 //! *local folder* commit; the provider is responsible for remote replication.
+mod personal;
 use super::*;
 use crate::objects::{check_pdf, checked_read, publish, valid_hash};
 use chacha20poly1305::{
     KeyInit, XChaCha20Poly1305, XNonce,
     aead::{Aead, AeadCore, OsRng, Payload},
 };
+pub use personal::{PersonalKind, PersonalSync};
 use std::collections::{BTreeMap, BTreeSet};
 
 const VAULT: &str = "Adatom-v1";
@@ -308,7 +310,10 @@ impl Store {
             [vault.to_str().context("路径必须为 UTF-8")?],
         )?;
         tx.execute("INSERT OR IGNORE INTO outbox SELECT rev FROM revisions", [])?;
-        tx.execute("DELETE FROM preferences WHERE name='lastsync'", [])?;
+        tx.execute(
+            "DELETE FROM preferences WHERE name IN ('lastsync','personalSyncV1')",
+            [],
+        )?;
         tx.commit()?;
         Ok(())
     }
@@ -316,7 +321,7 @@ impl Store {
     pub fn disconnect(&self) -> Result<()> {
         let _lock = self.transfer_lock()?;
         self.db.execute(
-            "DELETE FROM preferences WHERE name IN ('folder','lastsync')",
+            "DELETE FROM preferences WHERE name IN ('folder','lastsync','personalSyncV1')",
             [],
         )?;
         Ok(())

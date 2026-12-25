@@ -4,7 +4,7 @@ pub use audit::Audit;
 mod backup;
 mod capacity;
 mod folder;
-pub use folder::SyncReport;
+pub use folder::{PersonalKind, PersonalSync, SyncReport};
 mod objects;
 mod ocr;
 mod project_path;
@@ -539,7 +539,7 @@ impl Store {
             .collect::<Vec<_>>();
         Ok(
             json!({"library":self.library_id()?,"device":self.device_id()?,"revisions":self.heads()?,
-            "folder":self.preference("folder")?,"idleMinutes":self.preference("idle")?.and_then(|s|s.parse::<u32>().ok()).unwrap_or(5),
+            "personalSync":self.personal_sync()?,"folder":self.preference("folder")?,"idleMinutes":self.preference("idle")?.and_then(|s|s.parse::<u32>().ok()).unwrap_or(5),
             "lastSync":self.preference("lastsync")?.and_then(|v|serde_json::from_str::<Value>(&v).ok()),
             "pending":self.db.query_row("SELECT count(*) FROM outbox",[],|r|r.get::<_,i64>(0))?,
             "progress":progress,"available":available,"indexed":strings("SELECT hash FROM indexed WHERE version=1")?,

@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { RefreshCw, FolderSync, ShieldCheck, AlertCircle } from "lucide-react";
 import { api, err, type Editor, type Row, type Snapshot } from "./model";
 import { Modal } from "./Forms";
+import { usePersonalSync } from "./PersonalSyncPanel";
 export interface Report {
   imported: number;
   published: number;
@@ -33,7 +34,9 @@ function groups(rows: Row[]) {
 }
 export function SyncControl({ snap, editor }: Props) {
   const [show, open] = useState(false);
-  const [running, set] = useState(false);
+  const [working, set] = useState(false);
+  const personal = usePersonalSync(snap, editor, working);
+  const running = working || personal.locked;
   const [error, fail] = useState("");
   const [key, enter] = useState("");
   const [secret, reveal] = useState("");
@@ -67,6 +70,7 @@ export function SyncControl({ snap, editor }: Props) {
         else if (signal === "manual")
           editor.notice("已写入本机交换目录，云端状态请查看网盘客户端");
         await editor.refresh();
+        if (result.report && !result.error) await personal.afterPass();
       }
     } catch (e) {
       fail(err(e));
@@ -138,7 +142,10 @@ export function SyncControl({ snap, editor }: Props) {
         aria-label="同步与冲突管理"
         onClick={() => open(true)}
       >
-        {error || conflicts.length || snap.lastSync?.pendingFiles ? (
+        {error ||
+        personal.issue ||
+        conflicts.length ||
+        snap.lastSync?.pendingFiles ? (
           <AlertCircle color="#ad652b" />
         ) : connected ? (
           <FolderSync />
@@ -191,6 +198,7 @@ export function SyncControl({ snap, editor }: Props) {
                   本机交换目录写入成功后，云端传输由网盘客户端完成。文件名、大小和时间仍可见。建议让网盘常驻
                   changes 目录，仅按需下载 pdf 目录。
                 </div>
+                {personal.controls}
                 <label>
                   打开文献库、手动操作或本机空闲后同步
                   <select
