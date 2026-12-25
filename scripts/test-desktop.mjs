@@ -6,6 +6,7 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
+  readdirSync,
 } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { resolve, join } from "node:path";
@@ -19,6 +20,9 @@ const exe = resolve(
       : "target/debug/adatom",
 );
 try {
+  // Check for named TeX workspaces before removing the test profile.
+  const scratch = join(root, "scratch");
+  mkdirSync(scratch, { mode: 0o700 });
   const backup = process.env.ADATOM_TEST_BACKUP;
   if (backup) {
     const r = spawnSync(
@@ -35,12 +39,21 @@ try {
     ? [process.env.ADATOM_QA_ALL_PAGES === "1" ? "allpages" : "copy"]
     : ["first", "restart", "reopen"]) {
     const p = spawnSync(exe, ["--adatom-fixture-window"], {
-      env: { ...process.env, ADATOM_TEST_HOME: root, ADATOM_DIAGNOSTIC: phase },
+      env: {
+        ...process.env,
+        ADATOM_TEST_HOME: root,
+        ADATOM_DIAGNOSTIC: phase,
+        TMPDIR: scratch,
+        TEMP: scratch,
+        TMP: scratch,
+      },
       encoding: "utf8",
       timeout: backup ? 1200000 : 180000,
       killSignal: "SIGKILL",
     });
     console.log(p.stderr.slice(-2600));
+    if (readdirSync(scratch).some((name) => name.startsWith("adatom-tex-")))
+      throw Error("TeX workspace left after " + phase);
     if (phase === "restart" && process.env.ADATOM_TEST_VIEWS === "1") {
       mkdirSync(".tools/views", { recursive: true });
       for (const name of [

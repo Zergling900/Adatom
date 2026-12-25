@@ -647,6 +647,11 @@ fn main() {
             import_pdf,
             diagnostic
         ])
-        .run(context)
-        .expect("could not start Adatom");
+        .build(context)
+        .expect("could not start Adatom")
+        .run(|_, event| {
+            if matches!(event, tauri::RunEvent::Exit) {
+                writing::shutdown();
+            }
+        });
 }

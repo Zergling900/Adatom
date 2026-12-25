@@ -18,6 +18,6 @@
 | 4.1 | 本地策略、摘要与翻译、外发权限、预算、证据与缺项 | `semantic.ts`、`ai.rs`、`diagnostic.ts` |
 | 4.2 | 版本化向量、维度检查、跨端复用、关键词降级 | `semantic-check.mjs`、`verify_replica.rs --verify-reuse` |
 | 5.1 | 跨日期发现、去重与反馈、断线补跑、主机卷标和空间预检 | `crates/station`、`archive.rs`、`capacity.rs` |
-| 6.1 | 五套 TeX 模板、引用插入、编译、SyncTeX、稿件恢复、助手协议、证据表和数据导出 | `writing.rs`、`agents.rs`、`research.rs`、`evidence.test.mjs` |
+| 6.1 | 五套 TeX 模板、引用插入、编译与退出清理、SyncTeX、稿件恢复、助手协议、证据表和数据导出 | `writing.rs`、`scripts/test-tex-exit.swift`、`agents.rs`、`research.rs`、`evidence.test.mjs` |
 
 `scripts/dev npm run check` 覆盖不依赖账号的自动化测试。原生应用、附加工具和其他平台的命令见[测试策略](TEST_STRATEGY.md)。

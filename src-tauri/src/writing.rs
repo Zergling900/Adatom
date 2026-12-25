@@ -1,19 +1,57 @@
 //! One explicit build in a fresh directory. No user-supplied command lines,
 //! latexmkrc, shell escape, automatic compilation or PDF viewer subprocess.
 use crate::Library;
-use adatom_store::uid;
+use adatom_store::{digest, uid};
 use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
     env, fs,
-    io::{Read, Seek},
+    io::{Read, Seek, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    time::Duration,
+    sync::{
+        RwLock, RwLockReadGuard,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
 };
 use tempfile::TempDir;
 use wait_timeout::ChildExt;
+
+// Only background jobs that own temporary directories enter this gate. They
+// must not call into a UI dialog: the event loop waits for them on final exit.
+struct Jobs {
+    closing: AtomicBool,
+    active: RwLock<()>,
+}
+
+impl Jobs {
+    const fn new() -> Self {
+        Self {
+            closing: AtomicBool::new(false),
+            active: RwLock::new(()),
+        }
+    }
+
+    fn enter(&self) -> Result<RwLockReadGuard<'_, ()>> {
+        let guard = self.active.read().unwrap_or_else(|e| e.into_inner());
+        ensure!(!self.closing.load(Ordering::Acquire), "应用正在退出");
+        Ok(guard)
+    }
+
+    fn shutdown(&self) {
+        self.closing.store(true, Ordering::Release);
+        // Acquiring the exclusive guard means all named workspaces are closed.
+        drop(self.active.write().unwrap_or_else(|e| e.into_inner()));
+    }
+}
+
+static JOBS: Jobs = Jobs::new();
+
+pub fn shutdown() {
+    JOBS.shutdown();
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -25,8 +63,39 @@ pub struct Project {
 pub struct Preview {
     pub id: String,
     pub warnings: Vec<String>,
-    work: TempDir,
+    pdf: fs::File,
+    sync: Option<Vec<u8>>,
+    inputs: Inputs,
 }
+
+#[derive(PartialEq)]
+struct Inputs {
+    tex_hash: String,
+    bib_hash: String,
+    engine: String,
+}
+
+impl Project {
+    fn inputs(&self) -> Inputs {
+        Inputs {
+            tex_hash: digest(self.tex.as_bytes()),
+            bib_hash: digest(self.bib.as_bytes()),
+            engine: self.engine.clone(),
+        }
+    }
+}
+
+fn private_dir(prefix: &'static str) -> tempfile::Builder<'static, 'static> {
+    let mut dir = tempfile::Builder::new();
+    dir.prefix(prefix).rand_bytes(10);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        dir.permissions(fs::Permissions::from_mode(0o700));
+    }
+    dir
+}
+
 #[derive(Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
 pub enum Position {
@@ -187,8 +256,19 @@ fn run(root: &Path, tool: &str, args: &[&str]) -> Result<String> {
             });
         }
     }
+    ensure!(!JOBS.closing.load(Ordering::Acquire), "应用正在退出");
     let mut child = cmd.spawn().with_context(|| format!("启动 {tool} 失败"))?;
-    let Some(status) = child.wait_timeout(Duration::from_secs(35))? else {
+    let start = Instant::now();
+    let outcome = loop {
+        if JOBS.closing.load(Ordering::Acquire) || start.elapsed() >= Duration::from_secs(35) {
+            break Ok(None);
+        }
+        match child.wait_timeout(Duration::from_millis(150)) {
+            Ok(None) => continue,
+            result => break result,
+        }
+    };
+    let Ok(Some(status)) = outcome else {
         #[cfg(unix)]
         // SAFETY: a new process group was created for this child above.
         unsafe {
@@ -196,6 +276,8 @@ fn run(root: &Path, tool: &str, args: &[&str]) -> Result<String> {
         }
         let _ = child.kill();
         let _ = child.wait();
+        outcome.with_context(|| format!("等待 {tool} 失败"))?;
+        ensure!(!JOBS.closing.load(Ordering::Acquire), "应用正在退出");
         bail!("{tool} 超时，已停止");
     };
     let mut bytes = Vec::new();
@@ -214,9 +296,9 @@ fn run(root: &Path, tool: &str, args: &[&str]) -> Result<String> {
     }
     Ok(text)
 }
-pub fn compile(p: &Project) -> Result<Preview> {
+fn typeset(p: &Project) -> Result<(TempDir, Vec<String>)> {
     validate(p)?;
-    let work = tempfile::Builder::new().prefix("adatom-tex-").tempdir()?;
+    let work = private_dir("adatom-tex-").tempdir()?;
     let root = work.path();
     write_source(root, p)?;
     let typeset = || {
@@ -259,18 +341,70 @@ pub fn compile(p: &Project) -> Result<Preview> {
             .map(str::to_owned)
             .take(18),
     );
-    ensure!(
-        read_limited(root, "main.pdf", 128 * 1024 * 1024)?.starts_with(b"%PDF-"),
-        "没有生成有效 PDF"
-    );
-    Ok(Preview {
-        id: uid(),
-        warnings,
-        work,
-    })
+    Ok((work, warnings))
 }
 
-fn with_preview<T>(lib: &Library, id: &str, job: impl FnOnce(&Path) -> Result<T>) -> Result<T> {
+pub fn compile(p: &Project) -> Result<Preview> {
+    let _job = JOBS.enter()?;
+    let (work, warnings) = typeset(p)?;
+    Preview::capture(p, work, warnings)
+}
+
+impl Preview {
+    // The desktop event loop can exit without running managed-state destructors.
+    // Never keep the named TeX workspace alive for the lifetime of a preview.
+    fn capture(p: &Project, work: TempDir, mut warnings: Vec<String>) -> Result<Self> {
+        let mut pdf = tempfile::tempfile()?;
+        {
+            let bytes = read_limited(work.path(), "main.pdf", 128 * 1024 * 1024)?;
+            ensure!(bytes.starts_with(b"%PDF-"), "没有生成有效 PDF");
+            pdf.write_all(&bytes)?;
+        }
+        let sync = read_limited(work.path(), "main.synctex.gz", 32 * 1024 * 1024).ok();
+        if sync.is_none() {
+            warnings.push("SyncTeX 索引缺失、不可读取或超过 32 MiB，此预览无法双向定位".into());
+        }
+        work.close().context("无法清理临时排版文件")?;
+        Ok(Preview {
+            id: uid(),
+            warnings,
+            pdf,
+            sync,
+            inputs: p.inputs(),
+        })
+    }
+
+    // The preview lock serializes reads of the anonymous file and its offset.
+    fn bytes(&self, check: Option<&Project>) -> Result<Vec<u8>> {
+        if let Some(project) = check {
+            ensure!(
+                self.inputs == project.inputs(),
+                "正文、引用或排版引擎已更新，请重新编译"
+            );
+        }
+        let mut file = &self.pdf;
+        file.rewind()?;
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)?;
+        Ok(bytes)
+    }
+
+    fn locate(&self, position: Position) -> Result<Value> {
+        let _job = JOBS.enter()?;
+        let sync = self
+            .sync
+            .as_deref()
+            .context("此预览没有可用的 SyncTeX 索引")?;
+        let work = private_dir("adatom-tex-").tempdir()?;
+        // SyncTeX only needs the compressed index, even for inverse searches.
+        fs::write(work.path().join("main.synctex.gz"), sync)?;
+        let result = sync_position(work.path(), position);
+        work.close().context("无法清理临时定位索引")?;
+        result
+    }
+}
+
+fn with_preview<T>(lib: &Library, id: &str, job: impl FnOnce(&Preview) -> Result<T>) -> Result<T> {
     let guard = lib
         .preview
         .lock()
@@ -279,24 +413,14 @@ fn with_preview<T>(lib: &Library, id: &str, job: impl FnOnce(&Path) -> Result<T>
         .as_ref()
         .filter(|v| v.id == id)
         .context("预览已改变，请重新编译")?;
-    job(p.work.path())
+    job(p)
 }
 pub fn read_preview(lib: &Library, id: &str, check: Option<&Project>) -> Result<Vec<u8>> {
-    with_preview(lib, id, |root| {
-        if let Some(project) = check {
-            ensure!(
-                read_limited(root, "main.tex", 2 * 1024 * 1024)? == project.tex.as_bytes()
-                    && read_limited(root, "references.bib", 16 * 1024 * 1024)?
-                        == project.bib.as_bytes(),
-                "正文或引用已更新，请重新编译"
-            );
-        }
-        read_limited(root, "main.pdf", 128 * 1024 * 1024)
-    })
+    with_preview(lib, id, |preview| preview.bytes(check))
 }
 
 pub fn locate(lib: &Library, id: &str, position: Position) -> Result<Value> {
-    with_preview(lib, id, |root| sync_position(root, position))
+    with_preview(lib, id, |preview| preview.locate(position))
 }
 fn sync_position(root: &Path, position: Position) -> Result<Value> {
     let result = match position {
@@ -349,11 +473,9 @@ fn sync_position(root: &Path, position: Position) -> Result<Value> {
     }
 }
 pub fn export(parent: &Path, p: &Project, git: bool, pdf: Option<&[u8]>) -> Result<PathBuf> {
+    let _job = JOBS.enter()?;
     validate(p)?;
-    let work = tempfile::Builder::new()
-        .prefix("Adatom-")
-        .rand_bytes(10)
-        .tempdir_in(parent)?;
+    let work = private_dir("Adatom-").tempdir_in(parent)?;
     let root = work.path();
     write_source(root, p)?;
     if let Some(bytes) = pdf {
@@ -372,7 +494,7 @@ pub fn export(parent: &Path, p: &Project, git: bool, pdf: Option<&[u8]>) -> Resu
     )?;
     fs::write(
         root.join(".gitignore"),
-        "main.*\n!main.tex\nmainNotes.bib\n",
+        "main.*\n!main.tex\nmainNotes.bib\nmain-blx.bib\n*.pdf\n*.sqlite*\n*.db*\n*.age\n*.tar\nbackups/\nlibraries/\nobjects/\n*.sealed\nsync-key-v1\n",
     )?;
     if git {
         run(root, "git", &["init", "-q", "--template=", "-b", "main"])?;
@@ -422,6 +544,67 @@ Second page for the test.
         assert!(compile(&p).is_err());
     }
     #[test]
+    fn normal_exit_waits_for_cleanup_and_rejects_late_jobs() {
+        let jobs = Jobs::new();
+        let (ready, path) = std::sync::mpsc::channel();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let _job = jobs.enter().unwrap();
+                let work = private_dir("adatom-tex-").tempdir().unwrap();
+                write_source(work.path(), &sample()).unwrap();
+                ready.send(work.path().to_owned()).unwrap();
+                while !jobs.closing.load(Ordering::Acquire) {
+                    std::thread::yield_now();
+                }
+            });
+            let root = path.recv_timeout(Duration::from_secs(5)).unwrap();
+            jobs.shutdown();
+            assert!(!root.exists());
+            assert!(jobs.enter().is_err());
+        });
+    }
+    #[test]
+    fn preview_survives_cleanup_and_checks_every_input() -> Result<()> {
+        let p = sample();
+        let work = private_dir("adatom-tex-").tempdir()?;
+        let root = work.path().to_owned();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(root.metadata()?.permissions().mode() & 0o777, 0o700);
+        }
+        write_source(&root, &p)?;
+        let pdf = b"%PDF-1.7 synthetic";
+        fs::write(root.join("main.pdf"), pdf)?;
+        let preview = Preview::capture(&p, work, Vec::new())?;
+        assert!(!root.exists());
+        assert_eq!(preview.bytes(None)?, pdf);
+        assert_eq!(preview.bytes(Some(&p))?, pdf);
+        assert!(preview.warnings.iter().any(|s| s.contains("SyncTeX")));
+        assert!(preview.locate(Position::Source { line: 1 }).is_err());
+        let mut changed = sample();
+        changed.tex.push(' ');
+        assert!(preview.bytes(Some(&changed)).is_err());
+        changed = sample();
+        changed.bib.push(' ');
+        assert!(preview.bytes(Some(&changed)).is_err());
+        changed = sample();
+        changed.engine = "xelatex".into();
+        assert!(preview.bytes(Some(&changed)).is_err());
+        Ok(())
+    }
+    #[test]
+    fn failed_preview_removes_source_and_outputs() -> Result<()> {
+        let p = sample();
+        let work = private_dir("adatom-tex-").tempdir()?;
+        let root = work.path().to_owned();
+        write_source(&root, &p)?;
+        fs::write(root.join("main.pdf"), b"invalid output")?;
+        assert!(Preview::capture(&p, work, Vec::new()).is_err());
+        assert!(!root.exists());
+        Ok(())
+    }
+    #[test]
     fn export_creates_separate_snapshots() -> Result<()> {
         let t = tempfile::tempdir()?;
         let a = export(t.path(), &sample(), false, None)?;
@@ -429,32 +612,54 @@ Second page for the test.
         assert_ne!(a, b);
         assert_eq!(fs::read_to_string(a.join("main.tex"))?, sample().tex);
         assert!(!b.join("main.pdf").exists());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(b.metadata()?.permissions().mode() & 0o777, 0o700);
+        }
         Ok(())
     }
     #[test]
     #[ignore = "requires TeX Live and Git"]
     fn installed_tools() -> Result<()> {
         let mut p = sample();
-        let preview = compile(&p)?;
-        let root = preview.work.path();
-        let f = sync_position(root, Position::Source { line: 5 })?;
-        assert_eq!(f["page"], 2);
-        let b = sync_position(
-            root,
-            Position::Output {
-                page: 2,
-                x: f["x"].as_f64().unwrap(),
-                y: f["y"].as_f64().unwrap(),
-            },
-        )?;
-        assert_eq!(b["line"], 5);
+        let (work, warnings) = typeset(&p)?;
+        let root = work.path().to_owned();
         ensure!(
             fs::read_to_string(root.join("main.bbl"))?.contains("Example article"),
             "missing bibliography"
         );
+        let preview = Preview::capture(&p, work, warnings)?;
+        assert!(!root.exists());
+        let f = preview.locate(Position::Source { line: 5 })?;
+        assert_eq!(f["page"], 2);
+        let b = preview.locate(Position::Output {
+            page: 2,
+            x: f["x"].as_f64().unwrap(),
+            y: f["y"].as_f64().unwrap(),
+        })?;
+        assert_eq!(b["line"], 5);
         let t = tempfile::tempdir()?;
-        let folder = export(t.path(), &p, true, None)?;
+        let pdf = preview.bytes(Some(&p))?;
+        let folder = export(t.path(), &p, true, Some(&pdf))?;
         assert!(folder.join(".git/refs/heads/main").is_file());
+        assert_eq!(fs::read(folder.join("main.pdf"))?, pdf);
+        assert_eq!(
+            run(&folder, "git", &["ls-files"])?
+                .lines()
+                .collect::<Vec<_>>(),
+            [".gitignore", "README.md", "main.tex", "references.bib"]
+        );
+        for excluded in [
+            "main.pdf",
+            "data.sqlite-wal",
+            "copy.db",
+            "backup.tar.age",
+            "objects/sample",
+            "sync-key-v1",
+        ] {
+            run(&folder, "git", &["check-ignore", "-q", "--", excluded])?;
+        }
         p.tex = r#"\documentclass[UTF8,fontset=fandol]{ctexart}
 \begin{document}
 吸附原子的扩散势垒
