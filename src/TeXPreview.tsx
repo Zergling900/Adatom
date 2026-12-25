@@ -15,13 +15,15 @@ import type { Build } from "./writing";
 
 export function TeXPreview({
   build,
+  source,
   jump,
   line,
   close,
   stale,
 }: {
   build: Build;
-  jump: (line: number) => void;
+  source?: string;
+  jump: (line: number, path: string) => void;
   line: number;
   close: () => void;
   stale: boolean;
@@ -97,9 +99,10 @@ export function TeXPreview({
     try {
       fail("");
       const result = await api<
-        { line: number } | { x: number; y: number; page: number }
+        { line: number; path: string } | { x: number; y: number; page: number }
       >("locate", { id: build.id, position });
-      if ("line" in result) jump(result.line);
+      if ("line" in result)
+        jump(result.line, build.map[result.path] || build.map["main.tex"]);
       else if (pdf && result.page >= 1 && result.page <= pdf.numPages) {
         flip(result.page);
         mark(result);
@@ -144,8 +147,8 @@ export function TeXPreview({
         </button>
         <button
           title="从当前行定位到 PDF"
-          disabled={!pdf || stale}
-          onClick={() => lookup({ line })}
+          disabled={!pdf || stale || !source}
+          onClick={() => lookup({ line, path: source })}
         >
           <Crosshair />
           定位

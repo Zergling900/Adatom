@@ -1,0 +1,539 @@
+.writer .writerEmpty {
+  flex: 1;
+  min-width: 0;
+  padding: 24px;
+  gap: 17px;
+}
+.writerEmpty > .line {
+  display: flex;
+  gap: 10px;
+}
+.writerEmpty > .line button {
+  min-height: 40px;
+  padding: 9px 20px;
+}
+.writer .tools {
+  min-height: 48px;
+  gap: 5px;
+  padding: 6px 12px;
+  border-bottom: 1px solid #d6e0dc;
+}
+.writer .tools button {
+  font-size: 13px;
+  padding: 6px 8px;
+  height: 32px;
+  flex-shrink: 0;
+}
+.writer .tools .createDraft,
+.writer .tools .folderButton {
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-weight: 450;
+}
+.writer .tools .createDraft:hover,
+.writer .tools .folderButton:hover {
+  background: var(--quiet);
+}
+.writer .tools button[aria-pressed="true"] {
+  background: #edf4f1;
+  color: var(--brand);
+}
+.writer .tools .chatToggle[aria-pressed="true"] {
+  background: #dfeee8;
+  font-weight: 550;
+}
+.writer .tools .primary:not(.createDraft) {
+  padding: 6px 13px;
+}
+.writer .tools .toolDivider {
+  height: 18px;
+  width: 1px;
+  background: var(--line);
+  margin: 0 2px;
+}
+.writer .tools select[aria-label="切换稿件"],
+.folderName {
+  font-weight: 550;
+  max-width: 235px;
+  width: 16vw;
+  font-size: 13px;
+}
+.folderName {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  color: var(--ink);
+  padding-left: 3px;
+}
+.folderName span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.writer .tools select.enginePicker {
+  width: 108px;
+  max-width: 108px;
+  font-size: 13px;
+  font-weight: 400;
+  flex-shrink: 0;
+}
+.writer .tools .persist {
+  min-width: 0;
+}
+.wSide,
+.writerChat {
+  position: relative;
+  min-height: 0;
+  flex-shrink: 0;
+}
+.wSide {
+  background: #f7f9f8;
+  container-type: inline-size;
+}
+.wSide .paneTabs,
+.writerChat .chatHeader {
+  height: 40px;
+  min-height: 40px;
+  background: #f7f9f8;
+  border-color: #e0e7e4;
+}
+.wSide .paneTabs button {
+  font-size: 12px;
+  padding: 5px 6px;
+  gap: 4px;
+  border-radius: 5px;
+}
+.wSide .paneTabs button svg.lucide {
+  height: 14px;
+  width: 14px;
+}
+.wSide .paneTabs {
+  gap: 2px;
+  justify-content: stretch;
+}
+.wSide .paneTabs button {
+  flex: 1;
+}
+.wSide .paneTabs button.wActive {
+  background: #e1ede8;
+}
+.wSide .wScroll {
+  padding: 10px;
+}
+.writer .wExplain {
+  color: var(--muted);
+  font-size: 12px;
+}
+.writer .railDrag {
+  position: absolute;
+  z-index: 4;
+  top: 0;
+  bottom: 0;
+  right: -3px;
+  width: 6px;
+  cursor: col-resize;
+  touch-action: none;
+  transition: background 0.15s;
+}
+.writerChat .railDrag {
+  left: -3px;
+  right: auto;
+}
+.writer .railDrag:hover,
+.writer .railDrag:focus-visible,
+.writer .railDrag:active {
+  background: #4787735e;
+}
+.writerChat[hidden] {
+  display: none;
+}
+.writerChat {
+  display: flex;
+  flex-direction: column;
+  background: #f9faf9;
+  border-left: 1px solid #d8e2de;
+}
+.explorer {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+.explorerTitle,
+.treeRow,
+.fileSearch,
+.explorerFoot {
+  display: flex;
+  align-items: center;
+}
+.explorerTitle {
+  height: 43px;
+  padding: 5px 6px 4px 12px;
+  gap: 3px;
+}
+.explorerTitle > svg.lucide {
+  width: 15px;
+  height: 15px;
+  margin-right: 3px;
+  color: var(--muted);
+}
+.explorerTitle b {
+  flex: 1;
+  color: #2a423c;
+  font-weight: 550;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+}
+.explorerTitle button,
+.treeAction {
+  padding: 4px;
+  border-radius: 4px;
+}
+.explorer .lucide {
+  width: 15px;
+  height: 15px;
+}
+.fileSearch {
+  gap: 6px;
+  border: 1px solid #dae2df;
+  background: white;
+  border-radius: 6px;
+  margin: 0 10px 8px;
+  padding: 5px 8px;
+  color: var(--muted);
+}
+.fileSearch:focus-within {
+  border-color: var(--leaf);
+  box-shadow: 0 0 0 1px #2477651c;
+}
+.fileSearch input[type="search"] {
+  flex: 1;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  box-shadow: none;
+  margin: 0;
+  font-size: 12px;
+}
+.fileSearch kbd {
+  font:
+    11px -apple-system,
+    sans-serif;
+  white-space: nowrap;
+  color: #84958f;
+}
+.projectTree {
+  flex: 1;
+  overflow: auto;
+  scrollbar-width: thin;
+  padding-bottom: 12px;
+  font-size: 13px;
+  min-height: 0;
+}
+.treeRow {
+  position: relative;
+  min-height: 28px;
+}
+.treeRow:hover {
+  background: #eaf0ee;
+}
+.treeRow.selected {
+  background: #dbece5;
+  color: #164f41;
+  box-shadow: inset 2px 0 var(--leaf);
+}
+.treeRow button[role="treeitem"] {
+  flex: 1;
+  min-width: 0;
+  max-width: 100%;
+  border-radius: 0;
+  justify-content: flex-start;
+  padding: 5px 10px 5px 0;
+  text-align: left;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 19px;
+}
+.treeRow button[role="treeitem"]:hover {
+  background: none;
+}
+.treeRow button[role="treeitem"] > span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.treeRow button[role="treeitem"] small {
+  display: block;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.treeRow button[aria-expanded] .lucide:first-of-type {
+  height: 12px;
+  width: 12px;
+  color: #71817b;
+}
+.treeRow button[aria-expanded] .lucide:nth-of-type(2) {
+  color: #6a897e;
+  fill: #dbe6e1;
+}
+.treeRow i,
+.closeFile.unsaved:not(:hover)::after {
+  content: "";
+  border-radius: 100%;
+  width: 7px;
+  height: 7px;
+  background: #327962;
+  flex-shrink: 0;
+}
+.treeRow em {
+  margin-left: auto;
+  font-size: 10px;
+  font-style: normal;
+  border: 1px solid #bad6c9;
+  color: var(--leaf);
+  line-height: 15px;
+  padding: 0 4px;
+  border-radius: 4px;
+}
+.treeRow .treeAction {
+  margin-right: 4px;
+  flex-shrink: 0;
+  opacity: 0;
+  color: var(--brand);
+}
+.treeRow:focus-within .treeAction,
+.treeRow:hover .treeAction,
+.treeRow .treeAction.alert {
+  opacity: 1;
+}
+.treeRow .treeAction.alert {
+  color: #a16125;
+}
+.texIcon {
+  color: #197863;
+}
+.tableIcon {
+  color: #438446;
+}
+.bibIcon {
+  color: #916429;
+}
+.pdfIcon {
+  color: #bb5939;
+}
+.imgIcon {
+  color: #8e609e;
+}
+.codeIcon {
+  color: #4674a2;
+}
+.explorerFoot,
+.explorerHint {
+  border-top: 1px solid var(--line);
+  padding: 9px 12px;
+  justify-content: flex-start;
+  font-size: 12px;
+  border-radius: 0;
+  color: #506862;
+}
+.fileTabs {
+  display: flex;
+  overflow-x: auto;
+  scrollbar-width: none;
+  flex-shrink: 0;
+  height: 40px;
+  background: #edf1ef;
+  box-shadow: inset 0 -1px #dce5e1;
+}
+.fileTabs::-webkit-scrollbar {
+  display: none;
+}
+.fileTab {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 98px;
+  flex-shrink: 0;
+  border-right: 1px solid #dce5e1;
+  border-top: 2px solid transparent;
+  padding: 0 6px 1px 10px;
+  color: #5e706a;
+}
+.fileTab.selected {
+  border-top-color: #227461;
+  background: white;
+  color: var(--ink);
+}
+.fileTab button[role="tab"] {
+  border-radius: 0;
+  flex: 1;
+  padding: 0 4px 0 0;
+  max-width: 205px;
+  font-size: 12.5px;
+  justify-content: flex-start;
+  height: 100%;
+}
+.fileTab button[role="tab"]:hover {
+  background: transparent;
+}
+.fileTab button[role="tab"] span,
+.fileTab button[role="tab"] small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fileTab button[role="tab"] small {
+  color: var(--muted);
+}
+.fileTab svg.lucide {
+  height: 15px;
+  width: 15px;
+}
+.fileTab .closeFile {
+  padding: 0;
+  min-width: 19px;
+  width: 19px;
+  height: 19px;
+  border-radius: 5px;
+}
+.closeFile svg.lucide {
+  height: 13px;
+  width: 13px;
+}
+.fileTab:not(:hover):not(.selected) .closeFile:not(:focus-visible) svg {
+  opacity: 0;
+}
+.closeFile.unsaved:not(:hover) svg {
+  display: none;
+}
+.texCenter .wInfo {
+  height: 33px;
+  min-height: 33px;
+  font-size: 12px;
+  padding: 3px 10px;
+  border-bottom: 1px solid #edf1ef;
+}
+.texCenter .wInfo input:not([type="checkbox"]) {
+  font-size: 12px;
+  background: transparent;
+  color: var(--muted);
+  padding: 3px 5px;
+  border-radius: 4px;
+}
+.texCenter .wInfo input:nth-child(2) {
+  width: 33%;
+  max-width: 196px;
+  text-align: right;
+}
+.crumbs {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+}
+.crumbs span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.crumbs .lucide {
+  width: 12px;
+  height: 12px;
+  color: #94a29d;
+}
+.writer .wStatus {
+  min-height: 29px;
+  padding: 2px 10px;
+  font-size: 12px;
+  overflow: hidden;
+}
+.writer .wStatus small,
+.writer .wStatus button {
+  font-size: 11.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fileAlert {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.fileAlert button {
+  padding: 2px 7px;
+}
+.versionCompare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.versionCompare section {
+  min-width: 0;
+  background: var(--quiet);
+  padding: 12px;
+  border-radius: 8px;
+}
+.versionCompare section pre {
+  max-height: 48vh;
+}
+.writer .texPreview > .wbar {
+  min-height: 40px;
+  padding: 4px;
+}
+@container (max-width:240px) {
+  .wSide .paneTabs button svg.lucide {
+    display: none;
+  }
+  .wSide .explorerTitle > svg.lucide {
+    display: none;
+  }
+}
+@media (max-width: 1199px) {
+  .writer .tools {
+    padding: 6px 8px;
+    gap: 3px;
+  }
+  .writer .tools button {
+    padding: 6px;
+  }
+  .writer .tools button span {
+    display: none;
+  }
+  .writer .tools .persist {
+    font-size: 11px;
+  }
+  .writer .tools select[aria-label="切换稿件"],
+  .folderName {
+    max-width: 175px;
+  }
+  .writer .editorPane .cm-scroller {
+    font-size: 13px;
+  }
+  .writer .texPreview > .wbar button {
+    font-size: 12px;
+    padding: 4px;
+  }
+}
+@media (max-width: 980px) {
+  .writer .tools .toolDivider {
+    display: none;
+  }
+  .writer .wStatus small:nth-child(2) {
+    display: none;
+  }
+  .writer .wSide .paneTabs button {
+    font-size: 12px;
+    padding: 4px;
+  }
+}

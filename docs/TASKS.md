@@ -9,6 +9,8 @@
 | 1.2 | PDF 拖入、指纹查重、损坏拒绝、磁盘写入错误不产生悬空书目 | `pdf.test.mjs`、`offline.rs` |
 | 1.3 | 检索、集合路径、标签、收藏、进度、书目编辑、版本与回收站 | `app.spec.tsx`、`qaInteractions.ts` |
 | 1.4 | 一键待引用、多条独立记录、补项目/章节/页码/原文/用途 | `app.spec.tsx`、`evidence.test.mjs` |
+| 6.2 | 本地项目目录、分章、标签页、冲突恢复、编译映射、表格和 PDF 选页 | `workspace.rs`、`project.test.mjs`、`project.spec.tsx`、`table.test.mjs`、`offline.rs`、`qaInteractions.ts` |
+| 6.3 | Codex 和 Gemini 订阅助手，自然对话、当前选区、补读上限、撤权、原文对照与整批审核 | `agents.rs`、`assistant.test.mjs`、`project.spec.tsx`、[项目指南](PROJECT_WORKSPACE.md) |
 | 1.5 | 原生桌面三次启动、跨词定位、回滚和内存记录。Windows GUI 和独立自检已交叉编译，尚无原生窗口验证 | `scripts/qa.mjs`、`scripts/cross-build.sh` |
 | 2.1 | 多标签、缩放旋转、选区回跳、版本保留、OCR、Markdown 笔记 | `Reader.tsx`、`qaInteractions.ts`、`ocr.rs` |
 | 2.2 | DOI 识别与预览、引文导入导出、Zotero 快照、手工与自动补件 | `scripts/check-citations.mjs`、`zotero.rs`、[格式差异](VALIDATION.md) |

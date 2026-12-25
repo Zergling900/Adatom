@@ -12,6 +12,7 @@ flowchart TD
     Transfer <--> Folder[专用交换目录]
     Folder <-->|用户的同步客户端| Peer[其他终端或归档主机]
     App --> Private[系统模型、本机 OCR 和 TeX]
+    App -->|选择目录和手动保存| Files[文件夹项目与只读数据]
     App -->|显式启用| External[文献来源、外部模型和写作助手]
     Store --> Backup[独立快照]
     Store --> Table[所选数据摘录]
@@ -24,6 +25,10 @@ flowchart TD
 | `src/EvidenceTable.tsx`、`observations.ts` | 将选段、笔记和引用联系到版本及页码，输出 Markdown、CSV 和 JSON |
 | `src/Research.tsx`、`semantic.ts`、`Discovery.tsx` | AI 输入范围和预算、证据定位、向量空间及发现收件箱 |
 | `src/Writer.tsx`、`useManuscript.ts` | CodeMirror 编辑、自动保存、冲突和本机草稿恢复、引用源及 PDF 预览 |
+| `src/useProject.ts`、`project.ts`、`src-tauri/src/workspace.rs` | 统一库内稿件和外部目录，后端持有当前目录标识，验证相对路径、链接和写入前版本。多层依赖图为排版建立源路径映射 |
+| `src/Explorer.tsx`、`TeXEditor.tsx`、`ProjectData.tsx` | 文件树、独立标签、编辑器状态、只读曲线、工作簿、图片和 PDF。`previewCache.ts` 按路径、时间和大小缓存预览，切库失效 |
+| `src/useAssistant.ts`、`assistantContext.ts`、`assistantPlan.ts`、`src-tauri/src/agents.rs` | 发送时捕获内存快照，显示实际上下文，核对文献版本，启动独立协议进程。对回复做结构检查、作用域检查、文本比较与操作授权 |
+| `src/ChangeReview.tsx`、`src/WritingAssistant.tsx` | 对照编辑器只读。聊天栏集中确认整批修改。仅接受后更新文件缓冲区 |
 | `src-tauri/src` | 检查命令参数、原生文件选择、切库、后台执行、TeX、模型和可选助手。前端不能直接指定任意待读文件的绝对路径 |
 | `src-tauri/apple/Worker.swift` | 通过标准输入输出接收单次任务，分别使用 Vision、Natural Language 和可用的系统语言模型 |
 | `crates/store` | 事务、历史、导入、不可变对象、索引、OCR、备份恢复、加密交换、完整性检查和 SQLite 摘录导出 |

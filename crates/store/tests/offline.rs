@@ -36,6 +36,68 @@ fn reopen_and_recover_after_invalid_transaction() {
 }
 
 #[test]
+fn manuscript_chapters_survive_restart_history_and_backup() {
+    let dir = tempdir().unwrap();
+    let root = dir.path().join("library");
+    let mut db = Store::open(&root).unwrap();
+    let old = json!({"kind":"manuscript","engine":"pdflatex","project":"Test","title":"Example","template":"article","tex":"Single file","private":true});
+    let legacy = db.edit(vec![Edit::new(old.clone())]).unwrap().remove(0);
+    let mut project = old.clone();
+    project["tex"] = json!("\\input{chapters/结果.tex}");
+    project["sources"] = json!({"chapters/结果.tex":"\\section{Results}\nSample.","references.bib":"@misc{Example,title={Demo}}"});
+    let edit = |data| Edit {
+        doc: legacy.doc.clone(),
+        parents: vec![legacy.rev.clone()],
+        data,
+    };
+    for files in [
+        json!({"MAIN.TEX":"duplicate"}),
+        json!({"a.tex":"one","A.TeX":"two"}),
+        json!({"../escape.tex":"outside"}),
+        json!({"data/run.csv":"raw"}),
+        json!({"token.txt":"example"}),
+        json!({"node_modules/one.md":"example"}),
+        json!({"a.tex":"one","a.tex/b.tex":"two"}),
+        json!({"main.tex/sub.tex":"nested"}),
+        json!({"empty.tex":null}),
+        json!({"a.tex":"a\0b"}),
+    ] {
+        let mut bad = project.clone();
+        bad["sources"] = files;
+        assert!(db.edit(vec![Edit::new(old.clone()), edit(bad)]).is_err());
+        assert_eq!(db.heads().unwrap().len(), 1);
+        assert_eq!(db.history(&legacy.doc).unwrap().len(), 1);
+    }
+    db.edit(vec![edit(project.clone())]).unwrap();
+    drop(db);
+    let db = Store::open(&root).unwrap();
+    assert_eq!(db.heads().unwrap()[0].data, project);
+    let mut db = db;
+    let pdf = db
+        .import_pdf(PDF, "sample.pdf", json!({"title":"Test"}), None)
+        .unwrap();
+    assert_eq!(
+        db.import_pdf(PDF, "same.pdf", json!({}), None).unwrap()["doc"],
+        pdf["doc"]
+    );
+    assert_eq!(db.audit().unwrap().missing_sources, 0);
+    db.check_archive_space().unwrap();
+    let hist = db.history(&legacy.doc).unwrap();
+    assert_eq!(hist.len(), 2);
+    assert!(hist.iter().any(|r| r.data == old));
+    let backup = db.backup(dir.path()).unwrap();
+    let dest = dir.path().join("restored");
+    Store::restore(
+        std::path::Path::new(backup["path"].as_str().unwrap()),
+        &dest,
+    )
+    .unwrap();
+    let copy = Store::open(&dest).unwrap();
+    assert_eq!(copy.history(&legacy.doc).unwrap(), hist);
+    assert_eq!(copy.heads().unwrap(), db.heads().unwrap());
+}
+
+#[test]
 fn stale_edit_does_not_override_newer_data() {
     let dir = tempdir().unwrap();
     let mut db = Store::open(dir.path()).unwrap();

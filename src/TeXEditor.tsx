@@ -1,5 +1,6 @@
 import { useEffect, useRef, type RefObject } from "react";
 import { basicSetup } from "codemirror";
+import { markdown } from "@codemirror/lang-markdown";
 import { StreamLanguage } from "@codemirror/language";
 import { stex } from "@codemirror/legacy-modes/mode/stex";
 import { EditorState, Prec } from "@codemirror/state";
@@ -8,7 +9,24 @@ import type { CompletionContext } from "@codemirror/autocomplete";
 import { yearLabel, type Article } from "./model";
 
 export type View = EditorView;
+export type Cursor = {
+  path: string;
+  line: number;
+  column: number;
+  from: number;
+  to: number;
+  head: number;
+};
+export type EditorCache = Map<
+  string,
+  { state: EditorState; live: { current: Props }; top: number }
+>;
 type Props = {
+  cache: EditorCache;
+  path: string;
+  jump?: { path: string; line: number };
+  selection: (c: Cursor) => void;
+  chat: () => void;
   view: RefObject<EditorView | null>;
   initial: string;
   papers: Article[];
@@ -59,9 +77,33 @@ export function insert(view: View | null, value: string) {
 }
 export function TeXEditor(props: Props) {
   const holder = useRef<HTMLDivElement>(null);
-  const live = useRef(props);
+  const binding = useRef<{ current: Props } | null>(null);
+  if (!binding.current) {
+    const saved = props.cache.get(props.path);
+    binding.current =
+      saved && saved.state.doc.toString() === props.initial
+        ? saved.live
+        : { current: props };
+  }
+  const live = binding.current;
   live.current = props;
   useEffect(() => {
+    const { path, cache } = live.current;
+    const saved = cache.get(path);
+    const restore = saved?.live === live ? saved : undefined;
+    const position = (state: EditorState) => {
+      const { head, from, to } = state.selection.main;
+      const line = state.doc.lineAt(head);
+      live.current.cursor(line.number);
+      live.current.selection({
+        path,
+        line: line.number,
+        column: head - line.from + 1,
+        from,
+        to,
+        head,
+      });
+    };
     const complete = (context: CompletionContext) => {
       const cite = context.matchBefore(
         /\\(?:\w*?cite\w*)\*?(?:\[[^\]]*\]){0,2}\{(?:[^{}]*,)?\s*[\w.+:-]*$/,
@@ -93,57 +135,86 @@ export function TeXEditor(props: Props) {
     const language = StreamLanguage.define(stex);
     const view = new EditorView({
       parent: holder.current!,
-      state: EditorState.create({
-        doc: live.current.initial,
-        extensions: [
-          basicSetup,
-          language,
-          language.data.of({ autocomplete: complete }),
-          EditorView.contentAttributes.of({
-            "aria-label": "LaTeX 源码",
-            spellcheck: "false",
-          }),
-          EditorView.lineWrapping,
-          Prec.high(
-            keymap.of([
-              {
-                key: "Mod-s",
-                preventDefault: true,
-                run: () => {
-                  live.current.save();
-                  return true;
+      state:
+        restore?.state ??
+        EditorState.create({
+          doc: live.current.initial,
+          extensions: [
+            basicSetup,
+            /\.md$/i.test(path)
+              ? markdown()
+              : /\.txt$/i.test(path)
+                ? []
+                : [language, language.data.of({ autocomplete: complete })],
+            EditorView.contentAttributes.of({
+              "aria-label": /\.(?:tex|ltx)$/i.test(path)
+                ? "LaTeX 源码"
+                : "文件编辑器",
+              spellcheck: "false",
+            }),
+            EditorView.lineWrapping,
+            Prec.high(
+              keymap.of([
+                {
+                  key: "Mod-i",
+                  preventDefault: true,
+                  run: () => {
+                    live.current.chat();
+                    return true;
+                  },
                 },
-              },
-              {
-                key: "Mod-Enter",
-                preventDefault: true,
-                run: () => {
-                  live.current.build();
-                  return true;
+                {
+                  key: "Mod-s",
+                  preventDefault: true,
+                  run: () => {
+                    live.current.save();
+                    return true;
+                  },
                 },
-              },
-            ]),
-          ),
-          EditorView.updateListener.of((update) => {
-            if (update.docChanged)
-              live.current.onChange(update.state.doc.toString());
-            if (update.docChanged || update.selectionSet)
-              live.current.cursor(
-                update.state.doc.lineAt(update.state.selection.main.head)
-                  .number,
-              );
-          }),
-        ],
-      }),
+                {
+                  key: "Mod-Enter",
+                  preventDefault: true,
+                  run: () => {
+                    live.current.build();
+                    return true;
+                  },
+                },
+              ]),
+            ),
+            EditorView.updateListener.of((update) => {
+              if (update.docChanged)
+                live.current.onChange(update.state.doc.toString());
+              if (update.docChanged || update.selectionSet)
+                position(update.state);
+            }),
+          ],
+        }),
     });
     live.current.view.current = view;
     const start = view.state.doc.toString().match(/\\section\{[^}]*\}\n[^\n]*/);
-    if (start?.index !== undefined)
+    if (restore) view.scrollDOM.scrollTop = restore.top;
+    else if (start?.index !== undefined)
       view.dispatch({ selection: { anchor: start.index + start[0].length } });
+    else {
+      const body = view.state.doc.toString().search(/\\input\s*\{/);
+      if (body >= 0) view.dispatch({ selection: { anchor: body } });
+    }
+    position(view.state);
     return () => {
+      cache.delete(path);
+      if (cache.size >= 24) cache.delete(cache.keys().next().value!);
+      cache.set(path, {
+        state: view.state,
+        live,
+        top: view.scrollDOM.scrollTop,
+      });
       view.destroy();
       if (live.current.view.current === view) live.current.view.current = null;
     };
   }, []);
+  useEffect(() => {
+    if (props.jump && props.path === props.jump.path)
+      goTo(props.view.current, props.jump.line);
+  }, [props.jump]);
   return <div className="editorPane" ref={holder} />;
 }

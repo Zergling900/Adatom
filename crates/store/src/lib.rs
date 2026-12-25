@@ -7,8 +7,10 @@ mod folder;
 pub use folder::SyncReport;
 mod objects;
 mod ocr;
+mod project_path;
 mod research;
 pub use ocr::Recognition;
+pub use project_path::valid_project_path;
 pub use research::Selection;
 mod zotero;
 
@@ -261,6 +263,34 @@ impl Revision {
                     "无效排版引擎"
                 );
                 ensure!(string("tex")?.len() <= 2 * 1024 * 1024, "稿件太大");
+                if let Some(extra) = d.get("sources") {
+                    let files = extra.as_object().context("稿件文件列表无效")?;
+                    ensure!(files.len() <= 256, "稿件文件过多");
+                    let mut names = std::collections::BTreeSet::from(["main.tex".to_owned()]);
+                    for (path, text) in files {
+                        let name = path.to_lowercase();
+                        ensure!(
+                            valid_project_path(path)
+                                && name.rsplit_once('.').is_some_and(|(_, ext)| matches!(
+                                    ext,
+                                    "tex" | "ltx" | "bib" | "md" | "txt"
+                                ))
+                                && names.insert(name)
+                                && text.as_str().is_some_and(
+                                    |v| v.len() <= 2 * 1024 * 1024 && !v.contains('\0')
+                                ),
+                            "稿件文件路径、类型或大小不符合要求"
+                        );
+                    }
+                    for name in &names {
+                        ensure!(
+                            !name
+                                .match_indices('/')
+                                .any(|(index, _)| names.contains(&name[..index])),
+                            "稿件文件与目录同名"
+                        );
+                    }
+                }
                 for k in ["project", "title", "template"] {
                     string(k)?;
                 }

@@ -1,0 +1,116 @@
+.changeReview {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  background: white;
+}
+.reviewHead,
+.reviewJumps,
+.reviewLegend {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.reviewHead {
+  padding: 5px 9px 5px 14px;
+  color: #325d50;
+  border-bottom: 1px solid var(--line);
+  background: #fafcfb;
+}
+.reviewHead > svg {
+  flex: none;
+  width: 16px;
+}
+.changeReview .reviewHead select {
+  flex: 1;
+  min-width: 0;
+  width: 0;
+  font-size: 12px;
+  font-weight: 550;
+  text-overflow: ellipsis;
+  background-color: transparent;
+  border: 0;
+  padding: 5px;
+}
+.reviewHead button {
+  padding: 4px;
+}
+.reviewHead button svg {
+  width: 14px;
+  height: 14px;
+}
+.reviewJumps {
+  flex: none;
+  gap: 1px;
+  color: var(--muted);
+}
+.reviewJumps small {
+  font-variant-numeric: tabular-nums;
+  margin-right: 4px;
+}
+.reviewLegend {
+  border-top: 1px solid var(--line);
+  padding: 6px 12px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.reviewLegend span {
+  padding: 1px 7px;
+  border-radius: 4px;
+  font-weight: 550;
+}
+.reviewLegend span:first-child {
+  background: #ffe4e2;
+  color: #96342f;
+}
+.reviewLegend span:nth-child(2) {
+  background: #d9f5de;
+  color: #136439;
+}
+.reviewLegend small {
+  margin-left: auto;
+}
+.changeReview .diffEditor .cm-editor.cm-merge-b .cm-changedLine {
+  background-color: #def6e4;
+  box-shadow: inset 3px 0 #2e9854;
+}
+.changeReview .diffEditor .cm-editor.cm-merge-b .cm-changedText {
+  background: #a5e9b8;
+  color: #0a5126;
+}
+.changeReview .diffEditor .cm-editor .cm-deletedChunk {
+  padding: 0 8px;
+  margin: 0;
+  background: #ffe6e3;
+  box-shadow: inset 3px 0 #d45c55;
+  color: #882c29;
+}
+.changeReview .diffEditor .cm-editor .cm-deletedText {
+  color: #7c1d1c;
+  background: #ffbdb6;
+}
+.changeReview
+  .diffEditor
+  .cm-editor
+  :is(.cm-insertedLine, .cm-deletedLine, .cm-deletedText, del, ins) {
+  text-decoration: none;
+  background-image: none;
+}
+.changeReview .diffEditor .cm-line.cm-changedLine::before,
+.changeReview .diffEditor .cm-deletedLine::before {
+  font-weight: 700;
+  display: inline-block;
+  width: 0.95em;
+  user-select: none;
+}
+.changeReview .diffEditor .cm-line.cm-changedLine::before {
+  content: "+";
+  color: #147540;
+}
+.changeReview .diffEditor .cm-deletedLine::before {
+  content: "−";
+  color: #a0332b;
+}

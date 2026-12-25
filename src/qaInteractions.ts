@@ -11,6 +11,14 @@ import {
 import { draft, prepare, templates, type Template } from "./writing";
 import { openPDF, pageText } from "./pdf";
 
+// Synthetic replies for the isolated diagnostic WebView only. The Rust QA
+// backend separately refuses real writing requests, including when this queue is empty.
+const fixtureAnswers: string[] = [];
+export function fixtureReply() {
+  const answer = fixtureAnswers.shift();
+  if (!answer) throw Error("缺少离线对话样例");
+  return answer;
+}
 const wait = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
 const trace = (message: string) => invoke<string>("diagnostic", { message });
 const shot = async (s: string) => {
@@ -399,6 +407,32 @@ export async function interact() {
     query(".textLayer span")?.textContent?.includes("page 1"),
   );
   await button("写作", ".tabs");
+  await until("plain chat", () => query(".chatIntro"));
+  if (
+    query(".chatIntro button,.quickList,.commandMenu,[aria-label='助手模式']")
+  )
+    throw Error("unexpected task-specific controls");
+  const provider = document.querySelector<HTMLSelectElement>(
+    'select[aria-label="写作助手"]',
+  )!;
+  provider.value = "agy";
+  provider.dispatchEvent(new Event("change", { bubbles: true }));
+  await chatMessage("为一篇合成样例论文规划每一章的段落");
+  const example = await until(
+    "Gemini blank manuscript preview",
+    () => query("dialog[open] .outgoingRequest")?.textContent,
+  );
+  if (
+    !query("dialog[open]")?.textContent?.includes("Gemini") ||
+    !example.includes("合成样例论文") ||
+    example.includes("Demo:W110") ||
+    example.split("\n").at(-1)!.includes("main.tex")
+  )
+    throw Error("blank planning context leaked library details");
+  await button("取消", "dialog[open]");
+  await trace(
+    "Gemini paragraph planning from an empty editor with no paper contents; cancelled",
+  );
   await button("新建稿件", ".writer");
   const input = await until("draft name", () =>
     document.querySelector<HTMLInputElement>(
@@ -412,6 +446,11 @@ export async function interact() {
   input.dispatchEvent(new Event("input", { bubbles: true }));
   await button("开始写作", "dialog[open]");
   await until("editor", () => query(".cm-editor"));
+  await until(
+    "new manuscript is private",
+    () => query(".chatIntro") && !query(".directHint"),
+  );
+  await button("引用", ".paneTabs");
   await button("插入引用", ".wSide");
   await until("citation", () =>
     query(".cm-content")?.textContent?.includes("\\cite{Demo:W110}"),
@@ -443,6 +482,434 @@ export async function interact() {
     !selectRows(snap.revisions, "manuscript")[0].data.tex.includes("Demo:W110")
   )
     throw Error("writer failed to save");
+  if (query(".texPreview")) await click('button[title="隐藏排版预览"]');
+
+  async function chatMessage(value: string) {
+    const area = await until("question input", () =>
+      document.querySelector<HTMLTextAreaElement>(".composer textarea"),
+    );
+    Object.getOwnPropertyDescriptor(
+      HTMLTextAreaElement.prototype,
+      "value",
+    )!.set!.call(area, value);
+    area.dispatchEvent(new Event("input", { bubbles: true }));
+    await click(".sendPrompt:not(:disabled)");
+  }
+  await button("打开文件夹", ".writer .tools");
+  await until(
+    "working directory",
+    () =>
+      query(".treeRow[data-file='writing/main.tex']") &&
+      query(".cm-content")?.textContent?.includes(
+        "Adsorption on a model surface",
+      ),
+  );
+  await until("chat docked right", () => {
+    const chat = query(".writerChat"),
+      center = query(".texCenter");
+    return (
+      chat &&
+      center &&
+      chat.offsetWidth > 0 &&
+      chat.getBoundingClientRect().left >=
+        center.getBoundingClientRect().right - 1
+    );
+  });
+  await shot("project");
+  async function model(
+    prompt: string,
+    message: string,
+    actions: object[] = [],
+  ) {
+    fixtureAnswers.push(JSON.stringify({ message, actions }));
+    await chatMessage(prompt);
+    await button("仅发送本轮", "dialog[open]");
+    await until(
+      "synthetic chat reply",
+      () => fixtureAnswers.length === 0 && !query(".chatWorking"),
+    );
+  }
+  await model(
+    "先聊思路，暂时不改。怎样让引言和方法衔接得自然一些？",
+    "可以先点明距离和表面能的关系，再说明每个构型如何弛豫。这样读者会更容易理解取样步骤。",
+  );
+  if (query(".reviewStrip,.treeRow i"))
+    throw Error("discussion changed the draft");
+  await model(
+    "好，按这个思路润色引言和方法，保留原来的含义。",
+    "我建议用第一人称串起研究问题和计算步骤，原来的物理含义保持不变。",
+    [
+      {
+        op: "replace",
+        path: "writing/main.tex",
+        old: "We examine how the surface energy changes with distance.",
+        text: "We study the dependence of surface energy on distance.",
+      },
+      {
+        op: "replace",
+        path: "writing/main.tex",
+        old: "Each configuration was relaxed before sampling the energy.",
+        text: "At each distance, we relaxed the configuration before sampling its energy.",
+      },
+    ],
+  );
+  await until(
+    "red and green code editor",
+    () =>
+      query(".diffEditor .cm-deletedChunk .cm-deletedLine") &&
+      query(".diffEditor .cm-changedLine") &&
+      query(".reviewStrip"),
+  );
+  if (
+    query(".treeRow i,.closeFile.unsaved") ||
+    !query(".diffEditor [aria-readonly=true]") ||
+    !query(".diffEditor")?.textContent?.includes("We study")
+  )
+    throw Error("unsafe inline review");
+  const color = (s: string) =>
+    getComputedStyle(query(s)!)
+      .backgroundColor.match(/[0-9]+/g)!
+      .map(Number);
+  const [red, green] = color(".diffEditor .cm-deletedChunk"),
+    [r, g] = color(".diffEditor .cm-changedLine");
+  if (!(red > green && g > r))
+    throw Error("old and new lines must use contrasting colors");
+  await shot("revision");
+  if (query(".reviewJumps")) {
+    await click('[aria-label="下一处修改"]');
+    await click('[aria-label="上一处修改"]');
+  }
+  await click('[aria-label="返回原稿，保留建议"]');
+  await until(
+    "review original",
+    () =>
+      query(".cm-content")?.textContent?.includes("We examine") &&
+      query(".reviewStrip"),
+  );
+  await click(".reviewFiles");
+  await until("reopened comparison", () =>
+    query(".diffEditor .cm-changedLine"),
+  );
+  await button("全部拒绝", ".reviewStrip");
+  await until(
+    "rejected cleanly",
+    () =>
+      query(".cm-content")?.textContent?.includes("We examine") &&
+      !query(".reviewStrip,.treeRow i,.closeFile.unsaved"),
+  );
+  await click('.chatHeader button[title="新建对话"]');
+  await button("新建对话", "dialog[open]");
+  await model(
+    "把论文按大章节拆开，每章单独放在一个 .tex 文件里。",
+    "共有四章。建议把正文移入 chapters 目录，用主文件串联各章，标题和作者信息留在原处。",
+    [{ op: "split" }],
+  );
+  const choice = await until("five-file review", () => {
+    const el = document.querySelector<HTMLSelectElement>(".reviewHead select");
+    return el?.options.length === 5 && query(".diffEditor .cm-changedLine")
+      ? el
+      : undefined;
+  });
+  if (choice.value !== "4" || query(".treeRow i,.closeFile.unsaved"))
+    throw Error("wrong initial file or premature changes");
+  await shot("chat");
+  choice.value = "0";
+  choice.dispatchEvent(new Event("change", { bubbles: true }));
+  await until(
+    "new file in review",
+    () =>
+      query(".diffEditor")?.textContent?.includes("We examine") &&
+      query(".reviewLegend")?.textContent?.includes("新建"),
+  );
+  await shot("small");
+  await wait(280);
+  await shot("review-small");
+  if (
+    query(".writer")!.scrollWidth > window.innerWidth + 2 ||
+    query(".reviewStrip")!.scrollWidth >
+      query(".reviewStrip")!.clientWidth + 2 ||
+    !query(".composer textarea")?.offsetHeight
+  )
+    throw Error("review on a narrow screen");
+  await shot("normal");
+  await wait(280);
+  await button("全部接受", ".reviewStrip");
+  await trace(
+    "natural chat, inline red and green edits, discard, multi-file review, select file and accept all",
+  );
+  await until("active chapter", () =>
+    query(
+      ".fileTab.selected[data-file='writing/chapters/01-introduction.tex']",
+    ),
+  );
+  await click(
+    ".treeRow[data-file='writing/chapters/03-results-and-discussion.tex'] button",
+  );
+  await until("different section", () =>
+    query(".cm-content")?.textContent?.includes("energy minimum"),
+  );
+  await click(".fileTab[data-file='writing/main.tex'] button");
+  await until("main file includes", () =>
+    query(".cm-content")?.textContent?.includes(
+      "\\input{chapters/03-results-and-discussion.tex}",
+    ),
+  );
+  await click(".treeRow[data-file='data/energy.csv'] button");
+  await until(
+    "scientific data table",
+    () =>
+      document.querySelectorAll(".sheetGrid tbody tr").length === 33 &&
+      query(".chartPreview svg"),
+  );
+  await click('button[aria-label="选择第 3 行"]');
+  await button("附上选中行", ".tableFoot");
+  await until("data attachment", () =>
+    query(".contextChips")?.textContent?.includes("第 3 行"),
+  );
+  await shot("dataset");
+  await click(".contextChips button:last-child");
+  await chatMessage("这一行的数值是多少？");
+  const selectedRows = await until(
+    "selected rows only",
+    () => query("dialog[open] .outgoingRequest")?.textContent,
+  );
+  if (
+    !selectedRows.includes("预览数据行 3–3") ||
+    selectedRows.includes("共 33 行")
+  )
+    throw Error("unselected rows disclosed");
+  await button("取消", "dialog[open]");
+  await click(
+    ".fileTab[data-file='writing/chapters/03-results-and-discussion.tex'] button",
+  );
+  await until("back to draft", () =>
+    query(".cm-content")?.textContent?.includes("energy minimum"),
+  );
+  await shot("small");
+  await wait(360);
+  await shot("project-small");
+  if (
+    query(".writer")!.scrollWidth > window.innerWidth + 2 ||
+    query(".texCenter")!.offsetWidth < 280
+  )
+    throw Error("writer overflow");
+  await shot("normal");
+  await wait(300);
+
+  const { EditorView } = await import("@codemirror/view");
+  const activeEditor = () => EditorView.findFromDOM(query(".cm-content")!)!;
+  const cm = activeEditor(),
+    at = cm.state.doc.length;
+  const marker = "% Run identifier 731583\n";
+  cm.dispatch({
+    changes: { from: at, insert: marker },
+    selection: { anchor: at, head: at + marker.length },
+  });
+  await until("live editor selection", () =>
+    query(".contextChips")?.textContent?.includes(
+      "选中 " + marker.length + " 字符",
+    ),
+  );
+  await click(".fileTab[data-file='writing/main.tex'] button");
+  await click(
+    ".fileTab[data-file='writing/chapters/03-results-and-discussion.tex'] button",
+  );
+  await until("unsaved tab selection survives", () => {
+    const v = activeEditor();
+    return (
+      v &&
+      v.state.selection.main.from === at &&
+      v.state.selection.main.to === at + marker.length &&
+      v.state.doc.toString().endsWith(marker)
+    );
+  });
+  const modelMenu = document.querySelector<HTMLSelectElement>(
+    'select[aria-label="写作助手"]',
+  );
+  if (
+    !modelMenu ||
+    modelMenu.value !== "codex" ||
+    [...modelMenu.options].map((v) => v.value).join(",") !== "codex,agy"
+  )
+    throw Error("unexpected writing provider");
+  await shot("selection");
+  await chatMessage("请核对所选文字里的编号。");
+  const outgoing = await until(
+    "preview selected text without sending",
+    () => query("dialog[open] .outgoingRequest")?.textContent,
+  );
+  if (!outgoing.includes("731583") || outgoing.includes("energy minimum"))
+    throw Error("unexpected selection context");
+  await button("取消", "dialog[open]");
+  await until("no external data sent", () =>
+    query(".messagePair:last-child")?.textContent?.includes("已取消"),
+  );
+  await trace(
+    "Codex preview read unsaved selection across tabs, cancelled before sending",
+  );
+  activeEditor().dispatch({
+    changes: { from: at, to: at + marker.length, insert: "" },
+    selection: { anchor: activeEditor().state.doc.line(2).from },
+  });
+  await wait(120);
+  await click('button[title^="保存所有修改"]');
+  await until(
+    "no dirty files",
+    () =>
+      !query(".treeRow i") &&
+      !query(".closeFile.unsaved") &&
+      !query(".compileError"),
+  );
+  if (import.meta.env.VITE_ADATOM_PORTABLE_QA !== "1") {
+    await button("编译", ".writer");
+    await button("编译可信源码", "dialog[open]");
+    await until(
+      "multi file preview",
+      () => query(".texPreview canvas")?.style.width,
+      35000,
+    );
+    await button("定位", ".texPreview");
+    await until("chapter forward sync", () => query(".texDot"));
+    await shot("chapters");
+    const marker = query(".texDot")!.getBoundingClientRect();
+    await click(".fileTab[data-file='writing/main.tex'] button");
+    await until("main before reverse sync", () =>
+      query(".fileTab.selected[data-file='writing/main.tex']"),
+    );
+    query(".texPreview canvas")!.dispatchEvent(
+      new MouseEvent("dblclick", {
+        bubbles: true,
+        clientX: marker.x + 3,
+        clientY: marker.y + 14,
+      }),
+    );
+    await until("SyncTeX returns to chapter", () =>
+      query(
+        ".fileTab.selected[data-file='writing/chapters/03-results-and-discussion.tex']",
+      ),
+    );
+    await trace("SyncTeX round trip to an included chapter");
+    await click('button[title="隐藏排版预览"]');
+  }
+  await button("关闭文件夹", ".explorer");
+  await until("folder closed", () => !query(".folderName"));
+  await button("打开文件夹", ".writer .tools");
+  await until(
+    "saved chapter tree",
+    () =>
+      query(".treeRow[data-file='writing/chapters/01-introduction.tex']") &&
+      query(".cm-content")?.textContent?.includes("\\input"),
+  );
+  await click(
+    ".treeRow[data-file='writing/chapters/01-introduction.tex'] button",
+  );
+  await until("saved chapter body", () =>
+    query(".cm-content")?.textContent?.includes("surface energy changes"),
+  );
+  const xlsx = ".treeRow[data-file='data/measurements.xlsx'] button";
+  if (query(xlsx)) {
+    await click(xlsx);
+    const selector = await until("XLSX visible sheets", () =>
+      document.querySelector<HTMLSelectElement>('[aria-label="工作表"]'),
+    );
+    if (selector.options.length !== 2 || selector.options[0].text !== "Results")
+      throw Error("unexpected hidden worksheet");
+    await until(
+      "cached Excel formula value",
+      () =>
+        query(".sheetSelector")?.textContent?.includes("含缓存结果") &&
+        query(".sheetGrid")?.textContent?.includes("1.5"),
+    );
+    selector.value = "1";
+    selector.dispatchEvent(new Event("change", { bubbles: true }));
+    await until(
+      "second worksheet",
+      () => document.querySelectorAll(".sheetGrid tbody tr").length === 14,
+    );
+    await chatMessage("这一张工作表里有哪些数据？");
+    const autoSheet = await until(
+      "active worksheet preview",
+      () => query("dialog[open] .outgoingRequest")?.textContent,
+    );
+    if (!autoSheet.includes("Sweep") || !autoSheet.includes("14 行"))
+      throw Error("missing active sheet");
+    fixtureAnswers.push(
+      "当前工作表 Sweep 有 14 行。可以在图中查看能量随距离的变化，或选中具体行进一步讨论。",
+    );
+    await button("仅发送本轮", "dialog[open]");
+    await until("worksheet report", () =>
+      query(".messagePair:last-child .answer")?.textContent?.includes("14 行"),
+    );
+    await click('button[aria-label="选择第 4 行"]');
+    await button("附上选中行", ".tableFoot");
+    await until("workbook data chip", () =>
+      query(".contextChips")?.textContent?.includes("Sweep"),
+    );
+    await until(
+      "sheet-specific chart",
+      () =>
+        query(".chartPreview svg") &&
+        document.querySelector<HTMLSelectElement>('[aria-label="纵轴"]')
+          ?.selectedOptions[0]?.text === "Energy (eV)",
+    );
+    await until("save notification finished", () => !query(".toast"));
+    await shot("workbook");
+    await click(".contextChips button:last-child");
+    await click(".treeRow[data-file='data/example.png'] button");
+    await until(
+      "project image",
+      () =>
+        document.querySelector<HTMLImageElement>(".projectImage img")
+          ?.naturalWidth,
+    );
+    await click(".treeRow[data-file='data/notes.pdf'] button");
+    await until("project PDF", () =>
+      query(".projectData .tableControls")?.textContent?.includes("1 / 2"),
+    );
+    await click('.projectData button[title="下一页"]');
+    await chatMessage("请概括本页。");
+    const payload = await until(
+      "page 2 preview",
+      () => query("dialog[open] .outgoingRequest")?.textContent,
+    );
+    if (
+      !payload.includes("sample page 2") ||
+      payload.includes("sample page 1") ||
+      payload.includes("energy minimum")
+    )
+      throw Error("unexpected PDF scope");
+    await button("取消", "dialog[open]");
+    await button("附上本页文字", ".projectData");
+    await until("PDF attachment", () =>
+      query(".contextChips")?.textContent?.includes("p. 2"),
+    );
+    await click(".fileTab[data-file='data/measurements.xlsx'] button");
+    await until(
+      "workbook state restored",
+      () =>
+        query(".sheetGrid tr[aria-selected=true] th")?.textContent?.trim() ===
+          "4" &&
+        query(".chartPreview svg") &&
+        document.querySelector<HTMLSelectElement>('select[aria-label="工作表"]')
+          ?.value === "1",
+    );
+    await click(".fileTab[data-file='data/notes.pdf'] button");
+    await until("PDF page restored", () =>
+      query(".projectData .tableControls")?.textContent?.includes("2 / 2"),
+    );
+    await trace("PDF and Excel tab state restored");
+    await trace(
+      "Excel selected sheet, PNG decoding and PDF single-page subscription preview, cancelled",
+    );
+  }
+  await button("关闭文件夹", ".explorer");
+  await until("return to library draft", () =>
+    query(".cm-content")?.textContent?.includes("Demo:W110"),
+  );
+  await trace(
+    "project tree, right dock, split, tabs, numeric chart, row attachment, folder save and reopen",
+  );
+
   if (selectRows(snap.revisions, "mark")[0].data.text !== "Adatom sample")
     throw Error("mark text mismatch");
   if (snap.progress[0]?.page !== 1 || snap.progress[0]?.zoom !== 125)

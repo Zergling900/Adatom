@@ -6,6 +6,7 @@ use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
+    collections::{BTreeMap, BTreeSet},
     env, fs,
     io::{Read, Seek, Write},
     path::{Path, PathBuf},
@@ -55,7 +56,20 @@ pub fn shutdown() {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct Linked {
+    id: String,
+    path: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Project {
+    #[serde(default)]
+    files: BTreeMap<String, String>,
+    #[serde(default)]
+    linked: BTreeMap<String, Linked>,
+    #[serde(skip)]
+    media: BTreeMap<String, Vec<u8>>,
     tex: String,
     bib: String,
     engine: String,
@@ -70,14 +84,39 @@ pub struct Preview {
 
 #[derive(PartialEq)]
 struct Inputs {
+    extra: BTreeMap<String, String>,
     tex_hash: String,
     bib_hash: String,
     engine: String,
 }
 
 impl Project {
+    pub fn hydrate(&mut self, lib: &Library) -> Result<()> {
+        ensure!(self.linked.len() <= 64, "最多引用 64 幅本地插图");
+        let mut size = 0;
+        for (name, link) in &self.linked {
+            ensure!(
+                crate::workspace::valid_path(name)
+                    && matches!(extension(name).as_str(), "png" | "jpg" | "jpeg" | "pdf")
+                    && extension(name) == extension(&link.path),
+                "插图类型或路径无效"
+            );
+            let bytes = crate::workspace::binary(lib, &link.id, &link.path)
+                .with_context(|| format!("无法读取插图 {}", link.path))?;
+            size += bytes.len();
+            ensure!(size <= 128 * 1024 * 1024, "插图总量超过 128 MiB");
+            self.media.insert(name.clone(), bytes);
+        }
+        Ok(())
+    }
     fn inputs(&self) -> Inputs {
         Inputs {
+            extra: self
+                .files
+                .iter()
+                .map(|(k, v)| (k.clone(), digest(v.as_bytes())))
+                .chain(self.media.iter().map(|(k, v)| (k.clone(), digest(v))))
+                .collect(),
             tex_hash: digest(self.tex.as_bytes()),
             bib_hash: digest(self.bib.as_bytes()),
             engine: self.engine.clone(),
@@ -99,7 +138,7 @@ fn private_dir(prefix: &'static str) -> tempfile::Builder<'static, 'static> {
 #[derive(Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
 pub enum Position {
-    Source { line: u32 },
+    Source { line: u32, path: Option<String> },
     Output { page: u32, x: f64, y: f64 },
 }
 
@@ -129,7 +168,55 @@ pub fn tools() -> Value {
     }
     v
 }
+fn extension(s: &str) -> String {
+    s.rsplit_once('.')
+        .map(|(_, v)| v.to_ascii_lowercase())
+        .unwrap_or_default()
+}
 fn validate(p: &Project) -> Result<()> {
+    ensure!(
+        p.files.len() <= 256
+            && p.files.values().map(|v| v.len()).sum::<usize>() <= 32 * 1024 * 1024,
+        "附加文件过多或过大"
+    );
+    ensure!(p.media.keys().eq(p.linked.keys()), "插图尚未载入");
+    let mut names = BTreeSet::from([
+        "main.tex".to_owned(),
+        "main.pdf".to_owned(),
+        "references.bib".to_owned(),
+        "readme.md".to_owned(),
+    ]);
+    for path in p.files.keys().chain(p.media.keys()) {
+        ensure!(
+            crate::workspace::valid_path(path) && names.insert(path.to_lowercase()),
+            "排版文件名无效或重名"
+        );
+        let ext = extension(path);
+        ensure!(
+            if p.files.contains_key(path) {
+                matches!(
+                    ext.as_str(),
+                    "tex"
+                        | "ltx"
+                        | "bib"
+                        | "cls"
+                        | "sty"
+                        | "tikz"
+                        | "pgf"
+                        | "def"
+                        | "bst"
+                        | "txt"
+                        | "csv"
+                        | "tsv"
+                        | "dat"
+                        | "table"
+                )
+            } else {
+                matches!(ext.as_str(), "pdf" | "png" | "jpg" | "jpeg")
+            },
+            "不允许的排版文件类型"
+        );
+    }
     ensure!(
         matches!(p.engine.as_str(), "pdflatex" | "xelatex"),
         "不支持的排版引擎"
@@ -145,6 +232,20 @@ fn validate(p: &Project) -> Result<()> {
 fn write_source(root: &Path, p: &Project) -> Result<()> {
     fs::write(root.join("main.tex"), p.tex.as_bytes())?;
     fs::write(root.join("references.bib"), p.bib.as_bytes())?;
+    for (name, bytes) in p
+        .files
+        .iter()
+        .map(|(n, v)| (n, v.as_bytes()))
+        .chain(p.media.iter().map(|(n, v)| (n, v.as_slice())))
+    {
+        let path = root.join(name);
+        fs::create_dir_all(path.parent().unwrap())?;
+        let mut file = fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(path)?;
+        file.write_all(bytes)?;
+    }
     Ok(())
 }
 fn read_limited(root: &Path, name: &str, limit: u64) -> Result<Vec<u8>> {
@@ -319,7 +420,16 @@ fn typeset(p: &Project) -> Result<(TempDir, Vec<String>)> {
     let aux =
         String::from_utf8_lossy(&read_limited(root, "main.aux", 8 * 1024 * 1024)?).into_owned();
     let mut warnings = Vec::new();
-    if aux.contains("\\bibdata{") && aux.contains("\\citation{") {
+    let chapter_citations = p
+        .files
+        .keys()
+        .filter(|name| matches!(extension(name).as_str(), "tex" | "ltx"))
+        .any(|name| {
+            let aux = Path::new(name).with_extension("aux");
+            read_limited(root, &aux.to_string_lossy(), 2 * 1024 * 1024)
+                .is_ok_and(|bytes| String::from_utf8_lossy(&bytes).contains("\\citation{"))
+        });
+    if aux.contains("\\bibdata{") && (aux.contains("\\citation{") || chapter_citations) {
         let biblog = run(root, "bibtex", &["main"])?;
         warnings.extend(
             biblog
@@ -398,7 +508,7 @@ impl Preview {
         let work = private_dir("adatom-tex-").tempdir()?;
         // SyncTeX only needs the compressed index, even for inverse searches.
         fs::write(work.path().join("main.synctex.gz"), sync)?;
-        let result = sync_position(work.path(), position);
+        let result = sync_position(work.path(), position, &self.inputs.extra);
         work.close().context("无法清理临时定位索引")?;
         result
     }
@@ -422,20 +532,28 @@ pub fn read_preview(lib: &Library, id: &str, check: Option<&Project>) -> Result<
 pub fn locate(lib: &Library, id: &str, position: Position) -> Result<Value> {
     with_preview(lib, id, |preview| preview.locate(position))
 }
-fn sync_position(root: &Path, position: Position) -> Result<Value> {
+fn sync_position(
+    root: &Path,
+    position: Position,
+    extra: &BTreeMap<String, String>,
+) -> Result<Value> {
+    let sources = || {
+        std::iter::once("main.tex").chain(
+            extra
+                .keys()
+                .map(String::as_str)
+                .filter(|v| matches!(extension(v).as_str(), "tex" | "ltx")),
+        )
+    };
     let result = match position {
-        Position::Source { line } => {
+        Position::Source { line, ref path } => {
+            let path = path.as_deref().unwrap_or("main.tex");
+            ensure!(sources().any(|s| s == path), "该文件不在本次排版中");
             ensure!((1..=2_100_000).contains(&line), "无效行号");
             run(
                 root,
                 "synctex",
-                &[
-                    "view",
-                    "-i",
-                    &format!("{line}:0:main.tex"),
-                    "-o",
-                    "main.pdf",
-                ],
+                &["view", "-i", &format!("{line}:0:{path}"), "-o", "main.pdf"],
             )?
         }
         Position::Output { page, x, y } => {
@@ -462,13 +580,12 @@ fn sync_position(root: &Path, position: Position) -> Result<Value> {
             json!({"page":field("Page:")?.parse::<u32>()?, "x":field("x:")?.parse::<f64>()?,"y":field("y:")?.parse::<f64>()?}),
         ),
         Position::Output { .. } => {
-            ensure!(
-                Path::new(field("Input:")?)
-                    .file_name()
-                    .is_some_and(|s| s == "main.tex"),
-                "此处来自参考文献或模板"
-            );
-            Ok(json!({"line":field("Line:")?.parse::<u32>()?}))
+            let source = field("Input:")?.replace('\\', "/");
+            let path = sources()
+                .filter(|v| Path::new(&source).ends_with(v))
+                .max_by_key(|v| v.len())
+                .context("此处来自参考文献或模板")?;
+            Ok(json!({"line":field("Line:")?.parse::<u32>()?,"path":path}))
         }
     }
 }
@@ -494,22 +611,27 @@ pub fn export(parent: &Path, p: &Project, git: bool, pdf: Option<&[u8]>) -> Resu
     )?;
     fs::write(
         root.join(".gitignore"),
-        "main.*\n!main.tex\nmainNotes.bib\nmain-blx.bib\n*.pdf\n*.sqlite*\n*.db*\n*.age\n*.tar\nbackups/\nlibraries/\nobjects/\n*.sealed\nsync-key-v1\n",
+        "# Track manuscript sources only. Review data separately before sharing.\n*\n!*/\n!*.[tT][eE][xX]\n!*.[lL][tT][xX]\n!/references.bib\n!/README.md\n!/.gitignore\n*.sqlite*\n*.db*\nbackups/\nlibraries/\nobjects/\n",
     )?;
     if git {
         run(root, "git", &["init", "-q", "--template=", "-b", "main"])?;
-        run(
-            root,
-            "git",
-            &[
-                "add",
-                "--",
-                "main.tex",
-                "references.bib",
-                "README.md",
-                ".gitignore",
-            ],
-        )?;
+        let mut add = vec![
+            "--literal-pathspecs",
+            "add",
+            "--",
+            "main.tex",
+            "references.bib",
+            "README.md",
+            ".gitignore",
+        ];
+        // Only the manuscript sources enter this optional, local Git commit.
+        add.extend(
+            p.files
+                .keys()
+                .filter(|n| matches!(extension(n).as_str(), "tex" | "ltx"))
+                .map(String::as_str),
+        );
+        run(root, "git", &add)?;
         run(
             root,
             "git",
@@ -528,7 +650,7 @@ pub fn export(parent: &Path, p: &Project, git: bool, pdf: Option<&[u8]>) -> Resu
 mod tests {
     use super::*;
     fn sample() -> Project {
-        Project{engine:"pdflatex".into(),tex:r#"\documentclass{article}
+        Project{files:BTreeMap::new(),linked:BTreeMap::new(),media:BTreeMap::new(),engine:"pdflatex".into(),tex:r#"\documentclass{article}
 \begin{document}
 Research draft with citation \cite{example}.
 \newpage
@@ -536,6 +658,88 @@ Second page for the test.
 \bibliographystyle{plain}
 \bibliography{references}
 \end{document}"#.into(),bib:"@article{example, author={Test, Ada}, title={Example article}, journal={Journal}, year={2024}}".into()}
+    }
+    #[test]
+    fn extra_files_cannot_shadow_the_build_or_escape() -> Result<()> {
+        for name in [
+            "main.tex",
+            "MAIN.tex",
+            "references.bib",
+            "../x.tex",
+            "/a.tex",
+            "a/.git/x.tex",
+            "tools/x.exe",
+            "objects/a.sqlite",
+        ] {
+            let mut p = sample();
+            p.files.insert(name.into(), "sample".into());
+            assert!(validate(&p).is_err(), "{}", name);
+        }
+        let mut p = sample();
+        p.files.insert("text/one.tex".into(), "Before".into());
+        let inputs = p.inputs();
+        p.files.insert("text/one.tex".into(), "After".into());
+        assert!(inputs != p.inputs());
+        let t = tempfile::tempdir()?;
+        let path = export(t.path(), &p, false, None)?;
+        assert_eq!(fs::read_to_string(path.join("text/one.tex"))?, "After");
+        Ok(())
+    }
+    #[test]
+    #[ignore = "requires TeX Live and Git"]
+    fn chapter_sync_and_local_git() -> Result<()> {
+        let mut p = sample();
+        p.tex = p.tex.replace(
+            "Research draft with citation \\cite{example}.",
+            "\\include{chapters/intro}",
+        );
+        let name = "chapters/intro.tex";
+        p.files.insert(
+            name.into(),
+            "\\section{Introduction}\nThis is a chapter with a citation \\cite{example}.\n".into(),
+        );
+        p.files
+            .insert("data/energy.csv".into(), "x,y\n1,2\n".into());
+        let (work, warnings) = typeset(&p)?;
+        assert!(fs::read_to_string(work.path().join("main.bbl"))?.contains("Example article"));
+        let preview = Preview::capture(&p, work, warnings)?;
+        let f = preview.locate(Position::Source {
+            path: Some(name.into()),
+            line: 2,
+        })?;
+        assert_eq!(f["page"], 1);
+        let b = preview.locate(Position::Output {
+            page: 1,
+            x: f["x"].as_f64().unwrap(),
+            y: f["y"].as_f64().unwrap(),
+        })?;
+        assert_eq!(b["path"], name);
+        assert_eq!(b["line"], 2);
+        assert!(
+            preview
+                .locate(Position::Source {
+                    path: Some("absent.tex".into()),
+                    line: 1
+                })
+                .is_err()
+        );
+        let t = tempfile::tempdir()?;
+        let path = export(t.path(), &p, true, None)?;
+        let tracked = run(&path, "git", &["ls-files"])?;
+        assert!(tracked.contains(name));
+        assert!(!tracked.contains("energy.csv"));
+        assert!(path.join("data/energy.csv").is_file());
+        // A subsequent user-initiated 'git add .' must still omit copied data.
+        fs::write(path.join("data/measurements.xlsx"), "synthetic")?;
+        fs::write(path.join("data/synthetic.sqlite3"), "synthetic")?;
+        fs::write(path.join("data/model.png"), "synthetic")?;
+        fs::write(path.join("chapters/next.tex"), "next")?;
+        run(&path, "git", &["add", "."])?;
+        let staged = run(&path, "git", &["diff", "--cached", "--name-only"])?;
+        assert_eq!(staged.trim(), "chapters/next.tex");
+        p.files.insert(name.into(), "new version".into());
+        assert!(preview.bytes(Some(&p)).is_err());
+        Ok(())
     }
     #[test]
     fn rejects_unknown_engines() {
@@ -581,7 +785,14 @@ Second page for the test.
         assert_eq!(preview.bytes(None)?, pdf);
         assert_eq!(preview.bytes(Some(&p))?, pdf);
         assert!(preview.warnings.iter().any(|s| s.contains("SyncTeX")));
-        assert!(preview.locate(Position::Source { line: 1 }).is_err());
+        assert!(
+            preview
+                .locate(Position::Source {
+                    line: 1,
+                    path: None
+                })
+                .is_err()
+        );
         let mut changed = sample();
         changed.tex.push(' ');
         assert!(preview.bytes(Some(&changed)).is_err());
@@ -631,7 +842,10 @@ Second page for the test.
         );
         let preview = Preview::capture(&p, work, warnings)?;
         assert!(!root.exists());
-        let f = preview.locate(Position::Source { line: 5 })?;
+        let f = preview.locate(Position::Source {
+            line: 5,
+            path: None,
+        })?;
         assert_eq!(f["page"], 2);
         let b = preview.locate(Position::Output {
             page: 2,

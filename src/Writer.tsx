@@ -11,11 +11,17 @@ import {
   History,
   ListTree,
   PanelLeft,
-  PanelRight,
   Play,
   RotateCcw,
   Save,
-  Sparkles,
+  Files,
+  FolderOpen,
+  PanelRightOpen,
+  MessagesSquare,
+  ChevronLeft,
+  Plus,
+  Undo2,
+  TriangleAlert,
   X,
 } from "lucide-react";
 import { Modal } from "./Forms";
@@ -36,24 +42,44 @@ import {
   templates,
   bibliography,
   outline,
-  prepare,
-  unchanged,
+  bibKeys,
   type Build,
   type Template,
 } from "./writing";
-import { TeXEditor, goTo, insert, type View } from "./TeXEditor";
+import {
+  TeXEditor,
+  insert,
+  type View,
+  type Cursor,
+  type EditorCache,
+} from "./TeXEditor";
 import { TeXPreview } from "./TeXPreview";
 import { useManuscript } from "./useManuscript";
 import { WritingAssistant } from "./WritingAssistant";
-import type { Config } from "./semantic";
+import { ChangeReview, type Preview } from "./ChangeReview";
+import type { ChatSeed } from "./useAssistant";
+import { useProject } from "./useProject";
+import {
+  splitDraft,
+  parent,
+  texFile,
+  checkPath,
+  fileName,
+  type Content,
+} from "./project";
+import { Explorer, FileTabs, ResizeHandle } from "./Explorer";
+import { ProjectData, type Attachment } from "./ProjectData";
 import "./writer.css";
+import "./workspace.css";
 
 type Props = {
   rows: Row[];
   editor: Editor;
-  config: Config;
   library: (a: Article, page?: number, hash?: string) => void;
-  settings: () => void;
+  navigate: (
+    page: "library" | "add" | "settings" | "evidence" | "semantic",
+    query?: string,
+  ) => void;
   active: boolean;
 };
 type Tools = {
@@ -65,20 +91,20 @@ type Tools = {
   latexmk: boolean;
   codex: boolean;
   agy: boolean;
+  agyScoped?: boolean;
 };
-type Pane = "refs" | "outline" | "versions" | "assistant";
+type Pane = "files" | "refs" | "outline" | "versions";
 const panes = {
+  files: "文件",
   refs: "引用",
   outline: "大纲",
   versions: "历史",
-  assistant: "助手",
 };
 
 export default function Writer({
   rows,
   editor,
-  config,
-  settings,
+  navigate,
   library,
   active,
 }: Props) {
@@ -96,50 +122,120 @@ export default function Writer({
   const session = useManuscript(records, editor);
   const current = session.current;
   const doc = current?.row.doc;
-  const data = current?.data;
+
+  const [problem, fail] = useState(""),
+    [running, busy] = useState("");
+  const ws = useProject(session, fail);
+  const { folder, data } = ws;
   const view = useRef<View | null>(null);
+  const cache = useMemo<EditorCache>(() => new Map(), [ws.key]);
+  const [cursor, position] = useState<Cursor>();
   const [line, point] = useState(1),
-    [pane, tab] = useState<Pane>("refs");
+    [pane, tab] = useState<Pane>("files");
   const [side, toggle] = useState(true),
-    [preview, show] = useState(true);
+    [preview, show] = useState(true),
+    [chat, chatOpen] = useState(true);
+  const [screen, width] = useState(window.innerWidth);
+  const [left, resizeLeft] = useState(252),
+    [right, resizeRight] = useState(346);
+  const [chatFocus, focus] = useState(0);
+  const [comparisonView, compareEdits] = useState<Preview>();
+  const proposal = comparisonView?.key === ws.key ? comparisonView : undefined;
+  const changeReview = proposal && (
+    <ChangeReview
+      preview={proposal}
+      select={(index) => compareEdits({ ...proposal, index })}
+      close={() => compareEdits(undefined)}
+    />
+  );
+  const [attachment, attach] = useState<Attachment>();
+  const nextChat = useRef<{ doc: string; seed: ChatSeed } | undefined>(
+    undefined,
+  );
   const [tools, setTools] = useState<Tools>();
   const [filter, filterBy] = useState("pending"),
     [q, search] = useState("");
   const [modal, dialog] = useState<
-    "create" | "export" | "compile" | "restore"
+    | "create"
+    | "export"
+    | "compile"
+    | "restore"
+    | "newFile"
+    | "folder"
+    | "compare"
+    | "changes"
   >();
   const [title, name] = useState(""),
     [project, group] = useState("");
   const [template, choose] = useState<Template>("article");
-  const [problem, fail] = useState(""),
-    [running, busy] = useState("");
+  const [separate, split] = useState(true);
+  const [newPath, newName] = useState("");
+  const [comparison, compare] = useState<{
+    path: string;
+    mine: string;
+    latest: Content | null;
+    writable: boolean;
+  }>();
   const [history, list] = useState<Row<Manuscript>[]>([]);
   const [restore, select] = useState<Manuscript>();
   const [git, version] = useState(false),
     [build, output] = useState<Build>();
   const [trust, allow] = useState("");
-  const report = useMemo(
-    () => bibliography(data?.tex || "", papers),
-    [data?.tex, papers],
+  const [sources, sourceMap] = useState<Record<string, string>>({});
+  const [paperVersions, compiled] = useState("");
+  const recordsKey = useMemo(
+    () => papers.map((a) => a.rev).join("|"),
+    [papers],
   );
-  const stale = useMemo(() => {
-    if (
-      !build ||
-      !data ||
-      data.tex !== build.project.tex ||
-      data.engine !== build.project.engine
-    )
-      return true;
-    try {
-      return !unchanged(build.project, prepare(data, papers));
-    } catch {
-      return true;
-    }
-  }, [build, data, papers]);
+  const texts = useMemo(
+    () =>
+      ws.entries
+        .filter(
+          (e) =>
+            texFile(e.path) &&
+            e.kind === "text" &&
+            ws.get(e.path) !== undefined,
+        )
+        .map((e) => ({ path: e.path, tex: ws.get(e.path) || "" }))
+        .sort(
+          (a, b) => Number(b.path === ws.entry) - Number(a.path === ws.entry),
+        ),
+    [ws.entries, folder?.buffers, data?.tex, data?.sources, ws.entry],
+  );
+  const report = useMemo(() => {
+    const r = bibliography(texts.map((x) => x.tex).join("\n"), papers);
+    const keys = new Set(
+      ws.entries
+        .filter((e) => /\.bib$/i.test(e.path))
+        .flatMap((e) => [...bibKeys(ws.get(e.path) || "")]),
+    );
+    return { ...r, missing: r.missing.filter((k) => !keys.has(k)) };
+  }, [texts, papers]);
+  const stale = !build || recordsKey !== paperVersions || ws.stale(build);
+  const prev = !!(build && preview && data && !proposal);
+  const compactView = screen < 1090;
+  const leftWidth = Math.max(207, Math.min(left, screen * 0.29));
+  const rightWidth = Math.max(266, Math.min(right, screen * 0.315));
+  const showChat = chat && (!prev || screen >= 1050);
+  const useLeft =
+    side && (!prev || screen - leftWidth - (showChat ? rightWidth : 0) >= 690);
+  const trustKey = ws.key + ":" + ws.entry + ":" + ws.generation;
+
+  const lookup = Object.entries(sources)
+    .map(([path, name]) => {
+      const match = problem.match(
+        new RegExp(path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ":(\\d+)"),
+      );
+      return match ? { name, line: Number(match[1]) } : undefined;
+    })
+    .find(Boolean);
   useEffect(() => {
     api<Tools>("writeTools")
       .then(setTools)
       .catch((e) => fail(err(e)));
+    const measure = () => width(window.innerWidth);
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
   }, []);
   useEffect(() => {
     output(undefined);
@@ -148,12 +244,19 @@ export default function Writer({
     fail("");
     list([]);
     allow("");
-  }, [doc]);
+    sourceMap({});
+    attach(undefined);
+    tab("files");
+    toggle(true);
+    position(undefined);
+    nextChat.current = undefined;
+    compareEdits(undefined);
+  }, [ws.key]);
   useEffect(() => {
     if (active) view.current?.requestMeasure();
-  }, [active, side, preview]);
+  }, [active, side, preview, chat]);
   useEffect(() => {
-    if (!doc || pane !== "versions") return;
+    if (!doc || folder || pane !== "versions") return;
     let live = true;
     api<Row<Manuscript>[]>("history", { doc })
       .then((r) => {
@@ -165,7 +268,7 @@ export default function Writer({
     return () => {
       live = false;
     };
-  }, [doc, current?.row.rev, pane]);
+  }, [doc, current?.row.rev, pane, folder?.id]);
   async function run(what: string, job: () => Promise<void>) {
     if (running) return;
     busy(what);
@@ -180,42 +283,192 @@ export default function Writer({
   }
   function save() {
     void run("保存中", async () => {
-      await session.flush();
-      editor.notice("稿件已保存");
+      await ws.save();
+      editor.notice(folder ? "项目修改已保存到文件夹" : "稿件已保存");
     });
   }
   function compile(approved = false) {
-    if (!current || running) return;
-    if (!approved && trust !== String(session.version)) {
+    if (!data || !ws.entry || running) return;
+    if (!approved && (trust !== trustKey || !!folder)) {
       dialog("compile");
       return;
     }
     void run("排版中…", async () => {
-      const project = prepare(current.data, papers);
-      await session.flush();
-      const next = await api<Omit<Build, "project">>("typeset", { project });
-      output({ ...next, project });
+      const pack = await ws.bundle(papers);
+      sourceMap(pack.map);
+      if (!folder) await session.flush();
+      const next = await api<{ id: string; warnings: string[] }>("typeset", {
+        project: pack.project,
+      });
+      ws.guard(ws.key);
+      output({ ...next, ...pack });
+      compiled(recordsKey);
       show(true);
-      if (window.innerWidth < 1110) toggle(false);
     });
   }
-  const close = () => dialog(undefined);
-  const versions = () => {
-    tab("versions");
+  function openFile(path: string, n?: number) {
+    compareEdits(undefined);
+    void ws.open(path, n).catch((e) => fail(err(e)));
+  }
+  function openFolder() {
+    if (folder) return closeFolder();
+    void run("读取文件夹…", async () => {
+      await ws.openFolder();
+    });
+  }
+  function closeFolder() {
+    if (ws.dirty.length) {
+      dialog("folder");
+      return;
+    }
+    void run("关闭中", () => ws.closeFolder());
+  }
+  function addFile() {
+    fail("");
+    newName(parent(ws.active || ws.entry) + "");
+    dialog("newFile");
+  }
+  function undo() {
+    try {
+      ws.undoLast();
+      fail("");
+    } catch (e) {
+      fail(err(e));
+    }
+  }
+  function diskVersion(path: string) {
+    void run("读取磁盘版本…", async () => {
+      const latest = await ws.compare(path);
+      ws.guard(ws.key);
+      const buf = folder?.buffers[path];
+      compare({
+        path,
+        mine: ws.get(path) || "",
+        latest,
+        writable: !!buf && !buf.truncated && (buf.base === null || !!buf.etag),
+      });
+      dialog("compare");
+    });
+  }
+  function ask() {
+    chatOpen(true);
+    if (screen < 1050) show(false);
+    focus((v) => v + 1);
+  }
+  function include(x: Attachment) {
+    attach(x);
+    ask();
+  }
+  function panel(p: Pane) {
+    tab(p);
     toggle(true);
+    if (screen - leftWidth - (showChat ? rightWidth : 0) < 690) show(false);
+  }
+  function newDraft() {
+    name("");
+    group(data?.project || "");
+    newName("main.tex");
+    fail("");
+    dialog("create");
+  }
+  async function createManuscript(m: Manuscript, diskPath = "main.tex") {
+    if (!folder) await session.add(m);
+    else {
+      checkPath(diskPath);
+      if (!texFile(diskPath)) throw Error("请输入 .tex 文件名");
+      ws.stage(
+        [
+          ...Object.entries(m.sources || {}).map(([key, after]) => ({
+            path: parent(diskPath) + key,
+            before: null,
+            after,
+          })),
+          { path: diskPath, before: null, after: m.tex },
+        ],
+        "新稿件",
+        diskPath,
+        diskPath,
+      );
+      ws.changeMeta({ engine: m.engine, project: m.project });
+    }
+    panel("files");
+    filterBy("pending");
+  }
+  useEffect(() => {
+    if (!active) return;
+    const key = (e: KeyboardEvent) => {
+      if (
+        !(e.metaKey || e.ctrlKey) ||
+        e.defaultPrevented ||
+        document.querySelector("dialog[open]")
+      )
+        return;
+      const k = e.key.toLowerCase();
+      if (k === "o" && e.shiftKey) {
+        e.preventDefault();
+        if (!folder) openFolder();
+        return;
+      }
+      if (k === "i") {
+        e.preventDefault();
+        ask();
+        return;
+      }
+      if (!data) return;
+      if (k === "p") {
+        e.preventDefault();
+        panel("files");
+        requestAnimationFrame(() =>
+          document
+            .querySelector<HTMLInputElement>(".fileSearch input")
+            ?.focus(),
+        );
+      }
+      if (k === "b") {
+        e.preventDefault();
+        if (side) toggle(false);
+        else panel(pane);
+      }
+      if (k === "s" && !view.current?.hasFocus) {
+        e.preventDefault();
+        save();
+      }
+      if (k === "w" && ws.active) {
+        e.preventDefault();
+        ws.closeTab(ws.active);
+      }
+      if (k === "n" && !e.shiftKey) {
+        e.preventDefault();
+        addFile();
+      }
+    };
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
+  });
+  const close = () => {
+    dialog(undefined);
+    fail("");
   };
   const button = (
     <button
-      className="primary"
+      className="primary createDraft"
       disabled={!!running}
-      onClick={() => {
-        name("");
-        group(data?.project || "");
-        dialog("create");
-      }}
+      title="新建稿件"
+      onClick={newDraft}
     >
       <FilePlus2 />
-      新建稿件
+      <span>新建稿件</span>
+    </button>
+  );
+  const folderButton = (
+    <button
+      className="plain folderButton"
+      title={folder ? "关闭文件夹" : "打开文件夹 · ⇧ ⌘ O"}
+      disabled={!!running}
+      onClick={openFolder}
+    >
+      {folder ? <ChevronLeft /> : <FolderOpen />}
+      <span>{folder ? "回到稿件" : "打开文件夹"}</span>
     </button>
   );
   const matches = (a: Article, more = "") =>
@@ -233,6 +486,7 @@ export default function Writer({
     <button
       title={"插入 " + a.data.citeKey}
       className="accent"
+      disabled={!ws.editable || !texFile(ws.active)}
       onClick={() => insert(view.current, "\\cite{" + a.data.citeKey + "}")}
     >
       <Braces />
@@ -254,7 +508,6 @@ export default function Writer({
       ))}
     </datalist>
   );
-  const prev = build && preview && data;
   const pending = visible.flatMap((i) => {
     const a = papers.find((p) => p.doc === i.data.paper);
     if (
@@ -311,80 +564,206 @@ export default function Writer({
       </article>,
     ];
   });
+
+  const assistant = (
+    <aside
+      className="writerChat"
+      aria-label="AI 助手"
+      hidden={!showChat}
+      style={{ width: rightWidth }}
+    >
+      <ResizeHandle
+        name="聊天栏宽度"
+        width={rightWidth}
+        min={266}
+        max={Math.floor(screen * 0.315)}
+        onSize={resizeRight}
+      />
+      <WritingAssistant
+        key={ws.key}
+        workspace={ws}
+        view={view}
+        cursor={cursor?.path === ws.active ? cursor : undefined}
+        editor={editor}
+        rows={rows}
+        papers={papers}
+        tools={tools}
+        library={library}
+        navigate={navigate}
+        panel={panel}
+        focus={chatFocus}
+        attachment={attachment}
+        clearAttachment={() => attach(undefined)}
+        close={() => {
+          chatOpen(false);
+          compareEdits(undefined);
+        }}
+        reviewing={proposal?.files[proposal.index]?.path}
+        preview={(files, index = 0) => {
+          if (files?.length) chatOpen(true);
+          compareEdits(
+            files?.length ? { key: ws.key, files, index } : undefined,
+          );
+        }}
+        seed={
+          !folder && nextChat.current?.doc === doc && nextChat.current
+            ? nextChat.current.seed
+            : undefined
+        }
+        createDraft={(m, seed) =>
+          session.add(m, false, (id) => {
+            // Only the newly created document receives this conversation.
+            nextChat.current = { doc: id, seed };
+          })
+        }
+        openDialog={(action) => {
+          switch (action) {
+            case "compile":
+              dialog("compile");
+              break;
+            case "export":
+              dialog("export");
+              break;
+            case "save":
+              dialog("changes");
+              break;
+            case "preview":
+              if (build) show(true);
+              else dialog("compile");
+              break;
+            case "new":
+              newDraft();
+              break;
+          }
+        }}
+      />
+    </aside>
+  );
+  const status =
+    running ||
+    (folder
+      ? ws.dirty.length
+        ? ws.dirty.length + " 个未保存"
+        : "本地文件"
+      : session.changed
+        ? "版本已变化"
+        : session.saving
+          ? "保存中"
+          : session.dirty
+            ? "本机草稿"
+            : "已保存");
   return (
-    <div className="writer" hidden={!active}>
+    <div
+      className={"writer" + (compactView ? " compactWriter" : "")}
+      hidden={!active}
+    >
       {projectOptions}
-      {!data || !current ? (
-        <div className="writerEmpty">
-          <FileText />
-          <h2>从一条待引用开始写作</h2>
-          <p>
-            选择项目，将原文选段、笔记和引用键带到稿件旁。
-            <br />
-            在本机编辑 LaTeX，随时回到论文核对证据。
-          </p>
-          {button}
-          <small>
-            已有 {intents.filter((i) => !i.data.cited).length} 条待引用 ·{" "}
-            {papers.length} 篇文献
-          </small>
-          {problem && <p className="dangerText">{problem}</p>}
+      {!data ? (
+        <div className="writingBody">
+          {changeReview || (
+            <div className="writerEmpty">
+              <FileText />
+              <h2>从一个研究项目开始</h2>
+              <p>
+                打开包含稿件和数据的文件夹，或从模板新建论文。
+                <br />
+                Google Drive 项目可选择已同步到本机的目录。
+              </p>
+              <div className="line">
+                {button}
+                {folderButton}
+              </div>
+              <small>
+                {intents.filter((i) => !i.data.cited).length} 条待引用 ·{" "}
+                {papers.length} 篇文献
+              </small>
+              {!chat && (
+                <button className="accent" onClick={ask}>
+                  <MessagesSquare />
+                  打开助手
+                </button>
+              )}
+              {problem && <p className="dangerText">{problem}</p>}
+            </div>
+          )}
+          {assistant}
         </div>
       ) : (
         <>
           <div className="wbar tools">
-            <button title="切换侧栏" onClick={() => toggle(!side)}>
+            <button
+              title="切换侧栏 · ⌘ B"
+              aria-pressed={useLeft}
+              onClick={() => (useLeft ? toggle(false) : panel(pane))}
+            >
               <PanelLeft />
             </button>
-            <select
-              aria-label="切换稿件"
-              disabled={!!running || session.changed}
-              value={doc}
-              onChange={(e) => {
-                const r = records.find((r) => r.doc === e.target.value);
-                if (r) void run("打开中", () => session.select(r));
-              }}
-            >
-              {records.map((r) => (
-                <option key={r.doc} value={r.doc}>
-                  {r.data.title || "未命名稿件"}
-                </option>
-              ))}
-            </select>
+            {folder ? (
+              <strong className="folderName" title={folder.title}>
+                <FolderOpen />
+                <span>{folder.title}</span>
+              </strong>
+            ) : (
+              <select
+                aria-label="切换稿件"
+                disabled={!!running || session.changed}
+                value={doc}
+                onChange={(e) => {
+                  const r = records.find((r) => r.doc === e.target.value);
+                  if (r) void run("打开中", () => session.select(r));
+                }}
+              >
+                {records.map((r) => (
+                  <option key={r.doc} value={r.doc}>
+                    {r.data.title || "未命名稿件"}
+                  </option>
+                ))}
+              </select>
+            )}
+            {folderButton}
             {button}
+            <i className="toolDivider" />
             <button
-              title="保存当前版本 · ⌘ / Ctrl S"
-              disabled={!!running || session.saving || session.changed}
+              title="保存所有修改 · ⌘ / Ctrl S"
+              disabled={
+                !!running ||
+                ws.busy ||
+                (!folder && (session.saving || session.changed))
+              }
               onClick={save}
             >
               <Save />
             </button>
-            <button title="历史版本" onClick={versions}>
+            <button
+              title={folder ? "查看未保存修改" : "历史版本"}
+              onClick={() => (folder ? dialog("changes") : panel("versions"))}
+            >
               <History />
             </button>
-            <small className="persist">
-              {running ||
-                (session.changed
-                  ? "版本已变化"
-                  : session.saving
-                    ? "保存中"
-                    : session.dirty
-                      ? "本机草稿"
-                      : "已保存")}
+            {ws.undo && (
+              <button title={"撤销" + ws.undo.label} onClick={undo}>
+                <Undo2 />
+              </button>
+            )}
+            <small className="persist" title={status}>
+              {status}
             </small>
             <select
               aria-label="排版引擎"
+              className="enginePicker"
               value={data.engine}
               onChange={(e) =>
-                session.edit({ engine: e.target.value as Manuscript["engine"] })
+                ws.changeMeta({
+                  engine: e.target.value as Manuscript["engine"],
+                })
               }
             >
               <option value="pdflatex">pdfLaTeX</option>
               <option value="xelatex">XeLaTeX</option>
             </select>
             <button
-              title="编译当前稿件 · ⌘ / Ctrl Enter"
-              disabled={!!running}
+              title="编译主文件 · ⌘ / Ctrl Enter"
+              disabled={!!running || !ws.entry}
               className="primary"
               onClick={() => compile()}
             >
@@ -393,22 +772,33 @@ export default function Writer({
             </button>
             <button
               title="导出 LaTeX 工程"
-              className="plain"
-              disabled={!!running}
+              disabled={!!running || !ws.entry}
+              className="exportButton"
               onClick={() => dialog("export")}
             >
               <Download />
-              导出
+              <span>导出</span>
             </button>
             <button
               title="切换 PDF 预览"
               disabled={!build}
+              aria-pressed={!!prev}
               onClick={() => show(!preview)}
             >
-              <PanelRight />
+              <PanelRightOpen />
+            </button>
+            <button
+              title="AI 聊天 · ⌘ I"
+              aria-label="切换聊天栏"
+              aria-pressed={showChat}
+              onClick={() => (showChat ? chatOpen(false) : ask())}
+              className="chatToggle"
+            >
+              <MessagesSquare />
+              助手
             </button>
           </div>
-          {(session.status || session.changed) && (
+          {!folder && (session.status || session.changed) && (
             <div className="texWarn">
               {session.changed
                 ? "同步后发现另一个版本。当前草稿仍在此处，请另存为副本。"
@@ -429,21 +819,32 @@ export default function Writer({
               </button>
             </div>
           )}
-          {problem && (
+
+          {folder && folder.changed.length > 0 && (
+            <div className="texWarn fileAlert">
+              <TriangleAlert />
+              发现外部修改 · {folder.changed[0]}
+              {folder.changed.length > 1
+                ? " 等 " + folder.changed.length + " 个文件"
+                : ""}
+              <button
+                className="plain"
+                onClick={() => diskVersion(folder.changed[0])}
+              >
+                比较版本
+              </button>
+            </div>
+          )}
+          {problem && !modal && (
             <section className="compileError">
               <button aria-label="收起错误" onClick={() => fail("")}>
                 <X />
               </button>
               <pre>{problem}</pre>
-              {/\bmain\.tex:(\d+)/.test(problem) && (
+              {lookup && (
                 <button
                   className="plain"
-                  onClick={() =>
-                    goTo(
-                      view.current,
-                      Number(problem.match(/main\.tex:(\d+)/)?.[1]),
-                    )
-                  }
+                  onClick={() => openFile(lookup.name, lookup.line)}
                 >
                   定位到出错行
                 </button>
@@ -451,234 +852,553 @@ export default function Writer({
             </section>
           )}
           <div className="writingBody">
-            {side && (
-              <div className="wSide">
-                <div className="wbar">
-                  {(Object.keys(panes) as Pane[]).map((p) => (
-                    <button
-                      key={p}
-                      className={pane === p ? "wActive" : ""}
-                      onClick={() => tab(p)}
-                    >
-                      {p === "refs" ? (
-                        <BookMarked />
-                      ) : p === "assistant" ? (
-                        <Sparkles />
-                      ) : p === "outline" ? (
-                        <ListTree />
-                      ) : (
-                        <Clock3 />
-                      )}
-                      {panes[p]}
-                    </button>
-                  ))}
+            {useLeft && (
+              <div className="wSide" style={{ width: leftWidth }}>
+                <ResizeHandle
+                  name="项目栏宽度"
+                  width={leftWidth}
+                  min={207}
+                  max={Math.floor(screen * 0.29)}
+                  onSize={resizeLeft}
+                  left
+                />
+                <div className="wbar paneTabs">
+                  {(Object.keys(panes) as Pane[])
+                    .filter((p) => !folder || p !== "versions")
+                    .map((p) => (
+                      <button
+                        title={panes[p]}
+                        aria-pressed={pane === p}
+                        key={p}
+                        className={pane === p ? "wActive" : ""}
+                        onClick={() => tab(p)}
+                      >
+                        {p === "refs" ? (
+                          <BookMarked />
+                        ) : p === "files" ? (
+                          <Files />
+                        ) : p === "outline" ? (
+                          <ListTree />
+                        ) : (
+                          <Clock3 />
+                        )}
+                        {panes[p]}
+                      </button>
+                    ))}
                 </div>
-                <div className="wScroll">
-                  {pane === "refs" && (
-                    <>
-                      <div className="wInputs">
-                        <input
-                          aria-label="检索可引用文献"
-                          value={q}
-                          placeholder="题名、作者、引用键或用途"
-                          onChange={(e) => search(e.target.value)}
-                        />
-                        <select
-                          aria-label="引用来源"
-                          value={filter}
-                          onChange={(e) => filterBy(e.target.value)}
-                        >
-                          <option value="pending">
-                            待引用 · {data.project || "所有项目"}
-                            {data.project ? " 和未分配" : ""}
-                          </option>
-                          <option value="all">项目引用意图 · 含已完成</option>
-                          <option value="papers">整个文献库</option>
-                          <option value="used">
-                            已插入的文献 · {report.keys.length}
-                          </option>
-                        </select>
-                      </div>
-                      {report.missing.length > 0 && (
-                        <p className="texWarn">
-                          缺少引用键 {report.missing.join("、")}
-                        </p>
-                      )}
-                      {report.ambiguous.length > 0 && (
-                        <p className="texWarn">
-                          重复键 {report.ambiguous.join("、")}
-                        </p>
-                      )}
-                      {report.incomplete.length > 0 && (
-                        <details>
-                          <summary>
-                            书目信息待核对 · {report.incomplete.length}
-                          </summary>
-                          {report.incomplete.map((a) => (
-                            <button key={a.doc} onClick={() => library(a)}>
-                              {a.data.citeKey}
-                              <ChevronRight />
-                            </button>
-                          ))}
-                        </details>
-                      )}
-                      {filter === "papers" || filter === "used" ? (
-                        (filter === "papers" ? papers : report.refs)
-                          .filter((p) => matches(p))
-                          .map((a) => (
-                            <article key={a.doc}>
-                              {info(a)}
-                              <div className="line">
-                                {actions(a)}
-                                <button
-                                  title="查看文献"
-                                  onClick={() => library(a)}
-                                >
-                                  <BookMarked />
-                                </button>
-                              </div>
-                            </article>
-                          ))
-                      ) : pending.length ? (
-                        pending
-                      ) : (
-                        <div className="wBlank">
-                          <p>没有匹配的引用意图</p>
-                          <button
-                            className="accent"
-                            onClick={() => filterBy("papers")}
+                {pane === "files" ? (
+                  <Explorer
+                    key={ws.key}
+                    project={ws}
+                    open={(path) => openFile(path)}
+                    add={addFile}
+                    close={closeFolder}
+                    undo={undo}
+                    compare={diskVersion}
+                    refresh={() => void run("刷新中", () => ws.refresh())}
+                    main={(path) =>
+                      void run("切换主文件", async () => {
+                        await ws.selectEntry(path);
+                        output(undefined);
+                        allow("");
+                      })
+                    }
+                  />
+                ) : (
+                  <div className="wScroll">
+                    {pane === "refs" && (
+                      <>
+                        <div className="wInputs">
+                          <input
+                            aria-label="检索可引用文献"
+                            value={q}
+                            placeholder="题名、作者、引用键或用途"
+                            onChange={(e) => search(e.target.value)}
+                          />
+                          <select
+                            aria-label="引用来源"
+                            value={filter}
+                            onChange={(e) => filterBy(e.target.value)}
                           >
-                            从文献库插入
-                          </button>
+                            <option value="pending">
+                              待引用 · {data.project || "所有项目"}
+                              {data.project ? " 和未分配" : ""}
+                            </option>
+                            <option value="all">项目引用意图 · 含已完成</option>
+                            <option value="papers">整个文献库</option>
+                            <option value="used">
+                              已插入的文献 · {report.keys.length}
+                            </option>
+                          </select>
                         </div>
-                      )}
-                    </>
-                  )}
-                  {pane === "outline" && (
-                    <>
-                      <h4>章节</h4>
-                      {outline(data.tex).map((v, i) => (
-                        <button
-                          key={i}
-                          className={"sectionLink " + v.level}
-                          onClick={() => goTo(view.current, v.line)}
-                        >
-                          <small>{v.line}</small>
-                          {v.title}
-                        </button>
-                      ))}
-                      <h4>环境</h4>
-                      {tools &&
-                        (
-                          [
-                            "pdflatex",
-                            "xelatex",
-                            "bibtex",
-                            "synctex",
-                            "latexmk",
-                            "git",
-                          ] as const
-                        ).map((k) => (
-                          <p className="toolState" key={k}>
-                            {k}
-                            <span>{tools[k] ? "可用" : "未找到"}</span>
+                        {report.missing.length > 0 && (
+                          <p className="texWarn">
+                            缺少引用键 {report.missing.join("、")}
                           </p>
+                        )}
+                        {report.ambiguous.length > 0 && (
+                          <p className="texWarn">
+                            重复键 {report.ambiguous.join("、")}
+                          </p>
+                        )}
+                        {report.incomplete.length > 0 && (
+                          <details>
+                            <summary>
+                              书目信息待核对 · {report.incomplete.length}
+                            </summary>
+                            {report.incomplete.map((a) => (
+                              <button key={a.doc} onClick={() => library(a)}>
+                                {a.data.citeKey}
+                                <ChevronRight />
+                              </button>
+                            ))}
+                          </details>
+                        )}
+                        {filter === "papers" || filter === "used" ? (
+                          (filter === "papers" ? papers : report.refs)
+                            .filter((p) => matches(p))
+                            .map((a) => (
+                              <article key={a.doc}>
+                                {info(a)}
+                                <div className="line">
+                                  {actions(a)}
+                                  <button
+                                    title="查看文献"
+                                    onClick={() => library(a)}
+                                  >
+                                    <BookMarked />
+                                  </button>
+                                </div>
+                              </article>
+                            ))
+                        ) : pending.length ? (
+                          pending
+                        ) : (
+                          <div className="wBlank">
+                            <p>没有匹配的引用意图</p>
+                            <button
+                              className="accent"
+                              onClick={() => filterBy("papers")}
+                            >
+                              从文献库插入
+                            </button>
+                          </div>
+                        )}
+                      </>
+                    )}
+
+                    {pane === "outline" && (
+                      <>
+                        {texts.map(({ path, tex }) => (
+                          <div key={path}>
+                            <h4>
+                              <button
+                                onClick={() => openFile(path)}
+                                title={path}
+                              >
+                                {fileName(path)}
+                              </button>
+                            </h4>
+                            {outline(tex).map((v, i) => (
+                              <button
+                                key={i}
+                                className={"sectionLink " + v.level}
+                                onClick={() => openFile(path, v.line)}
+                              >
+                                <small>{v.line}</small>
+                                {v.title}
+                              </button>
+                            ))}
+                          </div>
                         ))}
-                    </>
-                  )}
-                  {pane === "versions" && (
-                    <>
-                      <p className="wExplain">
-                        恢复为新版本，保留已有的修改记录。
-                      </p>
-                      {history.map((v, i) => (
-                        <details key={v.rev}>
-                          <summary>
-                            {i === 0 ? "最新 · " : ""}
-                            {new Date(v.created).toLocaleString()}
-                          </summary>
-                          <strong>{v.data.title}</strong>
-                          <pre>{v.data.tex}</pre>
-                          <button
-                            className="plain"
-                            onClick={() => {
-                              select(v.data);
-                              dialog("restore");
-                            }}
-                          >
-                            恢复到此版
-                          </button>
-                        </details>
-                      ))}
-                    </>
-                  )}
-                  {pane === "assistant" && (
-                    <WritingAssistant
-                      view={view}
-                      key={doc}
-                      config={config}
-                      tools={tools}
-                      settings={settings}
-                      data={data}
-                      edit={session.edit}
-                    />
-                  )}
-                </div>
+                        {folder && (
+                          <small className="wExplain">
+                            只列出已载入的文件。编译时会载入引用的章节。
+                          </small>
+                        )}
+                        <h4>环境</h4>
+                        {tools &&
+                          (
+                            [
+                              "pdflatex",
+                              "xelatex",
+                              "bibtex",
+                              "synctex",
+                              "latexmk",
+                              "git",
+                            ] as const
+                          ).map((k) => (
+                            <p className="toolState" key={k}>
+                              {k}
+                              <span>{tools[k] ? "可用" : "未找到"}</span>
+                            </p>
+                          ))}
+                      </>
+                    )}
+                    {pane === "versions" && (
+                      <>
+                        <p className="wExplain">
+                          恢复为新版本，保留已有的修改记录。
+                        </p>
+                        {history.map((v, i) => (
+                          <details key={v.rev}>
+                            <summary>
+                              {i === 0 ? "最新 · " : ""}
+                              {new Date(v.created).toLocaleString()}
+                            </summary>
+                            <strong>{v.data.title}</strong>
+                            <pre>{v.data.tex}</pre>
+                            {Object.entries(v.data.sources || {}).map(
+                              ([path, text]) => (
+                                <details key={path}>
+                                  <summary>{path}</summary>
+                                  <pre>{text}</pre>
+                                </details>
+                              ),
+                            )}
+                            <button
+                              className="plain"
+                              onClick={() => {
+                                select(v.data);
+                                dialog("restore");
+                              }}
+                            >
+                              恢复到此版
+                            </button>
+                          </details>
+                        ))}
+                      </>
+                    )}
+                  </div>
+                )}
               </div>
             )}
             <section className="texCenter">
-              <div className="wbar wInfo">
-                <input
-                  aria-label="稿件名称"
-                  placeholder="稿件名称"
-                  value={data.title}
-                  onChange={(e) => session.edit({ title: e.target.value })}
-                />
-                <input
-                  aria-label="稿件所属项目"
-                  list="writeProjects"
-                  placeholder="选择项目"
-                  value={data.project}
-                  onChange={(e) => session.edit({ project: e.target.value })}
-                />
-              </div>
-              <TeXEditor
-                key={session.version}
-                initial={data.tex}
-                papers={papers}
-                view={view}
-                cursor={point}
-                save={save}
-                build={() => compile()}
-                onChange={(tex) => session.edit({ tex })}
-              />
-              <div className="wbar wStatus">
-                <small>main.tex · 第 {line} 行</small>
-                <small>{data.tex.length} 字符</small>
-                <button
-                  onClick={() => {
-                    toggle(true);
-                    tab("refs");
-                    filterBy("used");
-                    search("");
-                  }}
-                >
-                  引用 {report.refs.length} 篇
-                </button>
-              </div>
+              <FileTabs project={ws} open={(path) => openFile(path)} />
+              {changeReview ||
+                (ws.active ? (
+                  <>
+                    <div className="wbar wInfo">
+                      {folder ? (
+                        <div className="crumbs" title={ws.active}>
+                          {ws.active.split("/").map((s, i) => (
+                            <span key={i}>
+                              {i > 0 && <ChevronRight />}
+                              {s}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <input
+                          aria-label="稿件名称"
+                          placeholder="稿件名称"
+                          value={data.title}
+                          onChange={(e) =>
+                            ws.changeMeta({ title: e.target.value })
+                          }
+                        />
+                      )}
+                      <input
+                        aria-label="稿件所属项目"
+                        list="writeProjects"
+                        placeholder="关联文献项目"
+                        value={data.project}
+                        onChange={(e) =>
+                          ws.changeMeta({ project: e.target.value })
+                        }
+                      />
+                    </div>
+                    {ws.editable ? (
+                      <TeXEditor
+                        key={ws.key + ":" + ws.active + ":" + ws.generation}
+                        initial={ws.text}
+                        path={ws.active}
+                        cache={cache}
+                        jump={ws.jump}
+                        papers={papers}
+                        view={view}
+                        cursor={point}
+                        selection={position}
+                        chat={ask}
+                        save={save}
+                        build={() => compile()}
+                        onChange={(tex) => ws.edit(ws.active, tex)}
+                      />
+                    ) : (
+                      <ProjectData
+                        project={ws}
+                        key={ws.key + ws.active + ws.generation}
+                        attach={include}
+                      />
+                    )}
+                    <div className="wbar wStatus">
+                      <small title={ws.active}>
+                        {ws.editable
+                          ? "行 " + line + "，列 " + (cursor?.column || 1)
+                          : "只读预览"}
+                      </small>
+                      {ws.editable && (
+                        <small>
+                          {cursor &&
+                          cursor.path === ws.active &&
+                          cursor.from !== cursor.to
+                            ? "选中 " + (cursor.to - cursor.from)
+                            : ws.text.length + " 字符"}
+                        </small>
+                      )}
+                      {folder &&
+                        texFile(ws.active) &&
+                        ws.entry !== ws.active && (
+                          <button
+                            title="设为编译主文件"
+                            onClick={() =>
+                              void run("切换主文件", () =>
+                                ws.selectEntry(ws.active),
+                              )
+                            }
+                          >
+                            设为主文件
+                          </button>
+                        )}
+                      <button
+                        title="主文件"
+                        disabled={!ws.entry}
+                        onClick={() => openFile(ws.entry)}
+                      >
+                        {fileName(ws.entry) || "无主文件"}
+                      </button>
+                      <button
+                        onClick={() => {
+                          panel("refs");
+                          filterBy("used");
+                          search("");
+                        }}
+                      >
+                        引用 {report.keys.length} 篇
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <div className="fileEmpty">
+                    <Files />
+                    <b>
+                      {ws.entries.length
+                        ? "选择项目文件"
+                        : "这个项目还没有文件"}
+                    </b>
+                    <p>
+                      从左侧打开章节、表格或插图。也可以新建主文件和分章草稿。
+                    </p>
+                    <div className="line">
+                      {ws.entry ? (
+                        <button
+                          className="accent"
+                          onClick={() => openFile(ws.entry)}
+                        >
+                          <FileText />
+                          打开主文件
+                        </button>
+                      ) : (
+                        button
+                      )}
+                      <button className="plain" onClick={addFile}>
+                        <Plus />
+                        新建文件
+                      </button>
+                    </div>
+                  </div>
+                ))}
             </section>
             {prev && build && (
               <TeXPreview
                 key={build.id}
                 build={build}
-                jump={(n) => goTo(view.current, n)}
+                source={
+                  ws.editable && texFile(ws.active)
+                    ? Object.entries(build.map).find(
+                        ([, path]) => path === ws.active,
+                      )?.[0]
+                    : undefined
+                }
+                jump={(n, path) => openFile(path, n)}
                 line={line}
                 close={() => show(false)}
                 stale={stale}
               />
             )}
+            {assistant}
           </div>
         </>
+      )}
+
+      {modal === "newFile" && (
+        <Modal title="新建项目文件" close={close}>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void run("新建文件", async () => {
+                const path = checkPath(newPath.trim());
+                ws.stage([{ path, before: null, after: "" }], "新建文件", path);
+                panel("files");
+                close();
+              });
+            }}
+          >
+            <div className="formBody">
+              <label>
+                相对项目根目录的文件名
+                <input
+                  required
+                  autoFocus
+                  value={newPath}
+                  onChange={(e) => newName(e.target.value)}
+                  placeholder="chapters/methods.tex"
+                />
+              </label>
+              <small>
+                可以输入多层路径。支持 .tex、.ltx、.bib、.md、.txt。
+                {folder ? "保存时自动创建目录。" : ""}
+              </small>
+            </div>
+            <footer>
+              <span>{problem}</span>
+              <button type="button" onClick={close}>
+                取消
+              </button>
+              <button className="primary">新建并打开</button>
+            </footer>
+          </form>
+        </Modal>
+      )}
+      {(modal === "changes" || modal === "folder") && (
+        <Modal
+          title={modal === "folder" ? "关闭项目文件夹" : "保存修改"}
+          close={close}
+        >
+          <div className="formBody">
+            <p>
+              {folder
+                ? ws.dirty.length
+                  ? "以下文件仍未保存。若位置是网盘同步目录，保存后客户端可能将文件上传。"
+                  : "项目没有未保存的文件。"
+                : "将当前库内稿件保存为新版本。"}
+            </p>
+            {folder &&
+              ws.dirty.map((path) => (
+                <details key={path}>
+                  <summary>
+                    {folder.buffers[path]?.base === null ? "新建" : "修改"}　
+                    {path}
+                  </summary>
+                  <pre>{folder.buffers[path]?.text || "（空文件）"}</pre>
+                </details>
+              ))}
+            {folder && (
+              <small>
+                外部项目文件不进入文献库和库内历史。磁盘版本如有变化，保存时会停止并提示比较。
+              </small>
+            )}
+          </div>
+          <footer>
+            <span>{problem}</span>
+            {modal === "folder" && (
+              <button
+                className="dangerText"
+                disabled={!!running}
+                onClick={() =>
+                  void run("关闭中", async () => {
+                    await ws.closeFolder(true);
+                    close();
+                  })
+                }
+              >
+                放弃修改并关闭
+              </button>
+            )}
+            <button onClick={close}>返回</button>
+            <button
+              className="primary"
+              disabled={!!running || !ws.dirty.length}
+              onClick={() =>
+                void run("保存中", async () => {
+                  await ws.save();
+                  if (modal === "folder") await ws.closeFolder();
+                  close();
+                })
+              }
+            >
+              {modal === "folder" ? "保存并关闭" : "保存修改"}
+            </button>
+          </footer>
+        </Modal>
+      )}
+      {modal === "compare" && comparison && (
+        <Modal title="比较磁盘版本" close={close} large>
+          <div className="formBody">
+            <p>{comparison.path}</p>
+            <div className="versionCompare">
+              <section>
+                <b>本机编辑器</b>
+                <pre>{comparison.mine || "（空文件）"}</pre>
+              </section>
+              <section>
+                <b>磁盘最新版本</b>
+                <pre>
+                  {comparison.latest
+                    ? comparison.latest.text || "（空文件）"
+                    : "文件已移走或删除"}
+                </pre>
+              </section>
+            </div>
+            <small>
+              {!comparison.latest
+                ? "关闭本机副本会丢弃此文件的缓存和未保存的修改。恢复时需手动保存，绝不覆盖重新出现的同名文件。"
+                : comparison.writable
+                  ? "采用磁盘版本将替换编辑器中的文字。保留两份会将本机版本另存为带 -local 的新文件，原路径保留磁盘版本。仍需手动保存。"
+                  : "只读文件已更新，采用磁盘版本可刷新当前预览。"}
+            </small>
+          </div>
+          <footer>
+            <span>{problem}</span>
+            <button onClick={close}>取消</button>
+            {([true, false, "both"] as const)
+              .filter(
+                (action) =>
+                  action === true ||
+                  (comparison.writable &&
+                    (action === "both"
+                      ? !!comparison.latest
+                      : !comparison.latest || !!comparison.latest.etag)),
+              )
+              .map((useDisk) => (
+                <button
+                  key={String(useDisk)}
+                  className="plain"
+                  onClick={() =>
+                    void run("确认版本", async () => {
+                      ws.resolve(
+                        comparison.path,
+                        comparison.latest,
+                        useDisk,
+                        comparison.mine,
+                      );
+                      close();
+                    })
+                  }
+                >
+                  {useDisk === "both"
+                    ? "保留两份"
+                    : comparison.latest
+                      ? useDisk
+                        ? "采用磁盘版本"
+                        : "保留本机版本"
+                      : useDisk
+                        ? "关闭本机副本"
+                        : "恢复为新文件"}
+                </button>
+              ))}
+          </footer>
+        </Modal>
       )}
       {modal === "create" && (
         <Modal title="新建 LaTeX 稿件" close={close}>
@@ -686,26 +1406,43 @@ export default function Writer({
             onSubmit={(e) => {
               e.preventDefault();
               void run("创建中", async () => {
-                await session.add(draft(template, title, project));
+                const m = draft(template, title, project);
+                await createManuscript(
+                  separate ? splitDraft(m) : m,
+                  newPath.trim(),
+                );
                 close();
-                tab("refs");
+                tab("files");
                 toggle(true);
                 filterBy("pending");
               });
             }}
           >
             <div className="formBody">
-              <label>
-                稿件名称
-                <input
-                  autoFocus
-                  required
-                  maxLength={240}
-                  value={title}
-                  onChange={(e) => name(e.target.value)}
-                  placeholder="本机稿件名，排版题名可另写"
-                />
-              </label>
+              {folder ? (
+                <label>
+                  主文件相对路径
+                  <input
+                    autoFocus
+                    required
+                    value={newPath}
+                    onChange={(e) => newName(e.target.value)}
+                    placeholder="writing/main.tex"
+                  />
+                </label>
+              ) : (
+                <label>
+                  稿件名称
+                  <input
+                    autoFocus
+                    required
+                    maxLength={240}
+                    value={title}
+                    onChange={(e) => name(e.target.value)}
+                    placeholder="本机稿件名，排版题名可另写"
+                  />
+                </label>
+              )}
               <label>
                 研究项目
                 <input
@@ -728,8 +1465,21 @@ export default function Writer({
                   ))}
                 </select>
               </label>
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={separate}
+                  onChange={(e) => split(e.target.checked)}
+                />
+                每个大章节单独保存为 .tex 文件
+              </label>
               <small>
-                模板提供基本结构，请按期刊最新要求核对。默认仅使用本机模型。
+                {separate
+                  ? "会在主文件旁生成 chapters 目录，并用 \\input 连接章节。"
+                  : ""}
+                {folder
+                  ? "项目文件先在编辑器中暂存，保存时才写入文件夹。"
+                  : "库内稿件自动保留历史版本。"}
               </small>
             </div>
             <footer>
@@ -774,12 +1524,14 @@ export default function Writer({
           <div className="formBody">
             <p>
               只编译您信任的源码。程序将用 {data.engine} 在独立临时目录构建
-              main.tex 与 references.bib，关闭 Shell 命令。源码、文献和生成的
+              主文件、引用章节与所需图表，关闭 Shell 命令。源码、文献和生成的
               PDF 均不上传。
             </p>
             <small>
-              在此稿件的本次编辑期间，每次点击编译或按 ⌘ / Ctrl Enter
-              即运行。不会自动执行从其他设备同步的稿件。
+              {folder
+                ? "本次将从项目中载入所引用的章节、样式、书目、图片与数据，不改写原文件。"
+                : "只有在点击编译或按 ⌘ / Ctrl Enter 时才运行。"}{" "}
+              主文件为 {ws.entry}。
             </small>
             {tools && !tools[data.engine] && (
               <p className="dangerText">
@@ -793,7 +1545,7 @@ export default function Writer({
               className="primary"
               onClick={() => {
                 close();
-                allow(String(session.version));
+                allow(trustKey);
                 compile(true);
               }}
             >
@@ -807,8 +1559,7 @@ export default function Writer({
           <div className="formBody">
             <p>
               在所选目录内新建 Adatom 文件夹，写入 main.tex、references.bib
-              和编译说明。仅包含明确引用的 {report.refs.length}{" "}
-              篇书目，不含文献原文、摘要或笔记。
+              和编译说明。将复制明确引用的章节、样式、插图、数据文件和已有书目，另补充引用的库内条目。请核对文件内容后再分享。
             </p>
             <p>
               {build && !stale
@@ -824,7 +1575,10 @@ export default function Writer({
               />
               初始化本地 Git，提交当前源码快照和书目
             </label>
-            <small>使用本地署名 Adatom，不连接远端，不包含历史稿件。</small>
+            <small>
+              使用本地署名 Adatom，仅提交 TeX 源码、references.bib
+              和工程说明。不会推送远端。
+            </small>
           </div>
           <footer>
             <span>{problem}</span>
@@ -834,7 +1588,7 @@ export default function Writer({
               disabled={!!running}
               onClick={() =>
                 void run("导出中", async () => {
-                  const project = prepare(data, papers);
+                  const { project } = await ws.bundle(papers);
                   const path = await api<string | null>("exportProject", {
                     project,
                     git,

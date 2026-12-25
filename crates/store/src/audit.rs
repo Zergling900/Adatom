@@ -82,6 +82,15 @@ pub(super) fn validate_records(db: &Connection) -> Result<(usize, usize)> {
     Ok((owners.len(), count))
 }
 
+pub(crate) fn missing_sources(db: &Connection) -> Result<i64> {
+    Ok(db.query_row(
+        "SELECT count(*) FROM current_docs r, json_each(r.data,'$.files') f
+        WHERE json_extract(r.data,'$.kind')='paper' AND json_extract(f.value,'$.hash')=''",
+        [],
+        |r| r.get(0),
+    )?)
+}
+
 impl Store {
     pub fn audit(&self) -> Result<Audit> {
         let tx = self.db.unchecked_transaction()?;
@@ -91,7 +100,7 @@ impl Store {
             heads,
             ..Default::default()
         };
-        report.missing_sources=tx.query_row("SELECT count(*) FROM current_docs r,json_each(r.data,'$.files') f WHERE json_extract(f.value,'$.hash')=''",[],|r|r.get(0))?;
+        report.missing_sources = missing_sources(&tx)?;
         report.conflicts = tx.query_row(
             "SELECT count(*) FROM (SELECT doc FROM heads GROUP BY doc HAVING count(*)>1)",
             [],

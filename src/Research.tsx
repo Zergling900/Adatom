@@ -437,6 +437,10 @@ export function ModelDialog({
   return (
     <Modal title="模型与术语" close={close} large>
       <div className="formBody">
+        <small>
+          这里配置文献阅读和检索。论文写作只用 Codex 或
+          Gemini，请在写作页右侧的聊天设置中选择。
+        </small>
         <label>
           翻译与摘要
           <select

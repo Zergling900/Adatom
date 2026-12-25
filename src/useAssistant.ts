@@ -1,0 +1,700 @@
+import { useState, useRef, useEffect, type RefObject } from "react";
+import {
+  api,
+  err,
+  type Article,
+  type Editor,
+  type Manuscript,
+  type Row,
+} from "./model";
+import {
+  createFrame,
+  collect,
+  prepareInput,
+  canReread,
+  type Input,
+  type RequestState,
+} from "./assistantContext";
+import {
+  decodeAnswer,
+  makePlan,
+  searchLibrary,
+  reviewFiles,
+  suggestions,
+  reviseProposal,
+  type Operation,
+  type Reply,
+  type Provider,
+  type Scope,
+  type Frame,
+  type Plan,
+} from "./assistantPlan";
+import { fileName, texFile, defaultEntry, type FileEdit } from "./project";
+import type { ProjectState } from "./useProject";
+import type { View, Cursor } from "./TeXEditor";
+import type { Attachment } from "./ProjectData";
+
+export type AssistantProps = {
+  workspace: ProjectState;
+  view: RefObject<View | null>;
+  cursor?: Cursor;
+  editor: Editor;
+  rows: Row[];
+  papers: Article[];
+  tools?: { codex: boolean; agy: boolean; agyScoped?: boolean };
+  library: (a: Article, page?: number, hash?: string) => void;
+  navigate: (
+    page: "library" | "add" | "settings" | "evidence" | "semantic",
+    query?: string,
+  ) => void;
+  panel: (pane: "files" | "refs" | "outline" | "versions") => void;
+  openDialog: (
+    dialog: "compile" | "export" | "preview" | "save" | "new",
+  ) => void;
+  focus: number;
+  attachment?: Attachment;
+  clearAttachment: () => void;
+  close: () => void;
+  seed?: ChatSeed;
+  reviewing?: string;
+  preview?: (files?: FileEdit[], index?: number) => void;
+  createDraft: (m: Manuscript, seed: ChatSeed) => Promise<void>;
+};
+export const providers: Record<Provider, string> = {
+  codex: "Codex",
+  agy: "Gemini",
+};
+export const scopes: Record<Scope, string> = {
+  auto: "跟随编辑器",
+  file: "当前文件",
+  tabs: "已打开的文本",
+  project: "项目文件",
+  none: "不附文件",
+};
+export type ChatSeed = {
+  provider: Provider;
+  items: Message[];
+  useHistory: boolean;
+  reviewAll: boolean;
+};
+export type Message = {
+  id: number;
+  question: string;
+  provider: string;
+  labels: string[];
+  answer: string;
+  error?: string;
+  status?: "planning" | "review" | "done" | "cancelled" | "approval";
+  plan?: Plan;
+  frame?: Frame;
+  papers?: Article[];
+  history?: boolean;
+  sources?: Input["sources"];
+  applied?: boolean;
+  proposed?: Operation[];
+};
+type Pending = {
+  id: number;
+  state: RequestState;
+  input: Input;
+  step: number;
+  routine: boolean;
+};
+export function useAssistant(props: AssistantProps) {
+  const p = props.workspace;
+  const [provider, pick] = useState<Provider>(props.seed?.provider ?? "codex");
+  const [useHistory, includeHistory] = useState(props.seed?.useHistory ?? true);
+  const [scope, setScope] = useState<Scope>("auto");
+  const [reviewAll, setReviewAll] = useState(props.seed?.reviewAll ?? false);
+  // A grant exists only for this conversation and provider, never in a
+  // manuscript revision, synced preference, or local storage.
+  const [grant, permit] = useState<string>();
+  const direct = grant === p.key + ":" + provider + ":" + scope;
+  const revoke = () => permit(undefined);
+  const [question, write] = useState(""),
+    [items, setItems] = useState<Message[]>(props.seed?.items ?? []);
+  const [pins, pin] = useState<string[]>([]),
+    [clips, add] = useState<Attachment[]>([]);
+  const [problem, fail] = useState(""),
+    [phase, report] = useState(""),
+    [pending, approve] = useState<Pending>();
+  const last = useRef(props.seed?.items.at(-1)?.id ?? 0),
+    stopped = useRef(0),
+    app = useRef(props);
+  app.current = props;
+  const applying = useRef(new Set<number>());
+  const review = items.findLast(
+    (m) => m.status === "review" && m.frame && m.plan,
+  );
+  const confirming = useRef<number | undefined>(undefined);
+  const missing =
+    import.meta.env.VITE_ADATOM_QA !== "1" && !props.tools?.[provider];
+  const [committing, setCommitting] = useState(false);
+  const busy = !!phase || committing;
+  const reviewOnly =
+    scope === "auto" &&
+    !!props.reviewing &&
+    (props.reviewing !== p.active || !p.editable);
+  useEffect(
+    () => () => {
+      stopped.current = last.current;
+    },
+    [],
+  );
+  function attach(x: Attachment) {
+    add((prev) => [...prev.filter((v) => v.name !== x.name), x].slice(-6));
+  }
+  useEffect(() => {
+    if (props.attachment) {
+      attach(props.attachment);
+      props.clearAttachment();
+    }
+  }, [props.attachment]);
+  function current(id: number) {
+    return (
+      id === last.current &&
+      id > stopped.current &&
+      app.current.workspace.currentKey() === p.key
+    );
+  }
+  function patch(id: number, partial: Partial<Message>) {
+    setItems((list) =>
+      list.map((m) => (m.id === id ? { ...m, ...partial } : m)),
+    );
+  }
+  function stop() {
+    if (committing) return;
+    stopped.current = last.current;
+    patch(last.current, {
+      status: "cancelled",
+      answer: "已停止接收回复，未应用建议。已发出的请求可能仍会计入用量。",
+      frame: undefined,
+      plan: undefined,
+    });
+    approve(undefined);
+    report("");
+  }
+  function clear() {
+    if (committing) return;
+    if (phase || pending) stop();
+    setItems([]);
+    fail("");
+    pin([]);
+    add([]);
+    write("");
+    revoke();
+    props.preview?.();
+    setScope("auto");
+    applying.current.clear();
+  }
+  function select(v: Provider) {
+    if (v === provider || busy || pending || !Object.hasOwn(providers, v))
+      return;
+    pick(v);
+    revoke();
+    fail("");
+    // Keep an outstanding review visible locally, but never carry the previous
+    // provider's proposed text, operations or history to the new provider.
+    setItems((prev) =>
+      prev.map((m) => ({ ...m, history: false, proposed: undefined })),
+    );
+  }
+  async function probe() {
+    if (busy || missing || pending) return;
+    fail("");
+    report("检查协议…");
+    try {
+      await api("writingAgent", {
+        provider,
+        consent: false,
+        text: null,
+        sources: [],
+      });
+      fail("协议握手成功。未发送稿件，尚未验证账号调用。");
+    } catch (e) {
+      fail(err(e));
+    } finally {
+      report("");
+    }
+  }
+  function capture(): Frame {
+    const v = props.view.current;
+    let c = props.cursor;
+    if (v && p.editable) {
+      const { head, from, to } = v.state.selection.main;
+      const line = v.state.doc.lineAt(head);
+      c = {
+        path: p.active,
+        from,
+        to,
+        head,
+        line: line.number,
+        column: head - line.from + 1,
+      };
+    }
+    const frame = createFrame(p, c, props.papers, scope, pins);
+    // A comparison may have replaced a table or PDF on screen. Never fall
+    // back to the hidden data file when its selection reader unmounts.
+    if (reviewOnly) {
+      frame.active = "";
+      frame.cursor = undefined;
+    }
+    return frame;
+  }
+  async function execute(id: number, plan: Plan, frame: Frame) {
+    if (
+      applying.current.has(id) ||
+      (stopped.current >= id && id === last.current)
+    )
+      return;
+    const host = app.current,
+      project = host.workspace;
+    applying.current.add(id);
+    setCommitting(true);
+    patch(id, { error: undefined });
+    let committed = false;
+    try {
+      project.guard(frame.key);
+      if (plan.library.length) {
+        for (const edit of plan.library) {
+          const row = host.rows.find((r) => r.doc === edit.doc);
+          if (edit.parents.length && (!row || !edit.parents.includes(row.rev)))
+            throw Error("文献版本已变化，请重新生成方案");
+        }
+        await host.editor.save(plan.library, "助手操作已写入文献库");
+        committed = true;
+      }
+      if (plan.draft) {
+        if (project.folder || project.data)
+          throw Error("项目已变化，未创建新稿。");
+        const seed: ChatSeed = {
+          provider,
+          useHistory,
+          reviewAll,
+          items: items.map((m) => ({
+            ...m,
+            frame: undefined,
+            plan: undefined,
+            proposed: undefined,
+            ...(m.id === id
+              ? { applied: true, status: "done" as const, error: undefined }
+              : {}),
+          })),
+        };
+        await host.createDraft(plan.draft, seed);
+        committed = true;
+      }
+      if (plan.edits.length) {
+        if (plan.edits.some((e) => project.folder?.changed.includes(e.path)))
+          throw Error("磁盘内容已变化，请先比较原稿。");
+        const main =
+          !project.entry && project.folder
+            ? defaultEntry(
+                plan.edits.map((e) => ({
+                  path: e.path,
+                  kind: "text",
+                  size: 0,
+                })),
+              )
+            : undefined;
+        project.stage(plan.edits, "助手修改", main || plan.edits[0].path, main);
+        host.panel("files");
+        committed = true;
+      }
+      for (const op of plan.actions) {
+        project.guard(frame.key);
+        switch (op.op) {
+          case "open":
+            await project.open(op.path, op.line);
+            break;
+          case "find": {
+            const matches = searchLibrary(host.papers, op.query);
+            patch(id, {
+              papers: matches,
+              ...(!matches.length ? { answer: "文献库未找到匹配项。" } : {}),
+            });
+            break;
+          }
+          case "undo":
+            if (!frame.undo || frame.undo !== project.undo)
+              throw Error("最近的修改已变化，无法直接撤销。");
+            project.undoLast();
+            committed = true;
+            break;
+          case "paper": {
+            const a = host.papers.find((p) => p.data.citeKey === op.key);
+            if (!a) throw Error("文献已变化");
+            host.library(
+              a,
+              op.page,
+              op.page ? a.data.files[0]?.hash : undefined,
+            );
+            break;
+          }
+          case "show": {
+            const v = op.view;
+            if (
+              v === "refs" ||
+              v === "outline" ||
+              v === "files" ||
+              v === "versions"
+            ) {
+              if (v === "versions" && project.folder) host.openDialog("save");
+              else host.panel(v);
+            } else if (
+              v === "library" ||
+              v === "evidence" ||
+              v === "settings" ||
+              v === "semantic" ||
+              v === "add"
+            )
+              host.navigate(v);
+            else {
+              if (v !== "new" && !project.data) throw Error("请先打开稿件");
+              if (
+                ["compile", "preview", "export"].includes(v) &&
+                !project.entry
+              )
+                throw Error("请先指定主 TeX 文件");
+              host.openDialog(v);
+            }
+            break;
+          }
+        }
+      }
+      host.preview?.();
+      patch(id, {
+        status: "done",
+        applied: true,
+        frame: undefined,
+        proposed: undefined,
+      });
+    } catch (e) {
+      if (!committed) applying.current.delete(id);
+      else host.preview?.();
+      patch(id, {
+        error: (committed ? "修改已生效，后续操作中止。" : "") + err(e),
+        status: committed ? "done" : "review",
+        applied: committed,
+      });
+    } finally {
+      setCommitting(false);
+    }
+  }
+
+  async function finish(id: number, frame: Frame, reply: Reply) {
+    if (!current(id)) return;
+    const plan = makePlan(reply, frame);
+    const work = !!(
+      plan.edits.length ||
+      plan.actions.length ||
+      plan.library.length ||
+      plan.draft
+    );
+    const files = reviewFiles(plan);
+    // An unrelated question doesn't dismiss the proposal being discussed.
+    // A revised batch supersedes it, without applying either to the original.
+    const pendingEdits = review?.plan && reviewFiles(review.plan).length;
+    const auto = !plan.manual && !(files.length && (reviewAll || pendingEdits));
+    if (work && review && (files.length || !auto || plan.library.length)) {
+      patch(review.id, {
+        status: "cancelled",
+        frame: undefined,
+        plan: undefined,
+        proposed: undefined,
+      });
+      props.preview?.();
+    }
+    patch(id, {
+      answer: reply.message || (work ? "已整理操作。" : "本次没有提出修改。"),
+      status: work ? "review" : "done",
+      plan: work ? plan : undefined,
+      frame: work ? frame : undefined,
+      proposed: work && !auto ? reply.actions : undefined,
+      history: true,
+    });
+    if (work && auto && current(id)) await execute(id, plan, frame);
+    else if (files.length)
+      props.preview?.(
+        files,
+        Math.max(
+          0,
+          files.findIndex((f) => f.path === (props.reviewing || frame.active)),
+        ),
+      );
+  }
+  function problemFor(id: number, e: unknown) {
+    if (!current(id)) return;
+    patch(id, { status: "done", error: err(e) });
+    report("");
+    approve(undefined);
+  }
+  async function askModel(
+    id: number,
+    state: RequestState,
+    step = 0,
+    approved?: Input,
+  ): Promise<void> {
+    if (!current(id)) return;
+    const frame = state.frame;
+    const input =
+      approved ||
+      prepareInput(
+        state,
+        pins,
+        (path) => !!app.current.workspace.folder?.buffers[path]?.truncated,
+      );
+    if (!current(id)) return;
+    patch(id, { labels: input.labels, sources: input.sources });
+    const ordinary =
+      step === 0 &&
+      !state.clips.length &&
+      !pins.length &&
+      !input.sources.length &&
+      (state.scope === "none" ||
+        (state.scope === "auto" &&
+          (!frame.entries.length ||
+            !frame.active ||
+            (texFile(frame.active) &&
+              frame.entries.some(
+                (e) => e.path === frame.active && e.kind === "text",
+              )))));
+    if (!approved && (!ordinary || !direct)) {
+      approve({ id, state, step, input, routine: ordinary });
+      patch(id, { status: "approval" });
+      report("");
+      return;
+    }
+    if (
+      import.meta.env.VITE_ADATOM_QA !== "1" &&
+      !app.current.tools?.[state.provider]
+    )
+      throw Error("未找到所选助手，请检查聊天设置");
+    report(step ? "正在核对其他文件…" : "正在生成…");
+    patch(id, { status: "planning" });
+    const answer =
+      import.meta.env.VITE_ADATOM_QA === "1"
+        ? (await import("./qaInteractions")).fixtureReply()
+        : await api<string>("writingAgent", {
+            provider: state.provider,
+            sources: input.sources,
+            consent: true,
+            text: input.request,
+          });
+    if (!current(id)) return;
+    const decoded = decodeAnswer(answer);
+    const requested = decoded.actions.flatMap((a) =>
+      a.op === "read" ? [a.path] : [],
+    );
+    if (requested.length) {
+      if (step >= 2) throw Error("已完成两轮文件读取。请补充指定文件后再试");
+      canReread(state, requested);
+      report("正在读取 " + requested.map(fileName).join("、"));
+      await collect(state, requested, p);
+      if (!current(id)) return;
+      return askModel(
+        id,
+        { ...state, asked: [...state.asked, ...requested] },
+        step + 1,
+      );
+    }
+    if (decoded.actions.some((a) => a.op === "revise")) {
+      if (!review?.frame || !review.proposed || !state.review)
+        throw Error("当前对话没有附上待审建议");
+      const revision = reviseProposal(
+        review.proposed,
+        input.suggestions,
+        decoded,
+      );
+      await finish(id, review.frame, revision);
+    } else await finish(id, frame, decoded);
+    if (current(id)) report("");
+  }
+  async function confirm(remember = false) {
+    if (
+      !pending ||
+      phase ||
+      confirming.current === pending.id ||
+      !current(pending.id)
+    )
+      return;
+    const { id, state, step, input } = pending;
+    confirming.current = id;
+    if (remember && pending.routine && !missing)
+      permit(state.frame.key + ":" + state.provider + ":" + state.scope);
+    approve(undefined);
+    report("正在提交…");
+    try {
+      await askModel(id, state, step, input);
+    } catch (e) {
+      problemFor(id, e);
+    } finally {
+      if (confirming.current === id) confirming.current = undefined;
+    }
+  }
+  function decline() {
+    if (pending)
+      patch(pending.id, {
+        status: "cancelled",
+        answer: "已取消本次外部发送。",
+      });
+    approve(undefined);
+    report("");
+  }
+  async function submit(override?: string) {
+    const prompt = (override ?? question).trim();
+    if (!prompt || busy || pending) return;
+    fail("");
+    const id = ++last.current;
+    const frame = capture();
+    setItems((old) => [
+      ...old
+        .filter((m, i) => i >= old.length - 23 || m.status === "review")
+        .map((m) =>
+          m.status === "review"
+            ? m
+            : { ...m, frame: undefined, plan: undefined },
+        ),
+      {
+        id,
+        question: prompt,
+        provider:
+          providers[provider] +
+          (import.meta.env.VITE_ADATOM_QA === "1" ? " · 模拟" : ""),
+        labels: [],
+        answer: "",
+        status: "planning",
+      },
+    ]);
+    write("");
+    report("准备上下文…");
+    try {
+      const context = [...clips];
+      if (
+        scope !== "none" &&
+        !reviewOnly &&
+        p.active &&
+        !pins.includes(p.active) &&
+        !context.some((c) => c.path === p.active)
+      ) {
+        const visible = p.visibleExcerpt.current;
+        const media =
+          p.selected?.kind === "sheet" || p.selected?.kind === "pdf";
+        if (
+          visible &&
+          visible.path === p.active &&
+          (media || scope === "auto")
+        ) {
+          context.push(await visible.read());
+          p.guard(frame.key);
+        } else if (media) {
+          throw Error(
+            "当前预览还没有可用的文字。请等页面加载完，或选择不附文件。",
+          );
+        }
+      }
+      const history = (useHistory ? items : [])
+        .filter((m) => m.history && m.answer && !m.error)
+        .map((m) => ({
+          user: m.question,
+          assistant:
+            m.answer +
+            (m.status === "review"
+              ? "\nProposal is still under review."
+              : m.applied
+                ? "\nAccepted in Adatom."
+                : m.status === "cancelled"
+                  ? "\nNot applied."
+                  : ""),
+          sources: m.sources,
+        }));
+      const proposal =
+        useHistory &&
+        scope !== "none" &&
+        review?.history &&
+        review.frame &&
+        review.proposed &&
+        review.plan &&
+        reviewFiles(review.plan).length
+          ? {
+              viewing: props.reviewing,
+              snippets: suggestions(review.proposed, review.frame.active),
+              sources: review.sources,
+            }
+          : undefined;
+      const state: RequestState = {
+        review: proposal,
+        provider,
+        prompt,
+        scope,
+        clips: context,
+        frame,
+        history,
+        asked: [],
+      };
+      await collect(state, pins, p);
+      if (current(id)) await askModel(id, state);
+    } catch (e) {
+      problemFor(id, e);
+    }
+  }
+  function undo(m: Message) {
+    if (!m.applied || !p.undo || m.plan?.edits !== p.undo.edits || busy) return;
+    try {
+      p.undoLast();
+      patch(m.id, { applied: false, status: "cancelled" });
+    } catch (e) {
+      fail(err(e));
+    }
+  }
+  return {
+    provider,
+    select,
+    direct,
+    revoke,
+    reviewAll,
+    setReviewAll,
+    review,
+    undo,
+    scope,
+    setScope: (value: Scope) => {
+      revoke();
+      setScope(value);
+    },
+    question,
+    write,
+    items,
+    problem,
+    fail,
+    phase,
+    busy,
+    committing,
+    reviewOnly,
+    useHistory,
+    includeHistory,
+    missing,
+    pins,
+    pin,
+    clips,
+    add,
+    attach,
+    pending,
+    confirm,
+    decline,
+    submit,
+    stop,
+    clear,
+    probe,
+    execute,
+    discard: (id: number) => {
+      if (busy || pending || id !== review?.id) return;
+      props.preview?.();
+      patch(id, {
+        status: "cancelled",
+        plan: undefined,
+        frame: undefined,
+        proposed: undefined,
+      });
+    },
+  };
+}

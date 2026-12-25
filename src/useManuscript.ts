@@ -102,7 +102,11 @@ export function useManuscript(records: Record[], editor: Editor) {
     await flush();
     open(row);
   }
-  async function add(data: Manuscript, copy = false) {
+  async function add(
+    data: Manuscript,
+    copy = false,
+    onCreated?: (doc: string) => void,
+  ) {
     if (!copy) await flush();
     const old = live.current;
     const [created] = await editor.save([create(data)]);
@@ -113,6 +117,7 @@ export function useManuscript(records: Record[], editor: Editor) {
         /* no storage */
       }
     if (old !== live.current) return;
+    onCreated?.(created.doc);
     open(created as Record);
   }
   const record = records.find((x) => x.doc === current?.row.doc);
@@ -145,7 +150,7 @@ export function useManuscript(records: Record[], editor: Editor) {
     status,
     changed: changed && !saving,
     recover: (data: Manuscript) => {
-      edit(data);
+      edit({ ...data, sources: data.sources || {} });
       render((x) => x + 1);
     },
     snapshot: () => live.current?.data,

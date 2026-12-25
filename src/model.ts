@@ -144,6 +144,7 @@ export type Manuscript = Base & {
   template: string;
   engine: "pdflatex" | "xelatex";
   tex: string;
+  sources?: Record<string, string>;
   private?: boolean;
 };
 export type Item =

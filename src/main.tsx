@@ -216,7 +216,7 @@ function App() {
     const key = (e: KeyboardEvent) => {
       if ((!e.metaKey && !e.ctrlKey) || document.querySelector("dialog[open]"))
         return;
-      if (e.key === "o") {
+      if (!e.defaultPrevented && e.key === "o") {
         e.preventDefault();
         show({ type: "add" });
       }
@@ -229,8 +229,20 @@ function App() {
         show({ type: "settings" });
       }
     };
+    const showWriting = () => {
+      loadWriting(true);
+      activate("writing");
+      notice(
+        "项目仍有未保存的文件或正在读写，请先保存或关闭文件夹，然后再退出。",
+        true,
+      );
+    };
+    window.addEventListener("adatom-close-blocked", showWriting);
     window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
+    return () => {
+      window.removeEventListener("keydown", key);
+      window.removeEventListener("adatom-close-blocked", showWriting);
+    };
   }, []);
   function remember(value: Progress) {
     update(
@@ -453,8 +465,14 @@ function App() {
               rows={rows}
               editor={editor}
               active={writing}
-              config={engine.config}
-              settings={() => show({ type: "model" })}
+              navigate={(page, query) => {
+                if (page === "library") {
+                  fromLibrary("");
+                  setQuery(query || "");
+                  return;
+                }
+                show({ type: page });
+              }}
               library={(article, page, hash) => {
                 if (hash && page) void open(article, hash, { page, hash });
                 else fromLibrary(article.doc);

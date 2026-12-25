@@ -9,6 +9,7 @@ mod qa;
 mod scheduler;
 #[cfg(feature = "qa-runner")]
 mod selftest;
+mod workspace;
 mod writing;
 use adatom_store::{Edit, MAX_PDF, Store};
 use anyhow::{Context, Result, ensure};
@@ -32,6 +33,7 @@ struct Library {
     base: PathBuf,
     root: PathBuf,
     scheduler: Arc<Mutex<Scheduler>>,
+    workspace: Arc<Mutex<Option<workspace::Workspace>>>,
     preview: Arc<Mutex<Option<writing::Preview>>>,
     allowance: Arc<ai::Allowance>,
 }
@@ -47,6 +49,9 @@ impl Library {
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
 enum Action {
+    Workspace {
+        request: workspace::Request,
+    },
     Snapshot,
     Audit,
     Profiles,
@@ -60,6 +65,7 @@ enum Action {
     WriteTools,
     WritingAgent {
         provider: agents::Provider,
+        sources: Vec<agents::Source>,
         text: Option<String>,
         consent: bool,
     },
@@ -287,18 +293,32 @@ impl Library {
                 }
                 Ok(json!(r))
             }
+            Action::Workspace { request } => workspace::run(self, request),
             Action::WriteTools => {
                 let mut tools = writing::tools();
                 tools["codex"] = json!(agents::installed(agents::Provider::Codex).is_some());
-                tools["agy"] = json!(agents::installed(agents::Provider::Agy).is_some());
+                let agy = agents::installed(agents::Provider::Agy);
+                tools["agyScoped"] = json!(agy.is_some() && agy == agents::local_agy_path());
+                tools["agy"] = json!(agy.is_some());
                 Ok(tools)
             }
             Action::WritingAgent {
                 provider,
+                sources,
                 text,
                 consent,
-            } => Ok(json!(agents::request(provider, text, consent)?)),
-            Action::Typeset { project } => {
+            } => {
+                #[cfg(feature = "qa-runner")]
+                if text.is_some() {
+                    anyhow::bail!("桌面验收禁止向订阅助手发送内容");
+                }
+                if !sources.is_empty() {
+                    agents::check_sources(&*self.lock()?, &sources)?;
+                }
+                Ok(json!(agents::request(provider, text, consent)?))
+            }
+            Action::Typeset { mut project } => {
+                project.hydrate(self)?;
                 let preview = writing::compile(&project)?;
                 let result = json!({"id":preview.id, "warnings": preview.warnings});
                 *self
@@ -309,7 +329,7 @@ impl Library {
             }
             Action::Locate { id, position } => writing::locate(self, &id, position),
             Action::ExportProject {
-                project,
+                mut project,
                 git,
                 preview,
             } => {
@@ -319,6 +339,7 @@ impl Library {
                 else {
                     return Ok(Value::Null);
                 };
+                project.hydrate(self)?;
                 let pdf = preview
                     .map(|id| writing::read_preview(self, &id, Some(&project)))
                     .transpose()?;
@@ -493,6 +514,12 @@ async fn library(state: State<'_, Library>, action: Action) -> Reply<Value> {
 }
 
 #[tauri::command]
+async fn workspace_binary(state: State<'_, Library>, id: String, path: String) -> Reply<Response> {
+    let lib = state.inner().clone();
+    background(move || Ok(Response::new(workspace::binary(&lib, &id, &path)?))).await
+}
+
+#[tauri::command]
 async fn preview_pdf(state: State<'_, Library>, id: String) -> Reply<Response> {
     let lib = state.inner().clone();
     background(move || Ok(Response::new(writing::read_preview(&lib, &id, None)?))).await
@@ -554,6 +581,10 @@ async fn switch_library(app: tauri::AppHandle, state: State<'_, Library>, id: St
     let lib = state.inner().clone();
     background(move || {
         let _guard = lib.lock()?;
+        ensure!(
+            !workspace::pending(&lib),
+            "请先回到写作区保存项目，或关闭文件夹"
+        );
         profiles::activate(&lib.base, &id)
     })
     .await?;
@@ -586,11 +617,20 @@ async fn diagnostic(app: tauri::AppHandle, message: String) -> Reply<String> {
         app.exit(0);
     }
     if message.starts_with("QA ERROR ") {
+        if let Ok(mut folder) = app.state::<Library>().workspace.lock() {
+            *folder = None;
+        }
         app.exit(1);
     }
     Ok(phase)
 }
 
+fn show_pending(app: &tauri::AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.set_focus();
+        let _ = window.eval("window.dispatchEvent(new Event('adatom-close-blocked'))");
+    }
+}
 fn main() {
     let context = tauri::generate_context!();
     #[cfg(feature = "qa-runner")]
@@ -625,6 +665,7 @@ fn main() {
                 .and_then(|v| v.parse::<u32>().ok())
                 .unwrap_or(5);
             app.manage(Library {
+                workspace: Arc::new(Mutex::new(None)),
                 preview: Arc::new(Mutex::new(None)),
                 allowance: Arc::new(ai::Allowance::default()),
                 scheduler: Arc::new(Mutex::new(Scheduler::new(idle))),
@@ -643,13 +684,30 @@ fn main() {
             library,
             switch_library,
             read_pdf,
+            workspace_binary,
             preview_pdf,
             import_pdf,
             diagnostic
         ])
         .build(context)
         .expect("could not start Adatom")
-        .run(|_, event| {
+        .run(|app, event| {
+            match &event {
+                tauri::RunEvent::WindowEvent {
+                    event: tauri::WindowEvent::CloseRequested { api, .. },
+                    ..
+                } if workspace::pending(&app.state::<Library>()) => {
+                    api.prevent_close();
+                    show_pending(app);
+                }
+                tauri::RunEvent::ExitRequested { api, .. }
+                    if workspace::pending(&app.state::<Library>()) =>
+                {
+                    api.prevent_exit();
+                    show_pending(app);
+                }
+                _ => {}
+            }
             if matches!(event, tauri::RunEvent::Exit) {
                 writing::shutdown();
             }

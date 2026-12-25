@@ -224,7 +224,7 @@ impl Store {
             )?,
             "已固定，无法释放"
         );
-        ensure!(!tx.query_row("SELECT EXISTS(SELECT 1 FROM outbox o JOIN revisions r ON o.rev=r.rev JOIN json_each(r.data,'$.files') f WHERE json_extract(f.value,'$.hash')=?)",[hash],|r|r.get::<_,bool>(0))?,"此文献有尚未发布的修改");
+        ensure!(!tx.query_row("SELECT EXISTS(SELECT 1 FROM outbox o JOIN revisions r ON o.rev=r.rev JOIN json_each(r.data,'$.files') f WHERE json_extract(r.data,'$.kind')='paper' AND json_extract(f.value,'$.hash')=?)",[hash],|r|r.get::<_,bool>(0))?,"此文献有尚未发布的修改");
         ensure!(
             tx.execute(
                 "DELETE FROM preferences WHERE name=? AND value='download'",

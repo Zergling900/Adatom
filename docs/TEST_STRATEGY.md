@@ -15,6 +15,15 @@ scripts/dev npm run qa
 - 同步覆盖单调调度、连续闲置、忙时手动合并、乱序、重复、损坏包、文件等待、分片重试、缓存释放、离线分支、墓碑、独立客户端镜像和挂载目录消失。
 - 采集和模型使用固定响应及模拟器。检查跨日重放、日期区间拆分、反馈、授权失效、输入范围、向量不兼容、证据缺失、限额和无外部调用路径。
 
+## 写作项目回归
+
+- `tests/project.test.mjs` 检查拆章、同名避让、循环引用、父目录内的数据映射、BibTeX 合并和越界拒绝。`tests/table.test.mjs` 用 `scripts/worksheet-fixture.mjs` 在内存构造压缩与未压缩工作簿，检查隐藏表、缓存公式、损坏输入、表格截断及预览缓存。
+- `tests/chat.spec.tsx` 验证同一对话从空白构思到新稿接受、修改指定文件的建议、授权重置和继续交流。该测试使用合成回复和本机编辑器组件。
+- `tests/project.spec.tsx` 检查读取合并、切换标签、未保存文字、后到回复、撤销、保存时继续输入、同步冲突、保留两份和移除后的恢复。`tests/assistant.test.mjs` 检查选区与历史边界、补读授权、只读数据、错误动作、敏感改动和非预期提供方。使用模拟响应，不能据此判断写作质量。
+- `cargo test -p adatom-store --test offline` 验证旧单文件稿件升级、恢复历史和混合库备份。`workspace::tests` 检查链接、编码、创建冲突与替换过程。`agents::tests` 验证订阅登录类型、Gemini 选项、资料修订、计划模式、权限拒绝和流式拼接。
+- 三阶段桌面验收在隔离目录创建合成研究项目。通过模拟的多轮对话提出润色，核对红绿对照颜色、跳转、返回、整批拒绝与原稿一致。再审核五个文件，切换文件、检查窄屏、全部接受，核对未保存选区后取消发送，保存并重开。Node 启动器还提供工作簿、图片和 PDF，核对工作表、图表纵轴和选页范围。完整模式编译分章工程，通过 PDF 双击验证回到章节。仅诊断构建载入队列中的合成回复，后端仍拒绝真实写作请求。
+- `scripts/dev cargo test --offline --locked -p adatom -- --ignored --test-threads=1` 一次运行已安装的两套命令行工具禁网握手和两套真实排版测试，含分章 Git 快照。在临时导出仓库测试后续普通暂存仍排除研究数据。Mac 上缺少 `agy`、`codex` 或 TeX Live 时，按下方命令选择已具备的集成条件。
+
 ## 没有开发环境的 Windows 电脑
 
 1. 将带 `windows-x64-check.zip` 后缀的自检包解压到独立文件夹。保留同目录的 `WebView2Loader.dll`，系统需要可用的 WebView2 Runtime。日常使用请解压正式的 `windows-x64.zip`。
@@ -34,7 +43,7 @@ scripts/dev cargo test --locked -p adatom-station --lib live_ -- --ignored --tes
 scripts/dev cargo test --locked --release -p adatom-store --lib backup::portable -- --include-ignored --test-threads=1
 ```
 
-前两项在支持的 Mac 上使用合成文档，检查 OCR、系统模型、TeX 参考文献、五套模板、定位、导出及编译目录限制。第三项包括隔离环境中的本机 Codex 握手及两种写作协议的录制消息。第四项向公开书目服务发送固定查询，可能受网络与来源限流影响，未访问个人库。
+前两项在支持的 Mac 上使用合成文档，检查 OCR、系统模型、TeX 参考文献、五套模板、定位、导出及编译目录限制。第三项包括隔离环境中的本机 Codex、Antigravity 握手及模拟协议消息。第四项向公开书目服务发送固定查询，可能受网络与来源限流影响，未访问个人库。
 
 在完成 `--full --views` 后，还可运行 `xcrun swift scripts/test-tex-exit.swift`。脚本要求可用的系统模型和 TeX。它在新建的合成库中观察源码、书目与编译日志同时存在，检查目录权限，再按进程号、应用标识和路径核对自己启动的诊断应用。在编译期间发出正常退出请求，检查进程退出码和临时目录。不会向其他窗口发送退出请求。
 

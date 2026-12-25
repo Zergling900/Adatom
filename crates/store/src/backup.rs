@@ -191,7 +191,7 @@ impl Store {
             db_hash: String::new(),
             objects: BTreeMap::new(),
             missing: vec![],
-            missing_sources: snapshot.db.query_row("SELECT count(*) FROM current_docs r, json_each(r.data,'$.files') f WHERE json_extract(f.value,'$.hash')=''",[],|r|r.get(0))?,
+            missing_sources: audit::missing_sources(&snapshot.db)?,
         };
         for hash in snapshot.hashes(true)? {
             let file = snapshot.object(&hash);

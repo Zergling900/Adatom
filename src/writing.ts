@@ -141,25 +141,74 @@ export function bibliography(tex: string, papers: Article[]) {
   return { keys, refs, missing, ambiguous, incomplete };
 }
 
-export function prepare(m: Manuscript, papers: Article[]) {
-  const { refs, missing, ambiguous } = bibliography(m.tex, papers);
-  if (missing.includes("*"))
+export type Project = {
+  tex: string;
+  bib: string;
+  engine: Manuscript["engine"];
+  files: Record<string, string>;
+  linked: Record<string, { id: string; path: string }>;
+};
+export function bibKeys(text: string) {
+  return new Set(
+    Array.from(
+      text.matchAll(/^\s*@[a-z]+\s*[{(]\s*([^,\s]+)\s*,/gim),
+      (m) => m[1],
+    ),
+  );
+}
+export function prepare(
+  m: Manuscript,
+  papers: Article[],
+  biblio: string[] = [],
+  linked: Project["linked"] = {},
+): Project {
+  const files = { ...m.sources };
+  const all = [
+    m.tex,
+    ...Object.entries(files)
+      .filter(([name]) => /\.(?:tex|ltx)$/i.test(name))
+      .map(([, v]) => v),
+  ].join("\n");
+  const already = new Set(
+    biblio.flatMap((name) => [...bibKeys(files[name] || "")]),
+  );
+  const { refs, missing, ambiguous } = bibliography(all, papers);
+  if (missing.includes("*") && !already.size)
     throw Error("仅导出明确引用的条目，请将通配符替换为引用键");
-  if (missing.length) throw Error("找不到引用键 " + missing.join("、"));
-  if (ambiguous.length) throw Error("引用键重复 " + ambiguous.join("、"));
+  const absent = missing.filter((k) => k !== "*" && !already.has(k));
+  if (absent.length) throw Error("找不到引用键 " + absent.join("、"));
+  const multiple = ambiguous.filter((k) => !already.has(k));
+  if (multiple.length) throw Error("引用键重复 " + multiple.join("、"));
   const latex = /\\usepackage(?:\[[^\]]*\])?\{biblatex\}/.test(cleanTeX(m.tex));
-  const bib = formatPapers(
-    refs.map((a) => ({ ...a.data, abstract: "" })),
+  const generated = formatPapers(
+    refs
+      .filter((a) => !already.has(a.data.citeKey))
+      .map((a) => ({ ...a.data, abstract: "" })),
     latex ? "biblatex" : "bibtex",
   );
-  return { tex: m.tex, bib, engine: m.engine };
+  const target = biblio.includes("references.bib")
+    ? "references.bib"
+    : biblio[0] || "references.bib";
+  if (generated)
+    files[target] = [files[target], generated].filter(Boolean).join("\n\n");
+  const bib = files["references.bib"] || "";
+  delete files["references.bib"];
+  return { tex: m.tex, bib, engine: m.engine, files, linked };
 }
-export type Project = ReturnType<typeof prepare>;
-export type Build = { id: string; warnings: string[]; project: Project };
+export type Build = {
+  id: string;
+  warnings: string[];
+  project: Project;
+  map: Record<string, string>;
+  originals: Record<string, string>;
+  stamps: Record<string, string>;
+};
 export function unchanged(prev: Project, next: Project) {
   return (
     prev.tex === next.tex &&
     prev.bib === next.bib &&
-    prev.engine === next.engine
+    prev.engine === next.engine &&
+    JSON.stringify(prev.files) === JSON.stringify(next.files) &&
+    JSON.stringify(prev.linked) === JSON.stringify(next.linked)
   );
 }

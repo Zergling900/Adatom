@@ -2,6 +2,7 @@
 // in an isolated disposable profile. No external browser driver.
 import {
   mkdtempSync,
+  writeFileSync,
   rmSync,
   copyFileSync,
   existsSync,
@@ -11,6 +12,8 @@ import {
 import { spawnSync } from "node:child_process";
 import { resolve, join } from "node:path";
 import { tmpdir } from "node:os";
+import { sheetFixture } from "./worksheet-fixture.mjs";
+import { sample } from "../src/sample.ts";
 const root = mkdtempSync(join(tmpdir(), "adatom-selftest-"));
 const exe = resolve(
   process.platform === "win32"
@@ -24,6 +27,11 @@ try {
   const scratch = join(root, "scratch");
   mkdirSync(scratch, { mode: 0o700 });
   const backup = process.env.ADATOM_TEST_BACKUP;
+  if (!backup) {
+    writeFileSync(join(root, "measurements.xlsx"), sheetFixture());
+    writeFileSync(join(root, "notes.pdf"), sample());
+    copyFileSync("src-tauri/icons/icon.png", join(root, "example.png"));
+  }
   if (backup) {
     const r = spawnSync(
       resolve(
@@ -60,6 +68,15 @@ try {
         "shelf",
         "hits",
         "editor",
+        "project",
+        "selection",
+        "chat",
+        "revision",
+        "review-small",
+        "dataset",
+        "workbook",
+        "project-small",
+        "chapters",
         "reader",
         "narrow",
         "intent",

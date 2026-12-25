@@ -195,7 +195,7 @@ impl Store {
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)?;
         let existing:Option<String>=tx.query_row("SELECT d.doc FROM current_docs d,json_each(d.data,'$.files') f
-        WHERE json_extract(f.value,'$.hash')=? ORDER BY coalesce(json_extract(d.data,'$.deleted'),0),d.doc LIMIT 1",[&hash],|r|r.get(0)).optional()?;
+        WHERE json_extract(d.data,'$.kind')='paper' AND json_extract(f.value,'$.hash')=? ORDER BY coalesce(json_extract(d.data,'$.deleted'),0),d.doc LIMIT 1",[&hash],|r|r.get(0)).optional()?;
         if target.is_none()
             && let Some(doc) = existing
         {
