@@ -147,6 +147,9 @@ enum Action {
     ZoteroFrom,
     Backup,
     BackupTo,
+    ExportData {
+        selections: Vec<adatom_store::Selection>,
+    },
     Export {
         name: String,
         text: String,
@@ -359,6 +362,16 @@ impl Library {
                     return Ok(Value::Null);
                 };
                 self.lock()?.backup(&parent)
+            }
+            Action::ExportData { selections } => {
+                let Some(path) = rfd::FileDialog::new()
+                    .set_file_name("Adatom-observations.sqlite3")
+                    .save_file()
+                else {
+                    return Ok(Value::Null);
+                };
+                Store::open(&self.root)?.export_observations(&selections, &path)?;
+                Ok(json!(path))
             }
             Action::Export { name, text } => {
                 ensure!(

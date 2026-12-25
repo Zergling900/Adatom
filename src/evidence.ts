@@ -14,6 +14,7 @@ import {
   type Rect,
 } from "./model.ts";
 
+import { observationLabel } from "./observations.ts";
 type Entry = Intent | Mark | Note | Summary;
 export interface Evidence {
   row: Row<Entry>;
@@ -31,7 +32,7 @@ export interface Evidence {
   search: string;
 }
 export type KindFilter =
-  "all" | "pending" | "cited" | "mark" | "note" | "summary";
+  "all" | "pending" | "cited" | "mark" | "note" | "summary" | "data";
 
 export function evidenceFor(rows: Row[]) {
   const papers = new Map(selectRows(rows, "paper").map((p) => [p.doc, p]));
@@ -68,7 +69,14 @@ export function evidenceFor(rows: Row[]) {
     const section = d.kind === "intent" ? d.section : "";
     const detail =
       d.kind === "intent"
-        ? [d.purpose, d.figure, d.comment].filter(Boolean).join(" · ")
+        ? [
+            d.purpose,
+            d.figure,
+            d.comment,
+            ...(d.observations || []).map(observationLabel),
+          ]
+            .filter(Boolean)
+            .join(" · ")
         : d.kind === "mark"
           ? d.comment
           : d.kind === "summary"
@@ -132,6 +140,8 @@ export function filterEvidence(
     if (project && item.project !== project) return false;
     if (kind === "all") {
       if (d.kind === "summary") return false;
+    } else if (kind === "data") {
+      if (d.kind !== "intent" || !d.observations?.length) return false;
     } else if (kind === "pending" || kind === "cited") {
       if (d.kind !== "intent" || d.cited !== (kind === "cited")) return false;
     } else if (d.kind !== kind) return false;

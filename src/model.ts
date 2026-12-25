@@ -52,6 +52,17 @@ export type Mark = Base &
     attachment?: string;
   };
 export type Note = Base & { kind: "note"; paper: string; text: string };
+export type Observation = {
+  id: string;
+  quantity: string;
+  value: string;
+  unit: string;
+  uncertainty: string;
+  origin: "reported" | "estimated" | "calculated";
+  method: string;
+  conditions: string;
+  runId: string;
+};
 export type Intent = Base &
   Partial<Clip> & {
     kind: "intent";
@@ -63,6 +74,7 @@ export type Intent = Base &
     figure: string;
     comment: string;
     cited: boolean;
+    observations?: Observation[];
   };
 export type Summary = Base & {
   kind: "summary";

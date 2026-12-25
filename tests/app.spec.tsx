@@ -77,6 +77,11 @@ it("creates a paper, two intents, a project, status and a note", async () => {
   await u.click(screen.getAllByText("编辑引用意图")[0]);
   await u.type(screen.getByLabelText("研究项目"), "W-Fuzz");
   await u.type(screen.getByLabelText("章节"), "Discussion");
+  await u.click(button("添加数据摘录"));
+  await u.type(screen.getByLabelText("物理量或指标"), "势垒");
+  await u.type(screen.getByLabelText("数值"), "0.420");
+  await u.type(screen.getByLabelText("单位"), "eV");
+  await u.type(screen.getByLabelText("关联记录 ID"), "run-031");
   await u.click(
     within(screen.getByRole("dialog")).getByRole("button", { name: "保存" }),
   );
@@ -85,6 +90,15 @@ it("creates a paper, two intents, a project, status and a note", async () => {
       true,
     ),
   );
+  expect(
+    memory.revisions.find((r) => r.data.project === "W-Fuzz")?.data
+      .observations[0],
+  ).toMatchObject({
+    quantity: "势垒",
+    value: "0.420",
+    unit: "eV",
+    runId: "run-031",
+  });
   await u.click(document.querySelector(".intent .checkbox")!);
   await waitFor(() =>
     expect(memory.revisions.filter((r) => r.data.cited)).toHaveLength(1),

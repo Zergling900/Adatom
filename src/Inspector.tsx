@@ -569,6 +569,13 @@ export function Inspector({
                       .join(" · ")}
                   </b>
                   <p>{x.purpose || "用途待补充"}</p>
+                  {!!x.observations?.length && (
+                    <p className="hint">
+                      {x.observations.length} 条数据摘录 ·{" "}
+                      {x.observations[0].quantity} {x.observations[0].value}{" "}
+                      {x.observations[0].unit}
+                    </p>
+                  )}
                   {x.page && (
                     <button
                       className="link"

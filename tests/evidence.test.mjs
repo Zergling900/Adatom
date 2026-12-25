@@ -104,3 +104,62 @@ test("annotations become page-specific intents and ambiguous cite keys fail clos
     citationCommand([item, { ...item, paper: { ...paper, doc: "other" } }]),
   );
 });
+
+import {
+  observationJSON,
+  observationCSV,
+  observations,
+  newObservation,
+} from "../src/observations.ts";
+
+test("scientific excerpts keep literal values, lineage and conditions without exporting unrelated notes", () => {
+  const observation = {
+    ...newObservation(),
+    quantity: "势垒",
+    value: "0.420",
+    unit: "eV",
+    uncertainty: "±0.015",
+    method: "DFT",
+    runId: "sample-01",
+    conditions: '   =1+1, "demo"\nsecond line',
+  };
+  const demo = record("experiment", {
+    ...intent(paper.doc, clip),
+    project: "A",
+    figure: "Fig. 2",
+    observations: [
+      observation,
+      {
+        ...observation,
+        id: crypto.randomUUID(),
+        value: "-1.23e-5",
+        origin: "estimated",
+      },
+    ],
+  });
+  const all = evidenceFor([...rows, demo]);
+  const selected = filterEvidence(all, "data", "A", "DFT sample-01");
+  assert.deepEqual(
+    selected.map((e) => e.row.doc),
+    ["experiment"],
+  );
+  const payload = JSON.parse(observationJSON(all));
+  assert.equal(payload.schema, "adatom.observations.v1");
+  assert.deepEqual(payload.records, observations(selected));
+  assert.equal(payload.records.length, 2);
+  const measurement = payload.records[0];
+  assert.equal(measurement.value, "0.420");
+  assert.equal(measurement.unit, "eV");
+  assert.equal(measurement.intentRevision, demo.rev);
+  assert.equal(measurement.pdfSha256, hash);
+  assert.equal(measurement.excerpt, "Original");
+  assert.equal(measurement.page, 8);
+  assert.equal(measurement.conditions, observation.conditions);
+  assert.equal(payload.records[1].origin, "estimated");
+  assert.match(evidenceMarkdown(selected), /0\.420 eV/);
+  const csv = observationCSV(all);
+  assert.ok(csv.includes('"\'   =1+1, ""demo""\nsecond line"'));
+  assert.ok(csv.includes('"-1.23e-5"'));
+  assert.throws(() => observationCSV(evidenceFor(rows)));
+  assert.equal(filterEvidence(all, "data", "B", "").length, 0);
+});

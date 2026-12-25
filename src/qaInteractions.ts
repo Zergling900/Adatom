@@ -158,6 +158,12 @@ export async function interact() {
     "evidence records",
     () => document.querySelectorAll(".evidenceScroll tbody tr").length === 3,
   );
+  await until("data format", () =>
+    query('.evidenceActions select[aria-label="证据导出格式"]'),
+  );
+  await until("condition and unit", () =>
+    query(".evidenceScroll")?.textContent?.includes("温度 300 K"),
+  );
   await shot("evidence");
   const project = await until("evidence projects", () =>
     document.querySelector<HTMLSelectElement>('select[aria-label="引用项目"]'),

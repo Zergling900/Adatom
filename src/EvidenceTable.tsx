@@ -29,6 +29,7 @@ import {
   type KindFilter,
   type Evidence,
 } from "./evidence";
+import { observationCSV, observationJSON, observations } from "./observations";
 import type { Jump } from "./Reader";
 import type { Entry } from "./Inspector";
 
@@ -56,6 +57,9 @@ export default function EvidenceTable({
   const projects = [
     ...new Set(all.map((i) => i.project).filter(Boolean)),
   ].sort();
+  const [format, chooseFormat] = useState<"md" | "csv" | "json" | "sqlite">(
+    "md",
+  );
   const [kind, pick] = useState<KindFilter>("all");
   const [scope, choose] = useState(project);
   const [query, set] = useState("");
@@ -67,6 +71,8 @@ export default function EvidenceTable({
   const output = shown.filter(
     (e) => !marked.length || marked.includes(e.row.doc),
   );
+  const dataCount = observations(output).length;
+  const exporting = format === "md" || !dataCount ? "md" : format;
   function reset() {
     mark([]);
     expand(60);
@@ -131,11 +137,12 @@ export default function EvidenceTable({
             <option value="all">引用、批注与笔记</option>
             <option value="pending">待引用</option>
             <option value="cited">已引用</option>
+            <option value="data">数据摘录</option>
             <option value="mark">高亮与划线</option>
             <option value="note">个人笔记</option>
             <option value="summary">AI 摘要 · 待核对</option>
           </select>
-          {["pending", "cited", "all"].includes(kind) && (
+          {["pending", "cited", "all", "data"].includes(kind) && (
             <select
               aria-label="引用项目"
               value={scope}
@@ -152,11 +159,13 @@ export default function EvidenceTable({
           )}
         </div>
         <div className="evidenceNotice">
-          {kind === "summary"
-            ? "模型输出仅供核对。页码对应论文页面，不能证明结论。"
-            : scope
-              ? "仅展示明确归入此项目的引用记录。"
-              : "每条引用用途单独列出。点击文献题名查看书目，点击页码核对原文。"}
+          {kind === "data"
+            ? "仅导出所选引用中的数据摘录。JSON 保留数值的原始写法，CSV 供表格软件查看。"
+            : kind === "summary"
+              ? "模型输出仅供核对。页码对应论文页面，不能证明结论。"
+              : scope
+                ? "仅展示明确归入此项目的引用记录。"
+                : "每条引用用途单独列出。点击文献题名查看书目，点击页码核对原文。"}
         </div>
         <div
           className="evidenceScroll"
@@ -339,21 +348,64 @@ export default function EvidenceTable({
           <Copy />
           复制引用
         </button>
+        {dataCount > 0 && (
+          <select
+            aria-label="证据导出格式"
+            value={exporting}
+            disabled={busy}
+            onChange={(e) => chooseFormat(e.target.value as typeof format)}
+          >
+            <option value="md">证据表 Markdown</option>
+            <option value="csv">数据 CSV · {dataCount} 条</option>
+            <option value="json">数据 JSON · {dataCount} 条</option>
+            <option value="sqlite">数据 SQLite · {dataCount} 条</option>
+          </select>
+        )}
         <button
           className="primary"
           disabled={!output.length || busy}
           onClick={() =>
             action(async () => {
-              const dest = await api<string | null>("export", {
-                text: evidenceMarkdown(output),
-                name: "Adatom-evidence.md",
-              });
-              return dest ? "已导出 " + output.length + " 条" : "已取消";
+              const dest =
+                exporting === "sqlite"
+                  ? await api<string | null>("exportData", {
+                      selections: output
+                        .filter(
+                          (i) =>
+                            i.row.data.kind === "intent" &&
+                            i.row.data.observations?.length,
+                        )
+                        .map((i) => ({
+                          intentRevision: i.row.rev,
+                          paperRevision: i.paper.rev,
+                        })),
+                    })
+                  : await api<string | null>("export", {
+                      text:
+                        exporting === "md"
+                          ? evidenceMarkdown(output)
+                          : exporting === "csv"
+                            ? observationCSV(output)
+                            : observationJSON(output),
+                      name:
+                        exporting === "md"
+                          ? "Adatom-evidence.md"
+                          : "Adatom-observations." + exporting,
+                    });
+              return dest
+                ? "已导出 " +
+                    (exporting === "md" ? output.length : dataCount) +
+                    " 条"
+                : "已取消";
             })
           }
         >
           <Download />
-          导出 Markdown
+          {exporting === "md"
+            ? "导出 Markdown"
+            : exporting === "sqlite"
+              ? "导出 SQLite"
+              : "导出 " + exporting.toUpperCase()}
         </button>
       </footer>
     </Modal>

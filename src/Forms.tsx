@@ -1,3 +1,4 @@
+import { Observations } from "./ObservationFields";
 import { useState, useEffect, useRef, type ReactNode } from "react";
 import {
   X,
@@ -377,6 +378,11 @@ export function DetailForm({
         onSubmit={async (e) => {
           e.preventDefault();
           if (v.kind === "note" && !v.text.trim()) return tell("请输入笔记");
+          if (
+            v.kind === "intent" &&
+            v.observations?.some((x) => !x.quantity.trim() || !x.value.trim())
+          )
+            return tell("请补全指标名称和数值");
           wait(true);
           try {
             await editor.save(
@@ -500,6 +506,10 @@ export function DetailForm({
                       onChange={(e) => set({ ...v, purpose: e.target.value })}
                     />
                   </label>
+                  <Observations
+                    rows={v.observations}
+                    change={(observations) => set({ ...v, observations })}
+                  />
                   <label className="check">
                     <input
                       type="checkbox"

@@ -7,7 +7,9 @@ mod folder;
 pub use folder::SyncReport;
 mod objects;
 mod ocr;
+mod research;
 pub use ocr::Recognition;
+pub use research::Selection;
 mod zotero;
 
 pub use objects::{MAX_PDF, digest};
@@ -176,6 +178,42 @@ impl Revision {
                             .is_some_and(|h| h.is_empty() || objects::valid_hash(h)),
                         "附件指纹无效"
                     );
+                }
+                if let Some(items) = d.get("observations") {
+                    let list = items.as_array().context("摘录不是列表")?;
+                    ensure!(
+                        d["kind"] == "intent" && list.len() <= 128,
+                        "每条引用最多 128 条摘录"
+                    );
+                    let mut seen = std::collections::HashSet::new();
+                    for item in list {
+                        let id = item["id"].as_str().context("摘录缺少 ID")?;
+                        ensure!(valid_id(id) && seen.insert(id), "摘录 ID 无效或重复");
+                        ensure!(
+                            matches!(
+                                item["origin"].as_str(),
+                                Some("reported" | "estimated" | "calculated")
+                            ),
+                            "摘录来源无效"
+                        );
+                        for field in [
+                            "quantity",
+                            "value",
+                            "unit",
+                            "uncertainty",
+                            "conditions",
+                            "runId",
+                            "method",
+                        ] {
+                            let v = item[field].as_str().context("摘录缺少必要文本字段")?;
+                            ensure!(
+                                v.chars().count() <= 1024
+                                    && (!matches!(field, "quantity" | "value")
+                                        || !v.trim().is_empty()),
+                                "摘录字段为空或过长"
+                            );
+                        }
+                    }
                 }
                 if d["kind"] == "vector" {
                     let n = d["dimension"].as_u64().context("向量未标注维度")?;

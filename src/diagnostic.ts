@@ -9,6 +9,7 @@ import {
   type Hit,
 } from "./model";
 import { importPDF, openPDF, readPDF, pageText, recognizePage } from "./pdf";
+import { newObservation } from "./observations";
 import { sample } from "./sample";
 import { addSamples, templatesCheck, interact } from "./qaInteractions";
 import { defaultConfig, encoder, translation, summarize } from "./semantic";
@@ -145,6 +146,17 @@ export async function diagnose() {
               text: "demo",
             }),
             project: "Lab demo",
+            observations: [
+              {
+                ...newObservation(),
+                quantity: "温度",
+                value: "300",
+                unit: "K",
+                runId: "demo-001",
+                conditions: "W(110)",
+                method: "MD",
+              },
+            ],
           }),
           create(intent(imported.doc)),
           create({ kind: "note", paper: imported.doc, text: "**test**" }),
