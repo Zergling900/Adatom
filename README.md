@@ -1,23 +1,42 @@
 # Adatom
 
-个人科研文献工作台 · 0.0.1 阅读器验证版 · Apple Silicon macOS 已实测
+为个人研究设计的离线文献工作台。当前版本为 **0.1.1**。导入 PDF 和 Zotero 书目后，可以在阅读时留下一条待引用记录，从证据表回到原页，再在稿件中插入稳定的引用键。
 
-当前可以在本机打开单个 PDF，翻页、缩放、选择文字。关闭后不保存文件、进度或选区。另有独立的同步触发规则测试，应用尚未连接数据库、云盘或 AI。请保留原有文献库。
+## 开始使用
 
-## 试用
+- Mac 首先打开用户应用程序目录内的 Adatom。自行构建的 macOS 应用位于 `target/release/bundle/macos/Adatom.app`，文献独立存放在用户应用数据目录。应用首次打开已存在的库时不会重新复制 Zotero。
+- 从空库开始可拖入 PDF，或在“添加文献”里选择引用文件和本机 Zotero。首次使用见 [使用指南](docs/USER_GUIDE.md)。
+- 按 `⌘O` 或 `Ctrl+O` 添加文献，在文献库按 `⌘K` 或 `Ctrl+K` 检索，在阅读器按 `⌘F` 或 `Ctrl+F` 查找。`⌘1` 或 `Ctrl+1` 返回文献库。
+- 默认保存在本机。先在设置创建独立备份，再按需设置加密交换目录。网盘客户端、模型和发现订阅均需另行启用。保留 Zotero 原库和独立备份。
 
-已有构建可直接打开 `target/debug/bundle/macos/Adatom.app`。新克隆需先安装 Apple Command Line Tools，然后在工程根目录运行
+## 能做什么
+
+| 工作 | 入口 |
+|---|---|
+| 整理 | 集合层级、标签、状态、收藏、查重、回收站、全文搜索、文献库检查 |
+| 精读 | PDF 多标签、本机 OCR、缩放旋转、恢复位置、高亮与划线、Markdown 和公式、原页回跳 |
+| 引用 | 同文多条引用用途、项目筛选、证据表、BibTeX、BibLaTeX、RIS、CSL JSON、三种格式化引用 |
+| 研究数据 | 按实验或任务 ID 关联数值、单位、不确定度、条件及出处，导出 CSV、JSON、SQLite |
+| 多设备 | 独立本地库、变更历史、加密目录交换、固定和按需 PDF、冲突处理 |
+| 研究辅助 | 本机翻译、摘要和语义检索，按授权使用兼容服务，保留来源与页码 |
+| 每日发现 | Crossref、arXiv、RSS 独立收件箱，可选 Linux 归档主机 |
+| 写作 | LaTeX 稿件、引用命令、五套模板、编译预览、SyncTeX 定位、可选助手和项目导出 |
+
+## 开发与验证
+
+Apple Silicon Mac 安装命令行开发工具后，在仓库根目录运行以下命令。
 
 ```bash
 scripts/bootstrap-macos.sh
 scripts/dev npm run check
-scripts/dev npm run tauri -- build --debug --bundles app
+scripts/dev npm run qa
+scripts/build-macos.sh
 ```
 
-## 审阅顺序
+[开发环境](DEVELOPMENT.md) 说明 Windows 构建与 Linux 双架构测试。[验收记录](docs/VALIDATION.md) 区分本机实测、模拟和未验证项。Windows 11 的原生窗口和真实网盘账号尚未联调。当前构建仅供私人使用，未做公开发行签名和公证。
 
-1. [需求边界](docs/REQUIREMENTS.md) 与 [系统架构](ARCHITECTURE.md)
-2. [数据模型](docs/DATA_MODEL.md)、[同步协议](docs/SYNC_PROTOCOL.md)、[AI 和发现](docs/AI_ARCHITECTURE.md)
-3. [路线图](ROADMAP.md) 与 [任务和验收](docs/TASKS.md)
+## 文档
 
-开发时先看 [交接记录](docs/SESSION_HANDOFF.md)、[开发环境](DEVELOPMENT.md)、[测试策略](docs/TEST_STRATEGY.md)、[变更记录](CHANGELOG.md) 和 [协作规范](AGENTS.md)。
+[产品范围](docs/REQUIREMENTS.md) · [路线图](ROADMAP.md) · [任务书](docs/TASKS.md) · [架构](ARCHITECTURE.md) · [数据模型](docs/DATA_MODEL.md) · [同步协议](docs/SYNC_PROTOCOL.md) · [模型与发现](docs/AI_ARCHITECTURE.md) · [归档主机](docs/STATION.md) · [研究数据](docs/RESEARCH_DATA.md)
+
+[测试策略](docs/TEST_STRATEGY.md) · [变更记录](CHANGELOG.md) · [会话交接](docs/SESSION_HANDOFF.md) · [协作规范](AGENTS.md)

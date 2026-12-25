@@ -146,6 +146,32 @@ export async function interact() {
     query(".listRow.selected .rowTitle")?.textContent?.includes("tungsten"),
   );
   await shot("shelf");
+  function setQuery(value: string) {
+    const field = document.querySelector<HTMLInputElement>(
+      'input[aria-label="搜索文献"]',
+    )!;
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )!.set!.call(field, value);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  setQuery("sample");
+  await until("multiple hit pages", () => query(".pageHits summary"));
+  await click(".pageHits summary");
+  await until("expanded search pages", () =>
+    query(".pageHits[open] button[data-page='2'] mark"),
+  );
+  await shot("hits");
+  await click(".pageHits button[data-page='2']");
+  await until("second search hit", () =>
+    query(".paper .textLayer span")?.textContent?.includes("page 2"),
+  );
+  await button("文献库", ".tabs");
+  setQuery("");
+  await until("clear hits", () => !query(".pageHits"));
+  await trace("all matching pages and native jump");
+
   await click('button[aria-label="设置"]');
   await button("检查文献库完整性", "dialog[open]");
   await until("health report", () =>

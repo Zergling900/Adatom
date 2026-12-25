@@ -104,3 +104,49 @@ test("Crossref preview", () => {
   assert.equal(paper.year, "2020");
   assert.equal(paper.doi, "10.1000/x");
 });
+
+test("CSL particles, suffixes and organizations survive import", () => {
+  const [q] = importCitations(
+    JSON.stringify([
+      {
+        type: "book",
+        title: "Example",
+        author: [
+          { family: "Demo", given: "Max", "non-dropping-particle": "van der" },
+          { family: "Test", given: "Kai", suffix: "Jr." },
+          { literal: "Research Group" },
+        ],
+      },
+    ]),
+  );
+  assert.deepEqual(q.authors, [
+    "van der Demo, Max",
+    "Test, Jr., Kai",
+    "Research Group",
+  ]);
+  assert.deepEqual(
+    importCitations(formatPapers([q], "json"))[0].authors,
+    q.authors,
+  );
+});
+for (const format of ["bibtex", "biblatex"]) {
+  test(
+    format +
+      " preserves preprints, site names, literal punctuation and surname particles",
+    () => {
+      for (const type of ["article", "webpage"]) {
+        const q = {
+          ...p,
+          type,
+          title: "Title " + String.fromCharCode(96).repeat(2) + "test",
+          authors: ["van der Example, A", "de Test, M"],
+          abstract: "A -- B -- C",
+          journal: "Sample & Demo",
+        };
+        const [v] = importCitations(formatPapers([q], format));
+        for (const k of ["type", "title", "authors", "abstract", "journal"])
+          assert.deepEqual(v[k], q[k]);
+      }
+    },
+  );
+}

@@ -20,9 +20,13 @@ export function toCSL(p: Paper): CSL {
   const type = p.type as CSLType;
   const author = p.authors.map((a) => {
     const [family, ...given] = a.split(",");
-    return given.length
-      ? { family: family.trim(), given: given.join(",").trim() }
-      : { literal: a };
+    if (!given.length) return { literal: a };
+    const suffix = given.length > 1 ? given.shift()?.trim() : undefined;
+    return {
+      family: family.trim(),
+      given: given.join(",").trim(),
+      ...(suffix ? { suffix } : {}),
+    };
   });
   return {
     id: p.citeKey,
@@ -44,21 +48,25 @@ export function toCSL(p: Paper): CSL {
 // Citation.js' ASCII conversion strips CJK names and its label formatter
 // normalizes punctuation. Preserve UTF-8 and exact, validated cite keys.
 function texText(s: string) {
-  return s
-    .replace(
-      /[\\{}#$%&_~^]/g,
-      (ch) =>
-        (
-          ({
-            "\\": "\\textbackslash{}",
-            "{": "\\textbraceleft{}",
-            "}": "\\textbraceright{}",
-            "~": "\\textasciitilde{}",
-            "^": "\\textasciicircum{}",
-          }) as Record<string, string>
-        )[ch] || "\\" + ch,
-    )
-    .replace(/[\u0000-\u001f]/g, " ");
+  return (
+    s
+      .replace(
+        /[\\{}#$%&_~^]/g,
+        (ch) =>
+          (
+            ({
+              "\\": "\\textbackslash{}",
+              "{": "\\textbraceleft{}",
+              "}": "\\textbraceright{}",
+              "~": "\\textasciitilde{}",
+              "^": "\\textasciicircum{}",
+            }) as Record<string, string>
+          )[ch] || "\\" + ch,
+      )
+      .replace(/[\u0000-\u001f]/g, " ")
+      // In a plain metadata field TeX otherwise turns these into quotes or dashes.
+      .replace(/-{2,}|\x60{2,}|'{2,}/g, (seq) => [...seq].join("{}"))
+  );
 }
 function bibRecord(p: Paper, format: "bibtex" | "biblatex") {
   if (!validCiteKey(p.citeKey)) throw Error("请检查引用键 " + p.citeKey);
@@ -73,20 +81,30 @@ function bibRecord(p: Paper, format: "bibtex" | "biblatex") {
     "publisher",
     "year",
   ] as const)
-    q[k] = texText(p[k] || "");
+    q[k] =
+      k === "pages"
+        ? texText(p[k] || "").replaceAll("-{}-", "--")
+        : texText(p[k] || "");
   for (const k of ["url", "doi"] as const)
     q[k] = (p[k] || "").replace(/[\\{}\s]/g, encodeURIComponent);
   const raw = String(new Cite([toCSL(q)]).format(format)).replace(
     /^(@[\w-]+\{)[^,]*,/,
     (_, start: string) => start + p.citeKey + ",",
   );
-  if (q.abstract && !/^\s*abstract\s*=/im.test(raw)) {
-    return raw.replace(
-      /,\s*\}\s*$/,
-      () => ",\n\tabstract = {" + q.abstract + "},\n}\n",
-    );
+  const extra: string[] = [];
+  if (q.abstract && !/^\s*abstract\s*=/im.test(raw))
+    extra.push("abstract = {" + q.abstract + "}");
+  // Both preprints and published journal articles otherwise map to @article.
+  // entrysubtype is ignored by classic styles and is read back as CSL genre.
+  if (p.type === "article") extra.push("entrysubtype = {preprint}");
+  if (p.type === "webpage" && format === "bibtex") {
+    extra.push("entrysubtype = {webpage}");
+    if (q.journal && !/^\s*journal\s*=/im.test(raw))
+      extra.push("journal = {" + q.journal + "}");
   }
-  return raw;
+  return extra.length
+    ? raw.replace(/,\s*\}\s*$/, () => ",\n\t" + extra.join(",\n\t") + ",\n}\n")
+    : raw;
 }
 
 // Use full IDs and a single physical line per RIS field. Raw metadata must
@@ -150,10 +168,20 @@ export function formatPapers(papers: Paper[], format: Format) {
 export function fromCSL(c: CSL): Paper {
   const p = blank();
   p.type = c.type || p.type;
+  if (c.type === "article-journal" && c.genre === "preprint")
+    p.type = "article";
+  if (c.type === "document" && c.genre === "webpage") p.type = "webpage";
   p.title = String(c.title || "").trim();
   if (!p.title) throw Error("文献缺少题名");
   p.authors = (c.author || [])
-    .map((a) => a.literal || [a.family, a.given].filter(Boolean).join(", "))
+    .map((a) => {
+      if (a.literal) return a.literal;
+      const family = [a["non-dropping-particle"], a.family]
+        .filter(Boolean)
+        .join(" ");
+      const given = [a.given, a["dropping-particle"]].filter(Boolean).join(" ");
+      return [family, a.suffix, given].filter(Boolean).join(", ");
+    })
     .filter(Boolean);
   p.year = String(c.issued?.["date-parts"]?.[0]?.[0] || "");
   p.doi = doi(c.DOI || "");

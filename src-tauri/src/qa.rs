@@ -24,6 +24,7 @@ pub async fn snapshot(app: &tauri::AppHandle, name: &str) -> Reply<()> {
     if !matches!(
         name,
         "shelf"
+            | "hits"
             | "editor"
             | "reader"
             | "narrow"

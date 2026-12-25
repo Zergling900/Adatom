@@ -688,6 +688,50 @@ button.starred svg.lucide {
   color: #356d60;
   padding: 6px 0;
 }
+.hit mark {
+  background: #ffedb8;
+  color: var(--ink);
+  border-radius: 3px;
+  padding-inline: 2px;
+}
+.pageHits {
+  font-size: 12px;
+  color: var(--brand);
+  margin: 0 0 4px 5px;
+}
+.pageHits summary {
+  cursor: pointer;
+  line-height: 24px;
+  font-weight: 550;
+}
+.pageHits > div {
+  max-height: 196px;
+  overflow: auto;
+  background: rgba(255, 255, 255, 0.75);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  margin: 4px 0;
+}
+.pageHits .hit {
+  width: 100%;
+  text-align: left;
+  white-space: normal;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  padding: 7px 8px;
+}
+.pageHits .hit + .hit {
+  border-top: 1px solid var(--line);
+}
+.pageHits .hit:hover {
+  background: var(--tint);
+}
+.evidenceScroll .markdown {
+  font-size: 13px;
+  overflow: auto;
+  max-width: 100%;
+  max-height: 300px;
+}
 .hit svg {
   vertical-align: middle;
 }

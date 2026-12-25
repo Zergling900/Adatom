@@ -20,6 +20,7 @@ import {
   type Snapshot,
 } from "./model";
 import { Modal } from "./Forms";
+import { NoteBody } from "./NoteBody";
 import {
   citationCommand,
   evidenceFor,
@@ -233,10 +234,19 @@ export default function EvidenceTable({
                       {e.text.length > 300 ? (
                         <details>
                           <summary>{e.text.slice(0, 154)}…</summary>
-                          <p>{e.text}</p>
+                          {d.kind === "note" ? (
+                            <NoteBody text={e.text} />
+                          ) : (
+                            <p>{e.text}</p>
+                          )}
                         </details>
                       ) : (
-                        e.text && <p>{e.text}</p>
+                        e.text &&
+                        (d.kind === "note" ? (
+                          <NoteBody text={e.text} />
+                        ) : (
+                          <p>{e.text}</p>
+                        ))
                       )}
                       {e.detail && <p className="evidenceDetail">{e.detail}</p>}
                       {!e.text && !e.detail && (

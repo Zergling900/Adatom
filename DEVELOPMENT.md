@@ -1,29 +1,65 @@
-# 开发环境
+# 构建与开发
 
-在仓库根目录通过 scripts/dev 执行命令。它按脚本路径推导 .tools，设置 Node PATH、CARGO_HOME、RUSTUP_HOME 与 npm 缓存。需要持续交互时可在 Bash 或 Zsh 中 source scripts/env.sh。无需修改登录配置。
+当前工具链使用 Node 24.24.0、Rust 1.101.0、Tauri 2、React 19、TypeScript 7 和 PDF.js 6。依赖以 `package-lock.json` 与 `Cargo.lock` 为准。工程根目录执行命令。macOS 下 `scripts/dev` 设置项目内的 Node、Cargo、rustup 和 npm 缓存目录，无需改动用户登录配置。交互式使用可以 `source scripts/env.sh`。
 
-## Apple Silicon macOS
+## Apple Silicon Mac
 
-新克隆先用 xcrun --find clang 检查 Command Line Tools，再执行 scripts/bootstrap-macos.sh。脚本校验 Node 和 rustup 安装包的 SHA-256，安装锁定工具链、npm 与 Cargo 依赖。首次引导需联网。本次使用迁移后的工具链和缓存，未在空白系统重装。
-
-验证基线为 Node 24.24.0、Rust 1.101.0、Tauri 2.13.1、React 19.3.1、TypeScript 7.1.2、Vite 8.4.6、PDF.js 6.5.438。保留两个 lock 文件。
+需要 Command Line Tools 和可用的 Swift 编译器。首次引导联网下载工具及锁定依赖。只在缓存已完整的环境使用离线安装。
 
 ```bash
-scripts/dev npm ci --offline --no-audit --no-fund
+xcrun --find clang
+scripts/bootstrap-macos.sh
 scripts/dev npm run check
+scripts/dev npm run qa
 scripts/dev npm run tauri -- dev
 ```
 
-第一行仅供缓存完整时重建依赖。开发服务绑定 127.0.0.1:1420。停止开发进程后打包
+Vite 仅监听 `127.0.0.1:1420`。停止开发服务再制作发行包。生产和诊断构建会写同一个 `dist`，请串行运行。
 
 ```bash
-scripts/dev npm run tauri -- build --debug --bundles app
+scripts/dev npm run qa -- --full --views
+scripts/build-macos.sh
 ```
 
-产物在 target/debug/bundle/macos/Adatom.app。该构建仅供本机试用。Windows、Linux 尚无引导脚本。迁移时重新生成 node_modules、dist、target 和 src-tauri/gen，避免复用旧路径。
+`--full` 使用本机的系统模型和可用的 TeX 工具。`--views` 保存合成库的 WebView 截图到 `.tools/views`。发布脚本清理诊断环境变量，检查前端包和标识，并对应用做本机临时签名。产物在 `target/release/bundle/macos/Adatom.app`，命令行工具位于 `target/release`。本机运行可复制整个 .app 到用户应用程序目录，避免覆盖正在运行的旧版本。该签名没有公证或公开发布能力。
 
-## 排障
+## Windows 11 x64
 
-旧工作区曾报 FSEventStreamStart returned false。正式目录重新构建成功，路径和执行权限都变化了，无法单独归因。复现时记录工作目录、权限与 CLI 日志，分开运行 npm run build、cargo build -p adatom --features tauri/custom-protocol --locked 和打包，区分编译与文件监听故障。不要全局放宽权限。
+本机开发需要可用的 C++ 构建工具、Windows SDK、Rust MSVC、Node 24 和 WebView2 Runtime。PowerShell 在仓库中运行以下命令，要求依赖已就绪。
 
-npm ci 提示 fsevents 安装脚本尚未配置许可，Vite 提示分块较大。本次检查均完成。升级依赖时重新审查脚本，按冷启动测量决定是否延迟加载 PDF.js。
+```powershell
+npm ci --no-audit --no-fund
+npm run check
+npm run qa
+npm run tauri -- build --bundles nsis
+```
+
+原生 NSIS 发行需在 Windows 环境进一步验证。从 Apple Silicon 交叉编译可使用仓库固定的 [LLVM-MinGW](https://github.com/mstorsjo/llvm-mingw/releases/tag/20261215) 和 Rust `x86_64-pc-windows-gnullvm` 目标。
+
+```bash
+scripts/bootstrap-cross.sh windows
+scripts/cross-build.sh windows
+```
+
+将 `target/x86_64-pc-windows-gnullvm/release` 下的 `adatom.exe` 与同目录的 `WebView2Loader.dll` 一起使用。`adatom-library.exe`、`adatom-station.exe` 是命令行工具。
+
+## Linux 归档工具
+
+从 Linux 原生构建可使用 `cargo build --locked --release -p adatom-store -p adatom-station`。从 Apple Silicon 交叉构建时需要 CMake、Python 3、pip 和开发工具。Zig 和两个 musl 目标安装在项目环境。
+
+```bash
+scripts/bootstrap-cross.sh linux
+scripts/cross-build.sh linux
+scripts/bootstrap-cross.sh guest
+scripts/cross-build.sh guest
+scripts/bootstrap-cross.sh guest-x64
+scripts/cross-build.sh guest-x64
+```
+
+`guest` 使用 [Alpine ARM64](https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/aarch64/) 内核和 BusyBox。`guest-x64` 在同类访客内增加 [Debian QEMU 用户态程序](https://packages.debian.org/trixie/arm64/qemu-user/download)。访客使用临时内存盘、两个虚拟核心和 768 MiB 内存，不挂载宿主文件系统，不接入网络。串口日志位于 `.tools/guest`。请保留校验和检查和虚拟机的最小权限。
+
+## 本机构建归档
+
+分别完成三个平台的构建后运行 `scripts/package-local.sh`。包在 `releases/<版本>`。脚本只拷贝清单内的程序与说明，解压检查 Mac 签名与命令行文件，再生成 `SHA256SUMS`。目标已存在时可提供新的后缀，如 `scripts/package-local.sh verify`。构建包、调试截图、文献、数据库和机器日志由 Git 忽略。
+
+详细验收见[测试策略](docs/TEST_STRATEGY.md)和[本版结果](docs/VALIDATION.md)。遇到环境故障先区分 Vite、Swift、Rust 以及打包阶段。若需重建依赖，先保留锁文件，在独立工作树执行 `scripts/dev npm ci --offline --no-fund --no-audit`。

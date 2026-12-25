@@ -76,6 +76,58 @@ type Props = {
   panel: boolean;
   toggle: () => void;
 };
+function PageHits({
+  hits,
+  article,
+  open,
+}: {
+  hits: Hit[];
+  article: Article;
+  open: Props["open"];
+}) {
+  const files = article.data.files;
+  function page(hit: Hit) {
+    const index = files.findIndex((f) => f.hash === hit.hash);
+    const name = files[index]?.localName || files[index]?.name;
+    return (
+      <button
+        key={hit.hash + "-" + hit.page}
+        className="hit"
+        data-page={hit.page}
+        title={[name, hit.text].filter(Boolean).join(" · ")}
+        onClick={(event) => {
+          event.stopPropagation();
+          open(article, hit.hash, hit);
+        }}
+      >
+        <ChevronsRight />
+        {files.length > 1 ? "附件 " + (index + 1) + " · " : ""}第 {hit.page} 页
+        · {hit.ocr ? "OCR · " : ""}
+        {hit.text
+          .split(/(【[^】]+】)/g)
+          .map((fragment, n) =>
+            fragment.startsWith("【") && fragment.endsWith("】") ? (
+              <mark key={n}>{fragment.slice(1, -1)}</mark>
+            ) : (
+              fragment
+            ),
+          )}
+      </button>
+    );
+  }
+  return (
+    <div onDoubleClick={(e) => e.stopPropagation()}>
+      {page(hits[0])}
+      {hits.length > 1 && (
+        <details className="pageHits" onClick={(e) => e.stopPropagation()}>
+          <summary>另有 {hits.length - 1} 页匹配</summary>
+          <div>{hits.slice(1).map(page)}</div>
+        </details>
+      )}
+    </div>
+  );
+}
+
 export function Shelf({
   rows,
   snap,
@@ -96,6 +148,12 @@ export function Shelf({
   const [sort, order] = useState("added");
   const [status, chooseStatus] = useState("");
   const [matches, setMatches] = useState<Hit[]>([]);
+  const [indexEpoch, requery] = useState(0);
+  useEffect(() => {
+    const refresh = () => requery((n) => n + 1);
+    window.addEventListener("adatom:ocr", refresh);
+    return () => window.removeEventListener("adatom:ocr", refresh);
+  }, []);
   const [marked, mark] = useState<string[]>([]);
   const [left, showLeft] = useState(true);
   const [facets, filterFacets] = useState("");
@@ -204,7 +262,7 @@ export function Shelf({
       closed = true;
       clearTimeout(handle);
     };
-  }, [query, editor.notice]);
+  }, [query, editor.notice, indexEpoch, snap.indexed.length]);
   useEffect(() => {
     list.current?.scrollTo(0, 0);
     mark([]);
@@ -562,19 +620,8 @@ export function Shelf({
                       !available && <small>无本地 PDF</small>
                     )}
                   </div>
-                  {hits.length > 0 && (
-                    <button
-                      className="hit"
-                      title={hits[0].text}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        open(a, hits[0].hash, hits[0]);
-                      }}
-                    >
-                      <ChevronsRight />第 {hits[0].page} 页 ·{" "}
-                      {hits[0].ocr ? "OCR · " : ""}
-                      {hits[0].text}
-                    </button>
+                  {!!hits.length && (
+                    <PageHits key={query} hits={hits} article={a} open={open} />
                   )}
                 </div>
                 <div className="rowButtons">

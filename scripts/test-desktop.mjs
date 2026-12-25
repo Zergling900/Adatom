@@ -45,6 +45,7 @@ try {
       mkdirSync(".tools/views", { recursive: true });
       for (const name of [
         "shelf",
+        "hits",
         "editor",
         "reader",
         "narrow",
