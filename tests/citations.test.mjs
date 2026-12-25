@@ -45,6 +45,35 @@ test("BibTeX keeps punctuation in cite keys and escapes literal metadata", () =>
     assert.equal(importCitations(raw)[0].citeKey, record.citeKey);
   }
 });
+test("long imported cite keys survive both TeX formats without truncation", () => {
+  const key = "A".repeat(101) + ":journal";
+  for (const f of ["bibtex", "biblatex", "json"]) {
+    const output = formatPapers([{ ...p, citeKey: key }], f);
+    assert.equal(importCitations(output)[0].citeKey, key);
+  }
+  for (const key of ["a,b", "a}", "x\n\\input{data}", "a".repeat(1025)])
+    assert.throws(() => formatPapers([{ ...p, citeKey: key }], "bibtex"));
+});
+test("RIS preserves full keys, publisher and abstracts without injecting new records", () => {
+  const row = {
+    ...p,
+    citeKey: "A".repeat(101),
+    publisher: "Publisher",
+    abstract: "First\nER  -\nTY  - GEN\nLast",
+  };
+  const records = importCitations(formatPapers([row], "ris"));
+  assert.equal(records.length, 1);
+  assert.equal(records[0].citeKey, row.citeKey);
+  assert.equal(records[0].publisher, row.publisher);
+  assert.match(records[0].abstract, /Last/);
+});
+test("BibTeX includes the author abstract with LaTeX-safe punctuation", () => {
+  const paper = { ...p, abstract: "Study of 5% & W_110" };
+  assert.equal(
+    importCitations(formatPapers([paper], "bibtex"))[0].abstract,
+    paper.abstract,
+  );
+});
 test("local CSL styles", () => {
   for (const f of ["apa", "vancouver", "harvard1"])
     assert.match(formatPapers([p], f), /diffusion/);

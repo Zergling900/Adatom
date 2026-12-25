@@ -21,6 +21,8 @@ pub struct SyncReport {
     pub published: usize,
     pub uploaded: usize,
     pub downloaded: usize,
+    pub pending_files: usize,
+    pub file_issue: Option<String>,
     pub conflicts: i64,
     pub deferred: usize,
     pub pending: i64,
@@ -141,7 +143,7 @@ impl Folder {
         Ok(true)
     }
 
-    fn download(&self, db: &Store, hash: &str) -> Result<()> {
+    fn copy_bytes(&self, hash: &str) -> Result<Vec<u8>> {
         ensure!(valid_hash(hash), "无效附件编号");
         let sub = format!("pdf/{hash}");
         let size = self
@@ -162,11 +164,68 @@ impl Folder {
         }
         ensure!(digest(&data) == hash, "PDF 完整性验证失败");
         check_pdf(&data)?;
-        publish(&db.object(hash), &data)
+        Ok(data)
+    }
+    fn download(&self, db: &Store, hash: &str) -> Result<()> {
+        if db.object(hash).try_exists()? {
+            db.read_pdf(hash)?;
+            return Ok(());
+        }
+        let data = self.copy_bytes(hash)?;
+        publish(&db.object(hash), &data)?;
+        db.set_preference(&format!("cache/{hash}"), "download")
     }
 }
 
 impl Store {
+    fn transfer_lock(&self) -> Result<fs::File> {
+        let lock = fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(false)
+            .open(self.root.join("sync.lock"))?;
+        lock.try_lock().context("其他进程正在同步或维护缓存")?;
+        Ok(lock)
+    }
+    // Only explicitly downloaded, unpinned cache copies may be released.
+    // Re-read every encrypted remote part and verify the PDF before removal.
+    pub fn release_download(&mut self, hash: &str) -> Result<()> {
+        let _lock = self.transfer_lock()?;
+        ensure!(
+            valid_hash(hash) && self.hashes(false)?.contains(hash),
+            "无效附件"
+        );
+        let key = format!("cache/{hash}");
+        ensure!(
+            self.preference(&key)?.as_deref() == Some("download"),
+            "仅能释放按需下载的副本"
+        );
+        let remote = self.folder()?.copy_bytes(hash)?;
+        ensure!(self.read_pdf(hash)? == remote, "远端内容未通过验证");
+        let path = self.object(hash);
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        ensure!(
+            !tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM pinned WHERE hash=?)",
+                [hash],
+                |r| r.get::<_, bool>(0)
+            )?,
+            "已固定，无法释放"
+        );
+        ensure!(!tx.query_row("SELECT EXISTS(SELECT 1 FROM outbox o JOIN revisions r ON o.rev=r.rev JOIN json_each(r.data,'$.files') f WHERE json_extract(f.value,'$.hash')=?)",[hash],|r|r.get::<_,bool>(0))?,"此文献有尚未发布的修改");
+        ensure!(
+            tx.execute(
+                "DELETE FROM preferences WHERE name=? AND value='download'",
+                [&key]
+            )? == 1,
+            "副本状态已改变"
+        );
+        fs::remove_file(path)?;
+        tx.commit()?;
+        Ok(())
+    }
     pub fn sync_key(&self) -> Result<String> {
         let key = String::from_utf8(checked_read(&self.root.join(KEY_FILE), 64)?)?;
         cipher(&key)?;
@@ -174,6 +233,7 @@ impl Store {
     }
 
     pub fn link_folder(&mut self, folder: &Path, input: Option<&str>) -> Result<()> {
+        let _lock = self.transfer_lock()?;
         safe_folder(folder)?;
         let parent = folder.canonicalize()?;
         let root = self.root.canonicalize()?;
@@ -244,6 +304,7 @@ impl Store {
     }
 
     pub fn disconnect(&self) -> Result<()> {
+        let _lock = self.transfer_lock()?;
         self.db.execute(
             "DELETE FROM preferences WHERE name IN ('folder','lastsync')",
             [],
@@ -262,17 +323,13 @@ impl Store {
     }
 
     pub fn download_pdf(&self, hash: &str) -> Result<()> {
+        let _lock = self.transfer_lock()?;
         ensure!(self.hashes(false)?.contains(hash), "无此附件");
         self.folder()?.download(self, hash)
     }
 
     pub fn sync_once(&mut self) -> Result<SyncReport> {
-        let lock = fs::OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(false)
-            .open(self.root.join("sync.lock"))?;
-        lock.try_lock().context("其他进程正在同步")?;
+        let _lock = self.transfer_lock()?;
         let vault = self.folder()?;
         let mut stats = SyncReport::default();
         let mut incoming = BTreeMap::new();
@@ -340,8 +397,15 @@ impl Store {
                 [&hash],
                 |r| r.get::<_, bool>(0),
             )? {
-                vault.download(self, &hash)?;
-                stats.downloaded += 1;
+                match vault.download(self, &hash) {
+                    Ok(()) => stats.downloaded += 1,
+                    Err(e) => {
+                        stats.pending_files += 1;
+                        if stats.file_issue.is_none() {
+                            stats.file_issue = Some(format!("附件 {}… · {e}", &hash[..8]));
+                        }
+                    }
+                }
             }
         }
         for rev in &local {

@@ -1,5 +1,5 @@
 // Dedicated debug build with VITE_ADATOM_QA=1. Runs the embedded diagnostic
-// twice, against an isolated disposable profile. No external browser driver.
+// in an isolated disposable profile. No external browser driver.
 import {
   mkdtempSync,
   rmSync,
@@ -12,13 +12,20 @@ import { resolve, join } from "node:path";
 import { tmpdir } from "node:os";
 const root = mkdtempSync(join(tmpdir(), "adatom-selftest-"));
 const exe = resolve(
-  "target/debug/bundle/macos/Adatom QA.app/Contents/MacOS/adatom",
+  process.platform === "win32"
+    ? "target/debug/adatom.exe"
+    : process.platform === "darwin"
+      ? "target/debug/bundle/macos/Adatom QA.app/Contents/MacOS/adatom"
+      : "target/debug/adatom",
 );
 try {
   const backup = process.env.ADATOM_TEST_BACKUP;
   if (backup) {
     const r = spawnSync(
-      resolve("target/debug/adatom-library"),
+      resolve(
+        "target/debug/adatom-library" +
+          (process.platform === "win32" ? ".exe" : ""),
+      ),
       ["restore", backup, join(root, "libraries/local-v1")],
       { encoding: "utf8" },
     );
@@ -28,7 +35,7 @@ try {
     const p = spawnSync(exe, [], {
       env: { ...process.env, ADATOM_TEST_HOME: root, ADATOM_DIAGNOSTIC: phase },
       encoding: "utf8",
-      timeout: 120000,
+      timeout: backup ? 1200000 : 180000,
       killSignal: "SIGKILL",
     });
     console.log(p.stderr.slice(-2600));

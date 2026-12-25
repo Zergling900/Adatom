@@ -1,4 +1,7 @@
+import { useState } from "react";
+import { Modal } from "./Forms";
 import {
+  HardDrive,
   BookmarkPlus,
   Check,
   ChevronRight,
@@ -34,6 +37,7 @@ import {
   type Snapshot,
   type Status,
 } from "./model";
+import { NoteBody } from "./NoteBody";
 import type { Jump } from "./Reader";
 
 export type Panel = "info" | "notes" | "intents" | "ai";
@@ -41,6 +45,7 @@ export type Entry = Row<Note | Mark | Intent>;
 export function Inspector({
   research,
   article,
+  openHashes,
   rows,
   snap,
   panel,
@@ -57,6 +62,7 @@ export function Inspector({
 }: {
   research: React.ReactNode;
   article: Article;
+  openHashes: string[];
   rows: Row[];
   snap: Snapshot;
   panel: Panel;
@@ -72,6 +78,22 @@ export function Inspector({
   project: (s: string) => void;
 }) {
   const p = article.data;
+  const [release, confirm] = useState<string>();
+  const [working, setWorking] = useState(false);
+  async function freeCopy() {
+    if (!release || openHashes.includes(release) || working) return;
+    setWorking(true);
+    try {
+      await api("releaseDownload", { hash: release });
+      await editor.refresh();
+      editor.notice("已释放按需副本，书目、索引和批注仍可用");
+    } catch (e) {
+      editor.notice(err(e), true);
+    } finally {
+      setWorking(false);
+      confirm(undefined);
+    }
+  }
   const mine = rows.filter(
     (r) => "paper" in r.data && r.data.paper === article.doc,
   );
@@ -106,6 +128,15 @@ export function Inspector({
   const pin = async (hash: string, keep: boolean) => {
     try {
       await api("pin", { hash, keep });
+      if (keep && !snap.available.includes(hash)) {
+        try {
+          await api("download", { hash });
+        } catch (e) {
+          await editor.refresh();
+          editor.notice("已请求固定，下次同步会重试 · " + err(e), true);
+          return;
+        }
+      }
       await editor.refresh();
       editor.notice(keep ? "已固定在本机" : "已取消固定，保留本地文件");
     } catch (e) {
@@ -115,6 +146,34 @@ export function Inspector({
   const relatedDeleted = mine.filter((e) => e.data.deleted);
   return (
     <aside className="inspector">
+      {release && (
+        <Modal
+          title="释放按需副本"
+          close={() => {
+            if (!working) confirm(undefined);
+          }}
+        >
+          <div className="formBody">
+            <p>
+              仅移除此设备上的 PDF
+              副本。书目、全文索引、进度和批注会保留。下次打开需要能访问交换目录。
+            </p>
+            <p>移除前将核对交换目录的全部分片。请另行确认网盘已上传该文件。</p>
+            <div className="line">
+              <button disabled={working} onClick={() => confirm(undefined)}>
+                取消
+              </button>
+              <button
+                className="primary"
+                disabled={working || openHashes.includes(release)}
+                onClick={freeCopy}
+              >
+                {working ? "正在核对…" : "核对并释放"}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
       <div className="sideTabs">
         <button
           className={panel === "info" ? "on" : ""}
@@ -227,6 +286,23 @@ export function Inspector({
                         </small>
                       </div>
                     </button>
+                    {ok &&
+                      !pinned &&
+                      snap.folder &&
+                      snap.downloaded?.includes(f.hash) && (
+                        <button
+                          title={
+                            openHashes.includes(f.hash)
+                              ? "请先关闭此 PDF 标签"
+                              : "释放按需副本"
+                          }
+                          aria-label="释放按需副本"
+                          disabled={openHashes.includes(f.hash)}
+                          onClick={() => confirm(f.hash)}
+                        >
+                          <HardDrive />
+                        </button>
+                      )}
                     {(ok || (f.hash && snap.folder)) && (
                       <button
                         title={pinned ? "取消本机固定" : "始终保留在本机"}
@@ -390,10 +466,14 @@ export function Inspector({
                       </>
                     )}
                   </div>
-                  <details open={r.data.text.length < 400}>
-                    <summary>{r.data.text.slice(0, 55) || "空笔记"}</summary>
-                    <div className="prose">{r.data.text}</div>
-                  </details>
+                  {r.data.text.length < 400 ? (
+                    <NoteBody text={r.data.text} plain={!!r.data.source} />
+                  ) : (
+                    <details>
+                      <summary>{r.data.text.slice(0, 55)}…</summary>
+                      <NoteBody text={r.data.text} plain={!!r.data.source} />
+                    </details>
+                  )}
                 </article>
               ))}
             </section>

@@ -91,6 +91,32 @@ fn object_integrity_dedup_index_and_progress() {
 }
 
 #[test]
+fn cjk_search_finds_interior_terms_across_pdf_runs() {
+    let dir = tempdir().unwrap();
+    let mut store = Store::open(dir.path()).unwrap();
+    let id = store
+        .import_pdf(PDF, "example.pdf", json!({"title":"demo"}), None)
+        .unwrap();
+    let h = id["hash"].as_str().unwrap();
+    store
+        .index_text(
+            h,
+            &[
+                "钨表面氦 气\n泡形成 W(110)".into(),
+                "薄膜表面の拡 散と欠陥".into(),
+                "結晶粒界".into(),
+            ],
+        )
+        .unwrap();
+    assert_eq!(store.search("氦气泡 W(110)").unwrap()[0]["page"], 1);
+    assert_eq!(store.search("拡散").unwrap()[0]["page"], 2);
+    assert_eq!(store.search("粒").unwrap()[0]["page"], 3);
+    assert_eq!(store.search("表面").unwrap().len(), 2);
+    assert!(store.search("表面 粒界").unwrap().is_empty());
+    assert!(store.search(&"A".repeat(1025)).is_err());
+}
+
+#[test]
 fn disk_error_does_not_publish_record() {
     let dir = tempdir().unwrap();
     let mut db = Store::open(dir.path()).unwrap();
@@ -116,6 +142,40 @@ fn unknown_schema_is_never_downgraded() {
     let original = fs::read(&path).unwrap();
     assert!(Store::open(dir.path()).is_err());
     assert_eq!(fs::read(path).unwrap(), original);
+}
+
+#[test]
+fn private_papers_and_stale_permissions_never_leave_the_library() {
+    let dir = tempdir().unwrap();
+    let mut db = Store::open(dir.path()).unwrap();
+    let mut e = Edit::new(json!({"kind":"paper","title":"Demo"}));
+    let doc = e.doc.clone();
+    let first = db.edit(vec![e]).unwrap().remove(0);
+    assert!(!db.permits_model(&doc, &first.rev).unwrap());
+    e = Edit {
+        doc: doc.clone(),
+        parents: vec![first.rev],
+        data: json!({"kind":"paper","title":"Demo","localOnly":false}),
+    };
+    let next = db.edit(vec![e]).unwrap().remove(0);
+    assert!(db.permits_model(&doc, &next.rev).unwrap());
+    db.edit(vec![Edit {
+        doc: doc.clone(),
+        parents: vec![next.rev.clone()],
+        data: json!({"kind":"paper","title":"Demo","localOnly":true}),
+    }])
+    .unwrap();
+    assert!(!db.permits_model(&doc, &next.rev).unwrap());
+}
+#[test]
+fn backup_reports_zotero_placeholders_separately() {
+    let dir = tempdir().unwrap();
+    let mut store = Store::open(dir.path().join("a")).unwrap();
+    store.edit(vec![Edit::new(json!({"kind":"paper","title":"placeholder","files":[{"hash":"","source":"zotero:PLACEHOLDER","name":"missing.pdf"}]}))]).unwrap();
+    let r = store.backup(dir.path()).unwrap();
+    assert_eq!(r["missingSources"], 1);
+    assert_eq!(r["missing"], 0);
+    assert_eq!(r["available"], 0);
 }
 
 #[test]

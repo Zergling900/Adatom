@@ -58,8 +58,7 @@ impl Library {
         let mut error = None;
         while next.is_some() {
             // No UI lock is held during filesystem or provider I/O.
-            let result =
-                Store::open(self.base.join("libraries/local-v1")).and_then(|mut s| s.sync_once());
+            let result = Store::open(&self.root).and_then(|mut s| s.sync_once());
             match result {
                 Ok(r) => report = Some(r),
                 Err(e) => error = Some(format!("{e:#}")),

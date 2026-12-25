@@ -34,6 +34,7 @@ import {
   fileFor,
   normalizeQuery,
   searchText,
+  attachedText,
   selectRows,
   states,
   type Article,
@@ -61,7 +62,7 @@ type Props = {
   rows: Row[];
   snap: Snapshot;
   active?: Article;
-  choose: (a: Article, t?: Panel) => void;
+  choose: (a: Article | undefined, t?: Panel) => void;
   open: (a: Article, hash: string, jump?: Jump) => void;
   editor: Editor;
   add: () => void;
@@ -110,11 +111,8 @@ export function Shelf({
       if (!("paper" in r.data) || r.data.deleted) continue;
       const id = r.data.paper;
       if (!attached.has(id)) attached.set(id, []);
-      attached.get(id)!.push(
-        Object.values(r.data)
-          .filter((v) => typeof v === "string")
-          .join(" "),
-      );
+      const words = attachedText(r.data);
+      if (words) attached.get(id)!.push(words);
     }
     const entries = papers.map((a) => {
       const p = a.data,
@@ -178,7 +176,13 @@ export function Shelf({
   }, []);
   useEffect(() => {
     setMatches([]);
-    if (query.trim().length < 2) return;
+    if (
+      query.trim().length < 2 &&
+      !/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(
+        query,
+      )
+    )
+      return;
     let closed = false;
     const handle = window.setTimeout(
       () =>
@@ -240,6 +244,7 @@ export function Shelf({
     setQuery("");
   }
   useEffect(() => {
+    if (!shown.length && active) choose(undefined);
     if (shown.length && !shown.some((e) => e.a.doc === active?.doc))
       choose(
         shown[0].a,
@@ -399,6 +404,7 @@ export function Shelf({
               ref={input}
               type="text"
               value={query}
+              maxLength={1024}
               placeholder="搜索题名、作者、标签、笔记或全文"
               onKeyDown={(e) => {
                 if (e.key === "Escape") setQuery("");

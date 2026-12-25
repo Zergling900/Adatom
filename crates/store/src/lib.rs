@@ -304,13 +304,52 @@ fn save(db: &Connection, mut edit: Edit) -> Result<Revision> {
 }
 
 impl Store {
+    /// Refuse to migrate, initialize, or modify a mismatched archive disk.
+    pub fn open_archive(dir: &Path, identity: &str, pair: bool) -> Result<Self> {
+        ensure!(
+            !identity.trim().is_empty() && identity.len() <= 1024,
+            "归档卷标记无效"
+        );
+        let file = dir.join("library.sqlite3");
+        if dir.try_exists()? {
+            ensure!(
+                fs::symlink_metadata(dir)?.is_dir(),
+                "归档目录不是本地文件夹"
+            );
+        }
+        if file.try_exists()? {
+            ensure!(fs::symlink_metadata(&file)?.is_file(), "归档数据库类型异常");
+            let db =
+                Connection::open_with_flags(&file, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+            db.execute_batch("PRAGMA trusted_schema=OFF; PRAGMA query_only=ON;")?;
+            let expected: Option<String> = db
+                .query_row(
+                    "SELECT value FROM preferences WHERE name='volume'",
+                    [],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            ensure!(
+                expected.as_deref().map_or(pair, |v| v == identity),
+                "归档卷不匹配"
+            );
+        } else {
+            ensure!(pair, "请先配对");
+        }
+        Self::open(dir)
+    }
+
     pub fn open(dir: impl AsRef<Path>) -> Result<Self> {
         let root = dir.as_ref().to_owned();
         fs::create_dir_all(root.join("objects"))?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            if root.file_name().is_some_and(|name| name == "local-v1") {
+            if root.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+                n == "local-v1"
+                    || n == "station-library"
+                    || n.strip_prefix("lib-").is_some_and(valid_id)
+            }) {
                 fs::set_permissions(&root, fs::Permissions::from_mode(0o700))?;
             }
         }
@@ -361,6 +400,18 @@ impl Store {
             .collect::<rusqlite::Result<_>>()?)
     }
 
+    pub fn current_revision(&self, doc: &str, rev: &str) -> Result<bool> {
+        Ok(head_ids(&self.db, doc)? == [rev])
+    }
+
+    /// External model requests are opt-in on the exact, current paper revision.
+    pub fn permits_model(&self, doc: &str, rev: &str) -> Result<bool> {
+        if !self.current_revision(doc, rev)? {
+            return Ok(false);
+        }
+        let r = load_rev(&self.db, rev)?.context("文献版本不存在")?;
+        Ok(r.data["kind"] == "paper" && r.data["deleted"] != true && r.data["localOnly"] == false)
+    }
     pub fn history(&self, doc: &str) -> Result<Vec<Revision>> {
         Ok(self
             .db
@@ -401,6 +452,7 @@ impl Store {
             "lastSync":self.preference("lastsync")?.and_then(|v|serde_json::from_str::<Value>(&v).ok()),
             "pending":self.db.query_row("SELECT count(*) FROM outbox",[],|r|r.get::<_,i64>(0))?,
             "progress":progress,"available":available,"indexed":strings("SELECT hash FROM indexed WHERE version=1")?,
+            "downloaded":strings("SELECT substr(name,7) FROM preferences WHERE name LIKE 'cache/%' AND value='download'")?,
             "pinned":strings("SELECT hash FROM pinned")?}),
         )
     }

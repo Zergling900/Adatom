@@ -1,3 +1,4 @@
+import { localKey } from "./localKeys";
 import { useRef, useState, useEffect } from "react";
 import {
   create,
@@ -10,7 +11,7 @@ import {
 
 type Record = Row<Manuscript>;
 type Session = { row: Record; data: Manuscript };
-const key = (doc: string) => "draft/" + doc;
+const key = (doc: string) => localKey("draft/" + doc);
 function restore(row: Record) {
   // Only recover an unsaved draft belonging to this same document.
   try {

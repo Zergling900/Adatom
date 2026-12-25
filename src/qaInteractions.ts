@@ -156,6 +156,28 @@ export async function interact() {
   );
   await click('button[title="适应宽度"]');
   await wait(350);
+  await click('button[title="文内查找"]');
+  const term = await until("find input", () =>
+    document.querySelector<HTMLInputElement>('input[placeholder="查找全文"]'),
+  );
+  Object.getOwnPropertyDescriptor(
+    HTMLInputElement.prototype,
+    "value",
+  )!.set!.call(term, "page 2");
+  term.dispatchEvent(new Event("input", { bubbles: true }));
+  const needle = await until("find marker", () => query(".paper .mark.found"));
+  const width = needle.getBoundingClientRect().width;
+  if (
+    width <= 0 ||
+    width >= query(".textLayer span")!.getBoundingClientRect().width
+  )
+    throw Error("search should only mark the phrase");
+  await until("found page", () =>
+    query('[aria-label="匹配页数"]')?.textContent?.includes("1 页匹配"),
+  );
+  await click('button[title="关闭查找"]');
+  await until("clear markers", () => !query(".paper .mark.found"));
+  await trace("exact phrase overlay and removal");
   const span = await until("text span", () => query(".paper .textLayer span"));
   const range = document.createRange();
   range.setStart(span.firstChild!, 0);
@@ -178,7 +200,13 @@ export async function interact() {
   await click('button[title="适应宽度"]');
   const root = query(".pageScroll")!;
   root.scrollTop = 0;
+  await until(
+    "Markdown preview",
+    () => query(".note .markdown strong")?.textContent === "test",
+  );
   await shot("reader");
+  await button("AI", ".workspace");
+  await shot("ai");
   await click(".readerTools button.accent");
   await until(
     "three intents",
@@ -208,12 +236,23 @@ export async function interact() {
   await until("citation", () =>
     query(".cm-content")?.textContent?.includes("\\cite{Demo:W110}"),
   );
-  await button("编译", ".writer");
-  await button("编译可信源码", "dialog[open]");
-  await until("typeset", () => query(".texPreview canvas")?.style.width, 35000);
-  await shot("editor");
-  await button("定位", ".texPreview");
-  await until("forward sync", () => query(".texDot"));
+  if (import.meta.env.VITE_ADATOM_PORTABLE_QA !== "1") {
+    await button("编译", ".writer");
+    await button("编译可信源码", "dialog[open]");
+    await until(
+      "typeset",
+      () => query(".texPreview canvas")?.style.width,
+      35000,
+    );
+    await until("notice dismissed", () => !query(".toast"));
+    await shot("editor");
+    await button("定位", ".texPreview");
+    await until("forward sync", () => query(".texDot"));
+  } else {
+    await until("draft saved", () =>
+      query(".writer")?.textContent?.includes("已保存"),
+    );
+  }
   await button("文献库", ".tabs");
   await button("写作", ".tabs");
   await until("preserved selection", () =>
@@ -228,9 +267,10 @@ export async function interact() {
     throw Error("mark text mismatch");
   if (snap.progress[0]?.page !== 1 || snap.progress[0]?.zoom !== 125)
     throw Error("progress not saved by reader");
+  await click('button[title="每日发现"]');
+  await shot("discovery");
+  await click('dialog[open] button[aria-label="关闭对话框"]');
   observer.disconnect();
   if (problems.size) throw Error([...problems].join(" ").slice(0, 500));
-  await trace(
-    "native UI selection, progress write, intent, writer, preview, sync",
-  );
+  await trace("native UI selection, progress write, intent and writer");
 }

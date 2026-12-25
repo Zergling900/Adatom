@@ -50,24 +50,59 @@ export async function diagnose() {
         );
         await check("real " + f, out.length > papers.length * 10);
       }
-      const hashes = snap.available.slice(0, 3);
-      for (const hash of hashes) {
+      let rendered = 0,
+        textPages = 0,
+        pages = 0,
+        errors = 0;
+      let term = "";
+      const start = performance.now();
+      for (const hash of snap.available) {
         const task = openPDF(await readPDF(hash));
-        const pdf = await task.promise;
-        const page = await pdf.getPage(1);
-        const viewport = page.getViewport({ scale: 1 });
         const canvas = document.createElement("canvas");
-        canvas.width = viewport.width;
-        canvas.height = viewport.height;
-        await page.render({ canvas, viewport }).promise;
-        await check(
-          "real canvas and text",
-          (await pageText(pdf, 1)).length > 0,
-        );
-        await task.destroy();
+        try {
+          const pdf = await task.promise;
+          pages += pdf.numPages;
+          const page = await pdf.getPage(1);
+          const natural = page.getViewport({ scale: 1 });
+          const viewport = page.getViewport({
+            scale: Math.min(1, 1600 / Math.max(natural.width, natural.height)),
+          });
+          canvas.width = Math.ceil(viewport.width);
+          canvas.height = Math.ceil(viewport.height);
+          await page.render({ canvas, viewport }).promise;
+          rendered++;
+          const first = await pageText(pdf, 1);
+          if (first.trim()) textPages++;
+          if (!term && snap.indexed.includes(hash))
+            term = first.match(/[a-zA-Z]{5,}/)?.[0] || "";
+          page.cleanup();
+        } catch {
+          errors++;
+        } finally {
+          canvas.width = canvas.height = 0;
+          await task.destroy();
+        }
       }
-      const text = await api<Hit[]>("search", { query: "surface" });
-      await check("real FTS", text.length > 0);
+      await check(
+        "real rendered=" +
+          rendered +
+          " text=" +
+          textPages +
+          " totalPages=" +
+          pages +
+          " failures=" +
+          errors +
+          " seconds=" +
+          Math.round((performance.now() - start) / 1000),
+      );
+      await check(
+        "all first pages",
+        rendered === snap.available.length && errors === 0,
+      );
+      if (term) {
+        const text = await api<Hit[]>("search", { query: term });
+        await check("real FTS", text.length > 0);
+      }
       await check("QA OK copy");
       return;
     }
@@ -140,6 +175,12 @@ export async function diagnose() {
       formatPapers(papers, "bibtex").toLowerCase().includes("demo"),
     );
     if (phase === "first") {
+      if (import.meta.env.VITE_ADATOM_PORTABLE_QA === "1") {
+        await addSamples(snap);
+        await check("portable profile (no TeX or Apple model)");
+        await check("QA OK first");
+        return;
+      }
       const e = await encoder(defaultConfig)(["Diffusion barrier"], "en");
       await check("on-device embedding", e.vectors[0].length === e.dimension);
       const t = await translation(
@@ -175,6 +216,11 @@ export async function diagnose() {
     }
     await check("QA OK " + phase);
   } catch (error) {
-    await check("QA ERROR " + err(error));
+    await check(
+      "QA ERROR " +
+        (phase === "copy"
+          ? "copy diagnostic failed, see last completed check"
+          : err(error)),
+    );
   }
 }

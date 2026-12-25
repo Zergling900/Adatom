@@ -52,7 +52,11 @@ export async function indexPDF(hash: string) {
     await task.destroy();
   }
 }
-export async function importPDF(file: File, target?: string) {
+export async function importPDF(
+  file: File,
+  target?: string,
+  collection?: string,
+) {
   if (!file.size || file.size > 256 * 1024 * 1024)
     throw Error("PDF 为空或超过 256 MiB");
   const bytes = await file.arrayBuffer();
@@ -62,6 +66,7 @@ export async function importPDF(file: File, target?: string) {
     const info = (await pdf.getMetadata()).info as Record<string, string>;
     const first = await pageText(pdf, 1);
     const metadata = blank();
+    if (!target && collection) metadata.collections = [collection];
     const title = typeof info.Title === "string" ? info.Title.trim() : "";
     metadata.title = (
       title && !/^untitled$|^microsoft word/i.test(title)

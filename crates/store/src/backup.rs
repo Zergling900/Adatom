@@ -9,6 +9,8 @@ struct Manifest {
     db_hash: String,
     objects: BTreeMap<String, u64>,
     missing: Vec<String>,
+    #[serde(default)]
+    missing_sources: i64,
 }
 
 impl Store {
@@ -34,6 +36,7 @@ impl Store {
             db_hash: String::new(),
             objects: BTreeMap::new(),
             missing: vec![],
+            missing_sources: snapshot.db.query_row("SELECT count(*) FROM current_docs r, json_each(r.data,'$.files') f WHERE json_extract(f.value,'$.hash')=''",[],|r|r.get(0))?,
         };
         for hash in snapshot.hashes(true)? {
             if snapshot.object(&hash).try_exists()? {
@@ -57,7 +60,7 @@ impl Store {
         let final_dir = parent.join(format!("Adatom-{}-{}", now(), &uid()[..8]));
         fs::rename(staging.path(), &final_dir)?;
         Ok(
-            json!({"path":final_dir,"available":manifest.objects.len(),"missing":manifest.missing.len()}),
+            json!({"path":final_dir,"available":manifest.objects.len(),"missing":manifest.missing.len(),"missingSources":manifest.missing_sources}),
         )
     }
 

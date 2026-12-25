@@ -53,3 +53,92 @@ test("bad vectors are rejected and text chunks carry their page", async () => {
   assert.ok(parts[1].startsWith("[p. 2]"));
   assert.ok(parts[2].startsWith("[p. 3]"));
 });
+
+import {
+  fuseRanks,
+  currentSummary,
+  verifyEvidence,
+  sources,
+  fingerprint,
+  summarize,
+  defaultConfig,
+} from "../src/semantic.ts";
+test("language models fuse document ranks, never raw cosine across spaces", () => {
+  const a = (doc, score, language) => ({
+    doc,
+    score,
+    language,
+    space: language,
+    excerpt: doc,
+    source: "title",
+  });
+  const result = fuseRanks(
+    [
+      [a("A", 0.2, "en"), a("B", 0.1, "en"), a("A", 0.15, "en")],
+      [a("C", 0.99, "zh-Hans"), a("D", 0.98, "zh-Hans")],
+    ],
+    "en",
+  );
+  assert.deepEqual(
+    result.map((r) => r.doc),
+    ["A", "C", "B", "D"],
+  );
+  assert.equal(result[0].rank, 1);
+  assert.equal(result[2].rank, 2);
+});
+test("summaries are tied to the actual abstract or PDF hash", async () => {
+  const a = create({ ...blank(), title: "Example", abstract: "Original" });
+  const s = create({
+    kind: "summary",
+    paper: a.doc,
+    scope: "abstract",
+    text: "Summary",
+    inputHash: await fingerprint("Original"),
+  });
+  assert.equal(await currentSummary(a, s.data), true);
+  assert.equal((await sources([a], [s])).length, 2);
+  a.data.abstract = "Corrected";
+  assert.equal((await sources([a], [s])).length, 1);
+  assert.equal(
+    await currentSummary(a, { ...s.data, scope: "full", hash: "missing" }),
+    false,
+  );
+});
+test("unavailable and blank page links do not become evidence", () => {
+  const r = verifyEvidence("X [p. 2]. Y [p. 1]. Z [p. 9].", [
+    "",
+    "Source material",
+  ]);
+  assert.deepEqual(r.evidence, [{ page: 2, excerpt: "Source material" }]);
+  assert.deepEqual(r.unverifiedPages, [1, 9]);
+  assert.ok(!r.text.includes("[p. 9]"));
+});
+test("remote summaries reject protected abstracts and even single-page full text before IPC", async () => {
+  const c = { ...defaultConfig, provider: "https" };
+  const a = create({ ...blank(), title: "Example", abstract: "Private" });
+  await assert.rejects(
+    summarize(
+      c,
+      a,
+      null,
+      "",
+      true,
+      () => {},
+      () => false,
+    ),
+    /外部服务/,
+  );
+  a.data.localOnly = false;
+  await assert.rejects(
+    summarize(
+      c,
+      a,
+      ["one page"],
+      "hash",
+      true,
+      () => {},
+      () => false,
+    ),
+    /外部服务/,
+  );
+});

@@ -12,19 +12,24 @@ fn main() -> Result<()> {
     };
     let root = Path::new(args.get(1).context("缺少资料盘根目录")?);
     ensure!(
-        root.is_dir() && root.join(".adatom-volume").is_file(),
+        matches!(
+            cmd.as_str(),
+            "pair" | "approve" | "disable" | "status" | "run" | "backup"
+        ),
+        "未知选项"
+    );
+    let marker = root.join(".adatom-volume");
+    ensure!(
+        root.is_dir()
+            && marker
+                .symlink_metadata()
+                .is_ok_and(|m| m.is_file() && m.len() <= 1024),
         "归档卷未挂载或缺少 .adatom-volume"
     );
     let identity = std::fs::read_to_string(root.join(".adatom-volume"))?;
     ensure!(!identity.trim().is_empty(), "请提供唯一卷名");
     let library = root.join("station-library");
-    if cmd != "pair" {
-        ensure!(library.join("library.sqlite3").is_file(), "请先配对");
-    }
-    let mut store = Store::open(library)?;
-    if let Some(expected) = store.preference("volume")? {
-        ensure!(identity == expected, "归档卷不匹配");
-    }
+    let mut store = Store::open_archive(&library, &identity, cmd == "pair")?;
     let arg = || args.get(2).context("缺少参数");
     match cmd.as_str() {
         "pair" => {
@@ -56,7 +61,12 @@ fn main() -> Result<()> {
             store.pin_all()?;
             let report = discover(&mut store, false)?;
             println!("discovery {}", serde_json::to_string(&report)?);
-            println!("publish {}", serde_json::to_string(&store.sync_once()?)?);
+            let published = store.sync_once()?;
+            println!("publish {}", serde_json::to_string(&published)?);
+            ensure!(
+                published.pending_files == 0,
+                "部分归档文件未下载，下一次运行会重试"
+            );
             ensure!(report.errors.is_empty(), "部分来源未更新");
         }
         "backup" => println!("{}", store.backup(Path::new(arg()?))?),

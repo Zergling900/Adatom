@@ -1,0 +1,4 @@
+#!/bin/bash
+opts=()
+for arg in "$@";do case "$arg" in --target=*) ;; *) opts+=("$arg");; esac; done
+exec "$ZIG" cc -target aarch64-linux-musl "${opts[@]}"

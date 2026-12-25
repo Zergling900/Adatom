@@ -7,6 +7,8 @@ export interface Report {
   published: number;
   uploaded: number;
   downloaded: number;
+  pendingFiles?: number;
+  fileIssue?: string;
   deferred: number;
   completed: number;
   conflicts: number;
@@ -55,6 +57,13 @@ export function SyncControl({ snap, editor }: Props) {
       if (result.report || result.error) {
         fail(result.error || "");
         if (result.error) editor.notice(result.error, true);
+        else if (result.report?.pendingFiles)
+          editor.notice(
+            "元数据已同步，仍有 " +
+              result.report.pendingFiles +
+              " 个固定附件等待补齐",
+            true,
+          );
         else if (signal === "manual")
           editor.notice("已写入本机交换目录，云端状态请查看网盘客户端");
         await editor.refresh();
@@ -129,7 +138,7 @@ export function SyncControl({ snap, editor }: Props) {
         aria-label="同步与冲突管理"
         onClick={() => open(true)}
       >
-        {error || conflicts.length ? (
+        {error || conflicts.length || snap.lastSync?.pendingFiles ? (
           <AlertCircle color="#ad652b" />
         ) : connected ? (
           <FolderSync />
@@ -172,6 +181,12 @@ export function SyncControl({ snap, editor }: Props) {
                       snap.lastSync.deferred +
                       " 条。"}
                 </p>
+                {!!snap.lastSync?.pendingFiles && (
+                  <p role="status" className="notice">
+                    已导入元数据。还有 {snap.lastSync.pendingFiles}{" "}
+                    个固定附件未取回，下次同步会重试。{snap.lastSync.fileIssue}
+                  </p>
+                )}
                 <div className="notice">
                   本机交换目录写入成功后，云端传输由网盘客户端完成。文件名、大小和时间仍可见。建议让网盘常驻
                   changes 目录，仅按需下载 pdf 目录。

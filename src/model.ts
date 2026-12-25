@@ -30,6 +30,7 @@ export interface Paper extends Base {
   added: string;
   status: Status;
   starred?: boolean;
+  localOnly?: boolean;
 }
 export type Rect = [number, number, number, number];
 export interface Clip {
@@ -70,6 +71,8 @@ export type Summary = Base & {
   version: string;
   inputHash: string;
   templateHash: string;
+  evidence?: { page: number; excerpt: string }[];
+  unverifiedPages?: number[];
   text: string;
 };
 export type Vector = Base & {
@@ -165,6 +168,7 @@ export interface Snapshot {
   available: string[];
   indexed: string[];
   pinned: string[];
+  downloaded?: string[];
   pending: number;
   progress: Progress[];
 }
@@ -275,6 +279,27 @@ export function collectionPaths(p: Paper) {
   }
   return [...result];
 }
+export function attachedText(d: Item) {
+  switch (d.kind) {
+    case "note":
+    case "summary":
+      return d.text;
+    case "mark":
+      return [d.text, d.comment].join(" ");
+    case "intent":
+      return [
+        d.project,
+        d.manuscript,
+        d.section,
+        d.purpose,
+        d.figure,
+        d.text,
+        d.comment,
+      ].join(" ");
+    default:
+      return "";
+  }
+}
 export function searchText(paper: Paper, aux: string[]) {
   const p = paper;
   return compact(
@@ -283,6 +308,7 @@ export function searchText(paper: Paper, aux: string[]) {
       p.authors.join(" "),
       p.year,
       p.journal,
+      p.publisher,
       p.doi,
       p.abstract,
       p.citeKey,
@@ -294,6 +320,10 @@ export function searchText(paper: Paper, aux: string[]) {
 }
 export function normalizeQuery(query: string) {
   return compact(query).trim().split(" ").filter(Boolean);
+}
+// A single policy for the editor, CSL import and the two TeX serializers.
+export function validCiteKey(value: string) {
+  return /^[a-zA-Z0-9][a-zA-Z0-9_.:+-]{0,1023}$/.test(value);
 }
 export function compareDuplicateKeys(rows: Article[]) {
   const seen = new Map<string, string>(),

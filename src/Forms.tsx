@@ -19,6 +19,7 @@ import {
   doi,
   err,
   split,
+  validCiteKey,
   type Editor,
   type Article,
   type Intent,
@@ -27,6 +28,7 @@ import {
   type Paper,
   type Row,
 } from "./model";
+import { NoteBody } from "./NoteBody";
 import type { Format } from "./citations";
 
 export function Modal({
@@ -183,8 +185,10 @@ export function Metadata({
         onSubmit={async (e) => {
           e.preventDefault();
           if (!p.title.trim()) return tell("题名不能为空");
-          if (!/^[a-zA-Z0-9][\w.:+-]{0,99}$/.test(p.citeKey))
-            return tell("引用键需以字母或数字开头，可包含 _ . : + -");
+          if (!validCiteKey(p.citeKey))
+            return tell(
+              "引用键需以字母或数字开头，可包含 _ . : + -，最多 1024 个字符",
+            );
           if (
             all.some(
               (a) => a.doc !== article?.doc && a.data.citeKey === p.citeKey,
@@ -322,6 +326,14 @@ export function Metadata({
           </div>
           {bag("collections", "集合（层级之间用 空格 / 空格 分隔）")}
           {bag("tags", "标签")}
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={p.localOnly !== false}
+              onChange={(e) => set({ ...p, localOnly: e.target.checked })}
+            />
+            此文献的翻译和摘要仅用本机模型
+          </label>
           <label>
             作者摘要
             <textarea
@@ -352,6 +364,7 @@ export function DetailForm({
   const [feedback, tell] = useState("");
   const [busy, wait] = useState(false);
   const isNote = v.kind === "note";
+  const [preview, showPreview] = useState(false);
   return (
     <Modal
       title={
@@ -380,16 +393,42 @@ export function DetailForm({
       >
         <div className="formBody">
           {v.kind === "note" ? (
-            <label>
-              正文
-              <textarea
-                autoFocus
-                className="mono"
-                rows={17}
-                value={v.text}
-                onChange={(e) => set({ ...v, text: e.target.value })}
-              />
-            </label>
+            <>
+              <div className="line">
+                <button
+                  type="button"
+                  className={preview ? "" : "accent"}
+                  onClick={() => showPreview(false)}
+                >
+                  编辑
+                </button>
+                <button
+                  type="button"
+                  className={preview ? "accent" : ""}
+                  onClick={() => showPreview(true)}
+                >
+                  预览
+                </button>
+                <span className="spacer" />
+                <small>Markdown · 表格 · $LaTeX$</small>
+              </div>
+              {preview ? (
+                <div className="notePreview">
+                  <NoteBody text={v.text || "还没有内容"} />
+                </div>
+              ) : (
+                <label>
+                  正文
+                  <textarea
+                    autoFocus
+                    className="mono"
+                    rows={17}
+                    value={v.text}
+                    onChange={(e) => set({ ...v, text: e.target.value })}
+                  />
+                </label>
+              )}
+            </>
           ) : (
             <>
               {v.text && <blockquote>{v.text}</blockquote>}

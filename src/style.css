@@ -1168,8 +1168,10 @@ footer span {
   outline: 2px solid white;
   outline-offset: 2px;
 }
-.paper .textLayer span.found {
-  background: #ffb42b50;
+.paper .mark.found {
+  background: #ffa21c6e;
+  outline: 1px solid #cf84054d;
+  border-radius: 2px;
 }
 @media (max-width: 1140px) {
   :root {
@@ -1310,4 +1312,98 @@ footer span {
 }
 .subscription small {
   display: block;
+}
+.profiles {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 16px;
+}
+.profiles h3 {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.profiles .profileEntry,
+.profilePrompt .line {
+  justify-content: space-between;
+  gap: 10px;
+}
+.profilePrompt {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 14px;
+  gap: 10px;
+  border-radius: 10px;
+  background: var(--quiet);
+}
+.markdown {
+  line-height: 1.72;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  max-width: 100%;
+  overflow: auto;
+}
+.markdown > * {
+  margin: 0.6em 0;
+}
+.markdown p {
+  white-space: normal;
+}
+.markdown h1,
+.markdown h2,
+.markdown h3,
+.markdown h4 {
+  font-family: inherit;
+  letter-spacing: normal;
+  font-size: 1.1em;
+  color: var(--brand);
+}
+.markdown h1 {
+  font-size: 1.32em;
+}
+.markdown h2 {
+  font-size: 1.18em;
+}
+.markdown blockquote {
+  padding-left: 0.9em;
+  border-left: 3px solid #9fc7b6;
+}
+.markdown pre,
+.markdown code {
+  font-size: 0.94em;
+  background: #1729230a;
+  padding: 2px 4px;
+  border-radius: 3px;
+  white-space: pre-wrap;
+}
+.markdown pre {
+  padding: 10px;
+}
+.markdown pre code {
+  background: none;
+}
+.markdown table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.markdown th,
+.markdown td {
+  border: 1px solid #bfceca;
+  padding: 5px 8px;
+}
+.markdown ul,
+.markdown ol {
+  padding-left: 1.7em;
+}
+.markdown .linkText {
+  color: var(--brand);
+  text-decoration: underline;
+}
+.markdown .katex-display {
+  overflow: auto hidden;
+  padding: 5px;
+}
+.notePreview {
+  min-height: 305px;
 }

@@ -2,6 +2,7 @@
 
 mod agents;
 mod ai;
+mod profiles;
 #[cfg(all(debug_assertions, feature = "qa-views", target_os = "macos"))]
 mod qa;
 mod scheduler;
@@ -26,8 +27,10 @@ struct Library {
     store: Arc<Mutex<Store>>,
     home: PathBuf,
     base: PathBuf,
+    root: PathBuf,
     scheduler: Arc<Mutex<Scheduler>>,
     preview: Arc<Mutex<Option<writing::Preview>>>,
+    allowance: Arc<ai::Allowance>,
 }
 
 impl Library {
@@ -42,6 +45,14 @@ impl Library {
 #[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
 enum Action {
     Snapshot,
+    Profiles,
+    RenameLibrary {
+        name: String,
+    },
+    NewLibrary {
+        name: String,
+        restore: bool,
+    },
     WriteTools,
     WritingAgent {
         provider: agents::Provider,
@@ -68,6 +79,9 @@ enum Action {
     Discover {
         manual: bool,
     },
+    ModelAllowance {
+        remaining: Option<u32>,
+    },
     Model {
         request: Value,
     },
@@ -85,6 +99,9 @@ enum Action {
         minutes: u32,
     },
     Disconnect,
+    ReleaseDownload {
+        hash: String,
+    },
     Download {
         hash: String,
     },
@@ -126,6 +143,25 @@ enum Action {
 impl Library {
     fn run(&self, action: Action) -> Result<Value> {
         match action {
+            Action::Profiles => profiles::list(&self.base, &self.root),
+            Action::RenameLibrary { name } => {
+                profiles::rename(&self.root, &name)?;
+                Ok(Value::Null)
+            }
+            Action::NewLibrary { name, restore } => {
+                let source = if restore {
+                    let Some(path) = rfd::FileDialog::new()
+                        .set_title("选择包含 manifest.json 的 Adatom 备份目录")
+                        .pick_folder()
+                    else {
+                        return Ok(Value::Null);
+                    };
+                    Some(path)
+                } else {
+                    None
+                };
+                Ok(json!(profiles::make(&self.base, &name, source.as_deref())?))
+            }
             Action::LinkFolder { secret } => {
                 let Some(folder) = rfd::FileDialog::new()
                     .set_title("选择交换目录的父文件夹")
@@ -150,12 +186,33 @@ impl Library {
                 self.lock()?.disconnect()?;
                 Ok(Value::Null)
             }
+            Action::ReleaseDownload { hash } => {
+                Store::open(&self.root)?.release_download(&hash)?;
+                Ok(Value::Null)
+            }
             Action::Download { hash } => {
-                Store::open(self.base.join("libraries/local-v1"))?.download_pdf(&hash)?;
+                Store::open(&self.root)?.download_pdf(&hash)?;
                 Ok(Value::Null)
             }
             Action::Sync { signal } => self.sync(&signal),
-            Action::Model { request } => ai::model(request),
+            Action::ModelAllowance { remaining } => {
+                Ok(json!(self.allowance.set_or_read(remaining)?))
+            }
+            Action::Model { request } => {
+                if request["provider"] == "https" {
+                    ensure!(request["consent"] == true, "未确认本次请求");
+                    let doc = request["paper"]
+                        .as_str()
+                        .context("请在当前文献中确认外部请求")?;
+                    let rev = request["revision"].as_str().context("请确认文献版本")?;
+                    ensure!(
+                        self.lock()?.permits_model(doc, rev)?,
+                        "该文献仅限本机、已删除或版本有变，请重新检查"
+                    );
+                    self.allowance.consume()?;
+                }
+                ai::model(request)
+            }
             Action::Pages { hash } => Ok(json!(self.lock()?.pages(&hash)?)),
             Action::Enabled => Ok(json!(adatom_station::enabled(&*self.lock()?)?)),
             Action::Enable { rev, on } => {
@@ -163,7 +220,7 @@ impl Library {
                 Ok(Value::Null)
             }
             Action::Discover { manual } => {
-                let mut store = Store::open(self.base.join("libraries/local-v1"))?;
+                let mut store = Store::open(&self.root)?;
                 let r = adatom_station::discover(&mut store, manual)?;
                 if r.new_items > 0 && store.preference("folder")?.is_some() {
                     // Discovery must not consume the device's next idle pass.
@@ -370,6 +427,18 @@ async fn import_pdf(state: State<'_, Library>, request: Request<'_>) -> Reply<Va
 }
 
 #[tauri::command]
+async fn switch_library(app: tauri::AppHandle, state: State<'_, Library>, id: String) -> Reply<()> {
+    let lib = state.inner().clone();
+    background(move || {
+        let _guard = lib.lock()?;
+        profiles::activate(&lib.base, &id)
+    })
+    .await?;
+    app.request_restart();
+    Ok(())
+}
+
+#[tauri::command]
 async fn diagnostic(app: tauri::AppHandle, message: String) -> Reply<String> {
     if !cfg!(debug_assertions)
         || app.config().identifier != "io.github.zergling900.adatom.qa"
@@ -404,22 +473,25 @@ fn main() {
                 app.path().app_data_dir()?
             };
             fs::create_dir_all(&base)?;
-            let store = Store::open(base.join("libraries/local-v1"))?;
+            let (root, store) = profiles::initialize(&base)?;
             let idle = store
                 .preference("idle")?
                 .and_then(|v| v.parse::<u32>().ok())
                 .unwrap_or(5);
             app.manage(Library {
                 preview: Arc::new(Mutex::new(None)),
+                allowance: Arc::new(ai::Allowance::default()),
                 scheduler: Arc::new(Mutex::new(Scheduler::new(idle))),
                 store: Arc::new(Mutex::new(store)),
                 home: app.path().home_dir()?,
+                root,
                 base,
             });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             library,
+            switch_library,
             read_pdf,
             preview_pdf,
             import_pdf,

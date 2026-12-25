@@ -1,3 +1,4 @@
+import { localKey } from "./localKeys";
 import { useEffect, useState, useRef } from "react";
 import {
   Search,
@@ -24,6 +25,8 @@ import {
 } from "./model";
 import {
   encoder,
+  currentSummary,
+  fingerprint,
   generate,
   readConfig,
   semantic,
@@ -32,8 +35,16 @@ import {
   type Config,
 } from "./semantic";
 
-export function useResearch(rows: Row[], editor: Editor) {
+export function useResearch(rows: Row[], editor: Editor, device?: string) {
   const [config, update] = useState(readConfig);
+  const [remaining, setRemaining] = useState(0);
+  async function allowance(remaining?: number) {
+    const n = await api<number>("modelAllowance", { remaining });
+    setRemaining(n);
+  }
+  useEffect(() => {
+    if (device) update(readConfig());
+  }, [device]);
   const [busy, work] = useState("");
   const [problem, fail] = useState("");
   const [translated, record] = useState<{
@@ -48,7 +59,7 @@ export function useResearch(rows: Row[], editor: Editor) {
   const updated = useRef(new Set<string>());
   function configure(c: Config) {
     const safe = { ...c, token: "" };
-    localStorage.setItem("localModels", JSON.stringify(safe));
+    localStorage.setItem(localKey("localModels"), JSON.stringify(safe));
     update(c);
     fail("");
     signal("");
@@ -65,6 +76,8 @@ export function useResearch(rows: Row[], editor: Editor) {
       fail(err(e));
       editor.notice(err(e), true);
     } finally {
+      if (config.provider === "https")
+        await allowance().catch(() => setRemaining(0));
       running.current = false;
       work("");
     }
@@ -74,7 +87,7 @@ export function useResearch(rows: Row[], editor: Editor) {
       work("翻译中…");
       if (!s.trim() || s.length > 8000)
         throw Error("请选择 1 到 8000 字符的文本");
-      const output = await translation(config, s, consent);
+      const output = await translation(config, s, consent, a);
       if (!cancelled.current)
         record({
           doc: a.doc,
@@ -104,25 +117,41 @@ export function useResearch(rows: Row[], editor: Editor) {
     const done = new Set(
       selectRows(rows, "summary")
         .filter((s) => s.data.scope === "abstract")
-        .map((s) => s.data.paper),
+        .map((s) => s.data.paper + ":" + s.data.inputHash),
     );
-    const next = selectRows(rows, "paper").filter(
-      (r) =>
-        r.data.abstract.trim() &&
-        !done.has(r.doc) &&
-        !updated.current.has(r.doc),
-    );
-    if (!next.length) {
-      signal("已无待处理的作者摘要");
-      return;
-    }
-    signal("待处理 " + next.length + " 篇");
+    let stopped = false;
     const timer = window.setTimeout(() => {
-      if (running.current) return;
-      updated.current.add(next[0].doc);
-      void summarizeArticle(next[0], "", false);
+      void (async () => {
+        const next = await Promise.all(
+          selectRows(rows, "paper")
+            .filter((a) => a.data.abstract.trim())
+            .map(async (a) => {
+              const key =
+                a.doc + ":" + (await fingerprint(a.data.abstract.trim()));
+              return done.has(key) || updated.current.has(key)
+                ? null
+                : { a, key };
+            }),
+        );
+        const targets = next.filter((v) => v !== null);
+        if (stopped || running.current) return;
+        signal(
+          !targets.length
+            ? "已无待处理的作者摘要"
+            : "待处理 " + targets.length + " 篇",
+        );
+        if (targets.length) {
+          updated.current.add(targets[0].key);
+          await summarizeArticle(targets[0].a, "", false);
+        }
+      })().catch((e) => {
+        if (!stopped) fail(err(e));
+      });
     }, 900);
-    return () => window.clearTimeout(timer);
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+    };
   }, [config, rows, busy, problem]);
   function stop() {
     cancelled.current = true;
@@ -138,6 +167,8 @@ export function useResearch(rows: Row[], editor: Editor) {
     summarizeArticle,
     stop,
     autoState,
+    remaining,
+    allowance,
   };
 }
 type Engine = ReturnType<typeof useResearch>;
@@ -164,12 +195,29 @@ export function ResearchPanel({
   const { config: c, busy, problem } = engine;
   const [approved, allow] = useState(false);
   const remote = c.provider === "https";
-  const disabled = !!busy || (remote && !approved);
+  const protectedPaper = remote && a.data.localOnly !== false;
+  const disabled =
+    !!busy ||
+    (remote && (!approved || protectedPaper || engine.remaining <= 0));
   const output =
     engine.translated?.doc === a.doc ? engine.translated : undefined;
   const highlights = selectRows(rows, "summary")
     .filter((r) => r.data.paper === a.doc)
     .sort((a, b) => b.created - a.created);
+  const [stale, setStale] = useState<Set<string>>(() => new Set());
+  useEffect(() => {
+    let disposed = false;
+    void Promise.all(
+      highlights.map(async (h) =>
+        (await currentSummary(a, h.data)) ? "" : h.rev,
+      ),
+    ).then((revs) => {
+      if (!disposed) setStale(new Set(revs));
+    });
+    return () => {
+      disposed = true;
+    };
+  }, [a, rows]);
   const selected = (clip?.hash === hash && clip?.text) || a.data.abstract;
   const current = hash || a.data.files.find((f) => f.hash)?.hash;
   useEffect(() => {
@@ -180,13 +228,17 @@ export function ResearchPanel({
       .then(() => editor.notice("已复制"))
       .catch((e) => editor.notice(err(e), true));
   function evidence(s: Summary) {
-    const pages = [...s.text.matchAll(/\[p\.\s*(\d+)\]/gi)].map((match) =>
-      Number(match[1]),
-    );
-    return [...new Set(pages)].map((p) => (
-      <button className="link" key={p} onClick={() => open(s.hash, p)}>
-        第 {p} 页<ChevronRight />
-      </button>
+    if (!s.evidence?.length)
+      return <p className="hint">模型未给出可定位的页码。</p>;
+    return s.evidence.map(({ page, excerpt }) => (
+      <details key={page}>
+        <summary>第 {page} 页 · 页首原文</summary>
+        <blockquote>{excerpt}</blockquote>
+        <button className="link" onClick={() => open(s.hash, page)}>
+          核对原页
+          <ChevronRight />
+        </button>
+      </details>
     ));
   }
   return (
@@ -217,15 +269,26 @@ export function ResearchPanel({
       ) : (
         <p className="hint">打开 PDF 并选取原文。</p>
       )}
-      {remote && (
-        <label className="notice check">
-          <input
-            type="checkbox"
-            checked={approved}
-            onChange={(e) => allow(e.target.checked)}
-          />
-          允许将本次选段或作者摘要及提示词发送至 {c.base}，可能产生费用
-        </label>
+      {protectedPaper ? (
+        <p className="notice">
+          该文献已限制为仅本机 AI。可切换到本机模型，或在编辑书目中变更权限。
+        </p>
+      ) : remote && engine.remaining <= 0 ? (
+        <p className="notice">
+          本次启动的外部 API 可用次数为 0。请先调整模型设置。
+        </p>
+      ) : (
+        remote && (
+          <label className="notice check">
+            <input
+              type="checkbox"
+              checked={approved}
+              onChange={(e) => allow(e.target.checked)}
+            />
+            允许将本次选段或作者摘要及提示词发送至 {c.base}
+            ，可能产生费用。当前剩余 {engine.remaining} 次。
+          </label>
+        )
       )}
       <button
         className="accent full"
@@ -326,7 +389,16 @@ export function ResearchPanel({
               </button>
             </div>
             <p className="prose">{r.data.text}</p>
-            {r.data.hash && <div className="tags">{evidence(r.data)}</div>}
+            {stale.has(r.rev) ? (
+              <p className="dangerText">来源已变化，此版不参与当前检索。</p>
+            ) : (
+              r.data.hash && (
+                <div className="sourcePages">{evidence(r.data)}</div>
+              )
+            )}
+            {!!r.data.unverifiedPages?.length && (
+              <p className="dangerText">未找到原页，已屏蔽对应跳转。</p>
+            )}
             <small>
               {r.data.model} · {r.data.version}
             </small>
@@ -345,6 +417,7 @@ export function ModelDialog({
   close: () => void;
 }) {
   const [c, set] = useState(engine.config);
+  const [remaining, setLimit] = useState(engine.remaining);
   const [info, report] = useState("");
   const remote = c.provider === "https";
   const text = (
@@ -416,6 +489,22 @@ export function ModelDialog({
               </div>
             )}
             {remote && (
+              <label>
+                本次启动剩余的外部 API 次数（0–100）
+                <input
+                  type="number"
+                  value={remaining}
+                  min="0"
+                  max="100"
+                  onChange={(e) => setLimit(Number(e.target.value))}
+                />
+                <small>
+                  保存后生效，失败也计一次。按请求计数，实际费用由服务商决定。写作助手的
+                  CLI 用量独立。
+                </small>
+              </label>
+            )}
+            {remote && (
               <p className="notice">
                 远端仅限单次翻译和作者摘要。自动任务已禁用。语义检索仍使用本机
                 Apple 模型。请勿发送受限资料。
@@ -475,9 +564,23 @@ export function ModelDialog({
         </button>
         <button
           className="primary"
-          onClick={() => {
-            engine.configure(c);
-            close();
+          disabled={!!engine.busy}
+          onClick={async () => {
+            try {
+              if (
+                remote &&
+                (!Number.isInteger(remaining) ||
+                  remaining < 0 ||
+                  remaining > 100)
+              )
+                throw Error("请输入 0 到 100 的整数");
+              if (remote || engine.remaining)
+                await engine.allowance(remote ? remaining : 0);
+              engine.configure(c);
+              close();
+            } catch (e) {
+              report(err(e));
+            }
           }}
         >
           保存设置
@@ -487,6 +590,7 @@ export function ModelDialog({
   );
 }
 export function SemanticDialog({
+  keyword,
   rows,
   engine,
   editor,
@@ -499,6 +603,7 @@ export function SemanticDialog({
   editor: Editor;
   close: () => void;
   open: (a: Article) => void;
+  keyword: (q: string) => void;
   settings: () => void;
 }) {
   const [query, set] = useState("");
@@ -583,7 +688,7 @@ export function SemanticDialog({
       <div className="formBody">
         <p>
           本机检索作者摘要、AI
-          摘要及题名。分数为余弦相似度，仅用于排序。首次使用会在本机建立向量。
+          摘要及题名。各语言分别计算余弦相似度，再按名次合并。首次使用会在本机建立向量。
         </p>
         <form
           className="line"
@@ -600,6 +705,7 @@ export function SemanticDialog({
             value={query}
             onChange={(e) => {
               set(e.target.value);
+              show("");
               reason("");
               result(undefined);
             }}
@@ -614,6 +720,12 @@ export function SemanticDialog({
           </button>
         </form>
         <small role="status">{busy || report}</small>
+        {query.trim() && !busy && (
+          <button className="quiet" onClick={() => keyword(query.trim())}>
+            <Search />
+            在文献库按关键词和全文查找
+          </button>
+        )}
         {candidates.length > 0 && (
           <button className="accent" disabled={!!busy} onClick={compare}>
             <ScanSearch />
@@ -637,7 +749,7 @@ export function SemanticDialog({
                 : s.source === "ai"
                   ? "AI 摘要"
                   : "作者摘要"}{" "}
-              · {s.score.toFixed(3)}
+              · {s.language} 组第 {s.rank} 名 · {s.score.toFixed(3)}
             </small>
             {s.source !== "title" && <span>{s.excerpt}</span>}
           </button>

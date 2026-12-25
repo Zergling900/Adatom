@@ -106,3 +106,114 @@ fn defer_missing_parent_and_preserve_outbox_after_corruption() {
     assert_eq!(a.snapshot().unwrap()["pending"], 1);
     assert_eq!(b.heads().unwrap()[0].data["title"], "B");
 }
+
+#[test]
+fn incomplete_parts_do_not_block_edits_and_cache_release_requires_verified_remote() {
+    let dir = tempdir().unwrap();
+    let shared = dir.path().join("shared");
+    fs::create_dir(&shared).unwrap();
+    let mut a = Store::open(dir.path().join("a")).unwrap();
+    let mut b = Store::open(dir.path().join("b")).unwrap();
+    let mut data = b"%PDF-1.7\n".to_vec();
+    data.resize(4 * 1024 * 1024 + 19, b'0');
+    data.extend_from_slice(b"\nstartxref\n33\n%%EOF");
+    let hash = digest(&data);
+    let paper = a
+        .import_pdf(&data, "multi.pdf", json!({"title":"source"}), None)
+        .unwrap();
+    a.link_folder(&shared, None).unwrap();
+    b.link_folder(&shared, Some(&a.sync_key().unwrap()))
+        .unwrap();
+    assert_eq!(a.sync_once().unwrap().uploaded, 1);
+    assert!(a.release_download(&hash).is_err());
+    assert_eq!(a.read_pdf(&hash).unwrap().len(), data.len());
+    let part = shared.join("Adatom-v1/pdf").join(&hash).join("1.part");
+    let bytes = fs::read(&part).unwrap();
+    fs::remove_file(&part).unwrap();
+    assert_eq!(b.sync_once().unwrap().imported, 1);
+    b.pin(&hash, true).unwrap();
+    b.edit(vec![Edit::new(
+        json!({"paper":paper["doc"],"kind":"note","text":"offline note"}),
+    )])
+    .unwrap();
+    let pending = b.sync_once().unwrap();
+    assert_eq!(
+        (pending.published, pending.pending_files, pending.pending),
+        (1, 1, 0)
+    );
+    assert!(pending.file_issue.is_some());
+    assert!(b.read_pdf(&hash).is_err());
+    // An incomplete upload can be retried without rewriting valid parts.
+    let first = part.with_file_name("0.part");
+    let fingerprint = digest(&fs::read(&first).unwrap());
+    let retry = a.sync_once().unwrap();
+    assert_eq!((retry.imported, retry.uploaded), (1, 1));
+    assert_eq!(fingerprint, digest(&fs::read(&first).unwrap()));
+    assert_eq!(b.sync_once().unwrap().downloaded, 1);
+    assert_eq!(b.snapshot().unwrap()["downloaded"], json!([hash]));
+    b.index_text(&hash, &["local searchable text".to_owned()])
+        .unwrap();
+    assert!(b.release_download(&hash).is_err());
+    b.pin(&hash, false).unwrap();
+    fs::write(&part, b"bad bytes").unwrap();
+    assert!(b.release_download(&hash).is_err());
+    assert!(b.read_pdf(&hash).is_ok());
+    fs::write(&part, bytes).unwrap();
+    let paper = b
+        .heads()
+        .unwrap()
+        .into_iter()
+        .find(|r| r.data["kind"] == "paper")
+        .unwrap();
+    let mut changed = paper.data.clone();
+    changed["title"] = json!("changed locally");
+    b.edit(vec![Edit {
+        doc: paper.doc,
+        parents: vec![paper.rev],
+        data: changed,
+    }])
+    .unwrap();
+    assert!(b.release_download(&hash).is_err());
+    b.sync_once().unwrap();
+    b.release_download(&hash).unwrap();
+    assert!(b.read_pdf(&hash).is_err());
+    assert_eq!(b.snapshot().unwrap()["downloaded"], json!([]));
+    assert_eq!(b.snapshot().unwrap()["indexed"], json!([hash]));
+    b.download_pdf(&hash).unwrap();
+    assert_eq!(b.read_pdf(&hash).unwrap(), data);
+    b.import_pdf(&data, "local.pdf", json!({}), None).unwrap();
+    assert!(b.release_download(&hash).is_err());
+}
+
+#[test]
+fn delete_then_restore_survives_multiple_sync_rounds() {
+    let dir = tempdir().unwrap();
+    let cloud = dir.path().join("mirror");
+    fs::create_dir(&cloud).unwrap();
+    let mut a = Store::open(dir.path().join("a")).unwrap();
+    let mut b = Store::open(dir.path().join("b")).unwrap();
+    a.import_pdf(PDF, "test.pdf", json!({"title":"Test"}), None)
+        .unwrap();
+    a.link_folder(&cloud, None).unwrap();
+    b.link_folder(&cloud, Some(&a.sync_key().unwrap())).unwrap();
+    for deleted in [true, false] {
+        a.sync_once().unwrap();
+        b.sync_once().unwrap();
+        let paper = b.heads().unwrap().remove(0);
+        let mut next = paper.data;
+        next["deleted"] = json!(deleted);
+        b.edit(vec![Edit {
+            doc: paper.doc,
+            parents: vec![paper.rev],
+            data: next,
+        }])
+        .unwrap();
+        b.sync_once().unwrap();
+        assert_eq!(a.sync_once().unwrap().imported, 1);
+        assert_eq!(a.sync_once().unwrap().imported, 0);
+        assert_eq!(a.heads().unwrap(), b.heads().unwrap());
+        assert_eq!(a.heads().unwrap()[0].data["deleted"], deleted);
+    }
+    b.download_pdf(&digest(PDF)).unwrap();
+    assert_eq!(b.read_pdf(&digest(PDF)).unwrap(), PDF);
+}

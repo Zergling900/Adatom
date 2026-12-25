@@ -2,7 +2,7 @@ import { Cite, plugins, type CSL, type CSLType } from "@citation-js/core";
 import "@citation-js/plugin-bibtex";
 import "@citation-js/plugin-csl";
 import "@citation-js/plugin-ris";
-import { blank, doi, type Paper } from "./model.ts";
+import { blank, doi, validCiteKey, type Paper } from "./model.ts";
 
 plugins.config.get("@bibtex").format.useIdAsLabel = true;
 plugins.config.get("@bibtex").format.asciiOnly = false;
@@ -61,8 +61,7 @@ function texText(s: string) {
     .replace(/[\u0000-\u001f]/g, " ");
 }
 function bibRecord(p: Paper, format: "bibtex" | "biblatex") {
-  if (!/^[a-zA-Z0-9][a-zA-Z0-9_.:+-]{0,99}$/.test(p.citeKey))
-    throw Error("请检查引用键 " + p.citeKey);
+  if (!validCiteKey(p.citeKey)) throw Error("请检查引用键 " + p.citeKey);
   const q = { ...p, authors: p.authors.map(texText) };
   for (const k of [
     "title",
@@ -77,10 +76,54 @@ function bibRecord(p: Paper, format: "bibtex" | "biblatex") {
     q[k] = texText(p[k] || "");
   for (const k of ["url", "doi"] as const)
     q[k] = (p[k] || "").replace(/[\\{}\s]/g, encodeURIComponent);
-  return String(new Cite([toCSL(q)]).format(format)).replace(
+  const raw = String(new Cite([toCSL(q)]).format(format)).replace(
     /^(@[\w-]+\{)[^,]*,/,
     (_, start: string) => start + p.citeKey + ",",
   );
+  if (q.abstract && !/^\s*abstract\s*=/im.test(raw)) {
+    return raw.replace(
+      /,\s*\}\s*$/,
+      () => ",\n\tabstract = {" + q.abstract + "},\n}\n",
+    );
+  }
+  return raw;
+}
+
+// Use full IDs and a single physical line per RIS field. Raw metadata must
+// never introduce ER or TY tags, even when abstracts contain line breaks.
+function risRecord(p: Paper) {
+  const type: Record<string, string> = {
+    "article-journal": "JOUR",
+    "paper-conference": "CPAPER",
+    chapter: "CHAP",
+    book: "BOOK",
+    article: "UNPB",
+    webpage: "ELEC",
+    report: "RPRT",
+    thesis: "THES",
+  };
+  const lines: string[] = [];
+  function add(k: string, v: string) {
+    const value = (v || "").replace(/[\u0000-\u001f\s]+/g, " ").trim();
+    if (value) lines.push(k + "  - " + value);
+  }
+  add("TY", type[p.type] || "GEN");
+  add("ID", p.citeKey);
+  add("TI", p.title);
+  for (const name of p.authors) add("AU", name);
+  add("PY", p.year);
+  add("T2", p.journal);
+  add("VL", p.volume);
+  add("IS", p.issue);
+  const range = /^(\w+)\s*[-–—]\s*(\w+)$/.exec(p.pages);
+  add("SP", range ? range[1] : p.pages);
+  if (range) add("EP", range[2]);
+  add("PB", p.publisher);
+  add("DO", p.doi);
+  add("UR", p.url);
+  add("AB", p.abstract);
+  lines.push("ER  - ");
+  return lines.join("\r\n");
 }
 export function formatPapers(papers: Paper[], format: Format) {
   const used = new Set<string>();
@@ -94,8 +137,8 @@ export function formatPapers(papers: Paper[], format: Format) {
   if (format === "json") return JSON.stringify(data, null, 2);
   if (format === "bibtex" || format === "biblatex")
     return papers.map((p) => bibRecord(p, format)).join("\n");
+  if (format === "ris") return papers.map(risRecord).join("\r\n\r\n") + "\r\n";
   const cite = new Cite(data);
-  if (format === "ris") return String(cite.format(format));
   return String(
     cite.format("bibliography", {
       style: format,
@@ -122,7 +165,7 @@ export function fromCSL(c: CSL): Paper {
   p.publisher = String(c.publisher || "");
   p.url = String(c.URL || "");
   const key = String(c["citation-key"] || c.id || "");
-  if (/^[a-zA-Z0-9][a-zA-Z0-9_.:+-]{0,99}$/.test(key)) p.citeKey = key;
+  if (validCiteKey(key)) p.citeKey = key;
   return p;
 }
 export function importCitations(text: string) {
@@ -130,7 +173,48 @@ export function importCitations(text: string) {
   if (!/^(?:@|TY\s+-|\[|\{)/.test(trimmed))
     throw Error("请选择 BibTeX、RIS 或 CSL JSON");
   const parsed = /^[\[{]/.test(trimmed) ? JSON.parse(trimmed) : trimmed;
-  return (new Cite(parsed).data as CSL[]).map(fromCSL);
+  // The automatic BibLaTeX detector accepts at most 100 label characters.
+  // The actual parser can read longer, already existing keys unmodified.
+  const cite = trimmed.startsWith("@")
+    ? new Cite(parsed, {
+        forceType: "@biblatex/text",
+        generateGraph: false,
+        maxChainLength: 10,
+        strict: true,
+        target: "@csl/list+object",
+      })
+    : new Cite(parsed);
+  const papers = (cite.data as CSL[]).map(fromCSL);
+  if (/^TY\s+-/.test(trimmed)) {
+    // RIS types differ in whether Citation.js maps T2/PB/AB to CSL.
+    // Keep original text for fields explicitly present in the source.
+    const entries = trimmed.split(/(?=^TY\s+-)/m);
+    if (entries.length !== papers.length)
+      throw Error("RIS 条目数量不一致，请检查文件");
+    entries.forEach((entry, i) => {
+      const fields = new Map<string, string>();
+      let prev = "";
+      for (const line of entry.split(/\r?\n/)) {
+        const field = /^([A-Z][A-Z0-9])\s{2}-\s?(.*)$/.exec(line);
+        if (field) {
+          prev = field[1];
+          fields.set(prev, field[2].trim());
+        } else if (prev && line.trim()) {
+          fields.set(prev, fields.get(prev) + " " + line.trim());
+        }
+      }
+      const p = papers[i];
+      p.publisher = fields.get("PB") || p.publisher;
+      p.journal =
+        fields.get("JF") || fields.get("JO") || fields.get("T2") || p.journal;
+      p.abstract = fields.get("AB") || fields.get("N2") || p.abstract;
+      p.url = fields.get("UR") || p.url;
+      const key = fields.get("ID");
+      if (key && validCiteKey(key)) p.citeKey = key;
+      if (fields.get("TY") === "UNPB") p.type = "article";
+    });
+  }
+  return papers;
 }
 export function fromCrossref(input: Record<string, unknown>) {
   const first = (key: string) =>

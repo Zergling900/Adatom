@@ -23,6 +23,7 @@ import type {
 } from "pdfjs-dist";
 import { TextLayer } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { openPDF, readPDF, pageText } from "./pdf";
+import { pdfTerm, highlightText } from "./textMatch";
 import {
   api,
   copyText,
@@ -44,6 +45,7 @@ export interface Jump {
   hash: string;
   page: number;
   rects?: Rect[];
+  text?: string;
 }
 interface ReaderProps {
   article: Article;
@@ -325,7 +327,8 @@ export function Reader({
     };
   }, [page, hash, view, onSelection]);
   useEffect(() => {
-    if (!pdf || !find || !term.trim()) {
+    const needle = pdfTerm(term);
+    if (!pdf || !find || !needle) {
       hits([]);
       busy(false);
       look(false);
@@ -339,13 +342,7 @@ export function Reader({
         for (let n = 1; n <= pdf.numPages; n++) {
           if (stopped) return;
           const text = await pageText(pdf, n);
-          if (
-            text
-              .toLowerCase()
-              .replace(/\s+/g, " ")
-              .includes(term.trim().toLowerCase())
-          )
-            numbers.push(n);
+          if (pdfTerm(text).includes(needle)) numbers.push(n);
         }
         if (!stopped) {
           hits(numbers);
@@ -364,14 +361,15 @@ export function Reader({
     };
   }, [pdf, find, term, editor.notice]);
   useEffect(() => {
-    if (!view || !find || !term.trim()) return;
-    const spans = surface.current?.querySelectorAll(".textLayer span");
-    spans?.forEach((s) => {
-      if (s.textContent?.toLowerCase().includes(term.toLowerCase()))
-        s.classList.add("found");
-    });
-    return () => spans?.forEach((s) => s.classList.remove("found"));
-  }, [view, term, find]);
+    if (!view || !surface.current) return;
+    const queries = find
+      ? [term]
+      : jump?.page === page && jump.text
+        ? Array.from(jump.text.matchAll(/【([^】]+)】/g), (m) => m[1])
+        : [];
+    if (!queries.some((q) => q.trim())) return;
+    return highlightText(surface.current, queries, scroll.current);
+  }, [view, term, find, jump, page]);
 
   function add(style: Mark["style"]) {
     if (!clip) return;
@@ -440,7 +438,7 @@ export function Reader({
         <button title="旋转 90°" onClick={() => rotate((rotation + 90) % 360)}>
           <RotateCw />
         </button>
-        <button title="页内查找" onClick={() => toggleFind(!find)}>
+        <button title="文内查找" onClick={() => toggleFind(!find)}>
           <Search />
         </button>
         <span className="spacer" />
@@ -467,7 +465,7 @@ export function Reader({
               if (e.key === "Escape") toggleFind(false);
             }}
           />
-          <small>
+          <small role="status" aria-label="匹配页数">
             {finding ? "搜索中…" : looked ? results.length + " 页匹配" : ""}
           </small>
           <button

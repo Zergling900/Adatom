@@ -3,15 +3,32 @@
 use anyhow::{Context, Result, bail, ensure};
 use reqwest::Url;
 use serde_json::{Value, json};
-use std::{
-    io::{Read, Write},
-    time::Duration,
-};
+use std::{io::Read, time::Duration};
+
+use std::sync::atomic::{AtomicU32, Ordering};
+
+#[derive(Default)]
+pub struct Allowance(AtomicU32);
+impl Allowance {
+    pub fn set_or_read(&self, n: Option<u32>) -> Result<u32> {
+        if let Some(n) = n {
+            ensure!(n <= 100, "会话额度不得超过 100 次");
+            self.0.store(n, Ordering::Release);
+        }
+        Ok(self.0.load(Ordering::Acquire))
+    }
+    pub fn consume(&self) -> Result<()> {
+        self.0
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |n| n.checked_sub(1))
+            .map_err(|_| anyhow::anyhow!("本次启动的外部 API 次数已用完，请在模型设置调整"))?;
+        Ok(())
+    }
+}
 
 #[cfg(target_os = "macos")]
 fn apple(payload: &Value) -> Result<Value> {
     use std::{
-        io::{Seek, SeekFrom},
+        io::{Seek, SeekFrom, Write},
         process::{Command, Stdio},
     };
     use wait_timeout::ChildExt;
@@ -106,6 +123,7 @@ pub fn model(request: Value) -> Result<Value> {
     let mut builder = reqwest::blocking::Client::builder()
         .timeout(Duration::from_secs(150))
         .connect_timeout(Duration::from_secs(8))
+        .retry(reqwest::retry::never())
         .redirect(reqwest::redirect::Policy::none());
     if !remote {
         builder = builder.no_proxy();
@@ -155,6 +173,16 @@ pub fn model(request: Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn allowance_is_explicit_and_never_wraps() {
+        let a = Allowance::default();
+        assert!(a.consume().is_err());
+        assert!(a.set_or_read(Some(101)).is_err());
+        assert_eq!(a.set_or_read(Some(1)).unwrap(), 1);
+        a.consume().unwrap();
+        assert!(a.consume().is_err());
+        assert_eq!(a.set_or_read(None).unwrap(), 0);
+    }
     #[test]
     fn local_endpoint_is_loopback_only() {
         for s in [

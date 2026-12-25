@@ -1,3 +1,5 @@
+import { bindDevice } from "./localKeys";
+import { Profiles } from "./Profiles";
 import { Discovery } from "./Discovery";
 import {
   useResearch,
@@ -45,6 +47,7 @@ import {
 import { importPDF, indexPDF } from "./pdf";
 import {
   api,
+  blank,
   change,
   create,
   err,
@@ -102,7 +105,9 @@ function App() {
     );
   }, []);
   const refresh = useCallback(async () => {
-    update(await api<Snapshot>("snapshot"));
+    const data = await api<Snapshot>("snapshot");
+    bindDevice(data.device);
+    update(data);
     fail("");
   }, []);
   useEffect(() => {
@@ -141,7 +146,7 @@ function App() {
     () => visibleRows(snap?.revisions || []),
     [snap?.revisions],
   );
-  const engine = useResearch(rows, editor);
+  const engine = useResearch(rows, editor, snap?.device);
   const papers = rows.filter((r) => r.data.kind === "paper") as Article[];
   const projects = [
     ...new Set(
@@ -152,8 +157,10 @@ function App() {
   ];
   const activeTab = tabs.find((t) => t.hash === current);
   const active = papers.find((p) => p.doc === (activeTab?.doc || selected));
-  const choose = (article: Article, t?: Panel) => {
-    select(article.doc);
+  const collection = filter.key === "collection" ? filter.value : undefined;
+  const pendingIndexes = useRef(new Set<string>());
+  const choose = (article: Article | undefined, t?: Panel) => {
+    select(article?.doc || "");
     if (t) tab(t);
   };
   async function open(a: Article, hash: string, jump?: Jump) {
@@ -169,6 +176,13 @@ function App() {
       } finally {
         work("");
       }
+    }
+    if (!snap?.indexed.includes(hash) && !pendingIndexes.current.has(hash)) {
+      pendingIndexes.current.add(hash);
+      void indexPDF(hash)
+        .then(refresh)
+        .catch((e) => notice("已打开 PDF，建立全文索引失败 · " + err(e), true))
+        .finally(() => pendingIndexes.current.delete(hash));
     }
     const next = { doc: a.doc, hash, jump };
     setTabs((old) =>
@@ -246,7 +260,7 @@ function App() {
       for (const [i, f] of files.entries()) {
         work("正在导入与建立索引 · " + (i + 1) + " / " + files.length);
         try {
-          const r = await importPDF(f, id);
+          const r = await importPDF(f, id, collection);
           if (r.duplicate) dup++;
           else added++;
           if (!r.indexed) errors.push(f.name + "（已导入，未建索引）");
@@ -256,7 +270,10 @@ function App() {
         }
       }
       await refresh();
-      if (last && !id) fromLibrary(last);
+      if (last && !id) {
+        fromLibrary(last);
+        if (collection && !dup) setFilter(filter);
+      }
       notice(
         "新增 " +
           added +
@@ -494,6 +511,7 @@ function App() {
               />
             }
             article={active}
+            openHashes={tabs.map((t) => t.hash)}
             rows={rows}
             snap={snap}
             panel={panel}
@@ -538,7 +556,7 @@ function App() {
           close={close}
           onPDF={() => pick()}
           onNew={(lookup) => show({ type: "edit", lookup })}
-          collection={filter.key === "collection" ? filter.value : undefined}
+          collection={collection}
         />
       )}
       {dialog?.type === "edit" && (
@@ -547,6 +565,11 @@ function App() {
           close={close}
           all={papers}
           article={dialog.article}
+          initial={
+            !dialog.article && collection
+              ? { ...blank(), collections: [collection] }
+              : undefined
+          }
           lookup={dialog.lookup}
           onSave={(id) => {
             if (!dialog.article) fromLibrary(id);
@@ -569,6 +592,11 @@ function App() {
       )}
       {dialog?.type === "semantic" && (
         <SemanticDialog
+          keyword={(q) => {
+            fromLibrary("");
+            setQuery(q);
+            close();
+          }}
           rows={rows}
           engine={engine}
           editor={editor}
@@ -633,6 +661,7 @@ function Settings({
         path: string;
         available: number;
         missing: number;
+        missingSources: number;
       } | null>(external ? "backupTo" : "backup");
       report(
         res
@@ -640,6 +669,8 @@ function Settings({
               res.available +
               " 份本地附件。未下载 " +
               res.missing +
+              " 份，源库缺少原件 " +
+              res.missingSources +
               " 份。备份位置 " +
               res.path
           : "已取消",
@@ -676,6 +707,7 @@ function Settings({
   return (
     <Modal title="文献库设置" close={close}>
       <div className="formBody">
+        <Profiles busy={busy} work={work} />
         <h3>本机存储</h3>
         <p>
           已保存 {snap.available.length} 份 PDF · 已索引 {snap.indexed.length}{" "}
@@ -694,8 +726,8 @@ function Settings({
         </button>
         <h3>独立备份</h3>
         <p>
-          保存文献库快照与本机已有的
-          PDF。未取得的原件无法备份。建议另存至外部硬盘。
+          保存未加密的文献库快照和本机
+          PDF。建议使用可信的加密硬盘。未取得的原件无法备份。
         </p>
         <div className="line">
           <button

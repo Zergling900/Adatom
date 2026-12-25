@@ -106,6 +106,10 @@ impl Store {
         check_pdf(data)?;
         let hash = digest(data);
         publish(&self.object(&hash), data)?;
+        self.db.execute(
+            "DELETE FROM preferences WHERE name=?",
+            [format!("cache/{hash}")],
+        )?;
         Ok(hash)
     }
 
@@ -211,7 +215,63 @@ impl Store {
             .collect::<rusqlite::Result<_>>()?)
     }
 
+    // unicode61 treats a continuous run of CJK characters as a single token.
+    // Use a literal character prefilter on the already indexed pages, then
+    // compare across arbitrary PDF text-run boundaries. No OCR or network.
+    fn search_cjk(&self, query: &str, anchor: char) -> Result<Vec<Value>> {
+        let words = query
+            .split_whitespace()
+            .take(10)
+            .map(|s| s.to_lowercase())
+            .collect::<Vec<_>>();
+        let focus = words
+            .iter()
+            .find(|s| s.contains(anchor))
+            .context("缺少查询词")?;
+        let mut stmt = self
+            .db
+            .prepare("SELECT hash,page,content FROM fulltext WHERE instr(content,?)>0")?;
+        let mut rows = stmt.query([anchor.to_string()])?;
+        let mut hits = Vec::new();
+        while let Some(row) = rows.next()? {
+            let raw: String = row.get(2)?;
+            let text = raw
+                .chars()
+                .filter(|ch| !ch.is_whitespace() && *ch != '\u{00ad}')
+                .collect::<String>();
+            let folded = text.to_lowercase();
+            if !words.iter().all(|s| folded.contains(s)) {
+                continue;
+            }
+            let start = folded.find(focus).unwrap();
+            let end = start + focus.len();
+            let mut before = folded[..start].chars().rev().take(24).collect::<Vec<_>>();
+            before.reverse();
+            let shown = format!(
+                "{}【{}】{}",
+                before.into_iter().collect::<String>(),
+                &folded[start..end],
+                folded[end..].chars().take(42).collect::<String>()
+            );
+            hits.push(
+                json!({"hash":row.get::<_,String>(0)?,"page":row.get::<_,u32>(1)?,"text":shown}),
+            );
+            if hits.len() == 250 {
+                break;
+            }
+        }
+        Ok(hits)
+    }
+
     pub fn search(&self, query: &str) -> Result<Vec<Value>> {
+        ensure!(
+            query.chars().count() <= 1024,
+            "全文查询请限制在 1024 字之内"
+        );
+        if let Some(anchor)=query.split_whitespace().take(10).flat_map(str::chars).find(|c|matches!(*c as u32,
+            0x3040..=0x30ff | 0x3400..=0x4dbf | 0x4e00..=0x9fff | 0xac00..=0xd7af | 0x20000..=0x323af)){
+            return self.search_cjk(query,anchor)
+        }
         let words = query
             .split_whitespace()
             .take(10)
