@@ -87,7 +87,40 @@ export type Vector = Base & {
   normalization: "l2";
   values: number[];
 };
-export type Item = Paper | Note | Intent | Mark | Summary | Vector;
+export type Subscription = Base & {
+  kind: "subscription";
+  provider: string;
+  query: string;
+  author: string;
+  journal: string;
+  feed: string;
+  days: number;
+  project: string;
+};
+export type Candidate = Base & {
+  kind: "candidate";
+  provider: string;
+  entry: Pick<
+    Paper,
+    | "title"
+    | "authors"
+    | "doi"
+    | "journal"
+    | "year"
+    | "abstract"
+    | "url"
+    | "type"
+  > &
+    Partial<Pick<Paper, "publisher" | "volume" | "pages" | "issue">>;
+  project: string;
+  state: "new" | "ignored" | "saved";
+  score: number;
+  reason: string;
+  explanation?: string;
+  discovered: number;
+};
+export type Item =
+  Subscription | Candidate | Paper | Note | Intent | Mark | Summary | Vector;
 export interface Row<T extends Item = Item> {
   doc: string;
   rev: string;
@@ -207,7 +240,7 @@ export function selectRows<K extends Item["kind"]>(
   >[];
 }
 export const err = (e: unknown) => (e instanceof Error ? e.message : String(e));
-export const yearLabel = (p: Paper) =>
+export const yearLabel = (p: Pick<Paper, "authors" | "year">) =>
   (p.authors[0]?.split(",")[0] || "未署名") +
   (p.authors.length > 1 ? " 等" : "") +
   (p.year ? " · " + p.year : "");

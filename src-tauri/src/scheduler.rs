@@ -16,6 +16,12 @@ impl Scheduler {
             start: Instant::now(),
         }
     }
+    pub fn set_idle(&mut self, minutes: u32) {
+        self.gate.set_idle_after(
+            Duration::from_secs(60 * minutes as u64),
+            self.start.elapsed(),
+        );
+    }
     fn begin(&mut self, signal: &str) -> Result<Option<Trigger>> {
         let now = self.start.elapsed();
         Ok(match signal {

@@ -37,6 +37,14 @@ impl Library {
 #[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
 enum Action {
     Snapshot,
+    Enabled,
+    Enable {
+        rev: String,
+        on: bool,
+    },
+    Discover {
+        manual: bool,
+    },
     Model {
         request: Value,
     },
@@ -109,10 +117,10 @@ impl Library {
             Action::SetIdle { minutes } => {
                 ensure!((1..=60).contains(&minutes), "无效闲置时长");
                 self.lock()?.set_preference("idle", &minutes.to_string())?;
-                *self
-                    .scheduler
+                self.scheduler
                     .lock()
-                    .map_err(|_| anyhow::anyhow!("同步调度不可用"))? = Scheduler::new(minutes);
+                    .map_err(|_| anyhow::anyhow!("同步调度不可用"))?
+                    .set_idle(minutes);
                 Ok(Value::Null)
             }
             Action::Disconnect => {
@@ -126,6 +134,25 @@ impl Library {
             Action::Sync { signal } => self.sync(&signal),
             Action::Model { request } => ai::model(request),
             Action::Pages { hash } => Ok(json!(self.lock()?.pages(&hash)?)),
+            Action::Enabled => Ok(json!(adatom_station::enabled(&*self.lock()?)?)),
+            Action::Enable { rev, on } => {
+                adatom_station::enable(&*self.lock()?, &rev, on)?;
+                Ok(Value::Null)
+            }
+            Action::Discover { manual } => {
+                let mut store = Store::open(self.base.join("libraries/local-v1"))?;
+                let r = adatom_station::discover(&mut store, manual)?;
+                if r.new_items > 0 && store.preference("folder")?.is_some() {
+                    // Discovery must not consume the device's next idle pass.
+                    // Failed publishes remain in the durable outbox for retry.
+                    if let Err(e) = store.sync_once() {
+                        let mut r = r;
+                        r.errors.push(format!("已保存到本机，发布待重试 · {e}"));
+                        return Ok(json!(r));
+                    }
+                }
+                Ok(json!(r))
+            }
             Action::Snapshot => self.lock()?.snapshot(),
             Action::Save { edits } => Ok(json!(self.lock()?.edit(edits)?)),
             Action::History { doc } => Ok(json!(self.lock()?.history(&doc)?)),
@@ -271,6 +298,26 @@ async fn import_pdf(state: State<'_, Library>, request: Request<'_>) -> Reply<Va
     .await
 }
 
+#[tauri::command]
+fn diagnostic(app: tauri::AppHandle, message: String) -> Reply<String> {
+    if !cfg!(debug_assertions)
+        || app.config().identifier != "io.github.zergling900.adatom.qa"
+        || std::env::var_os("ADATOM_TEST_HOME").is_none()
+    {
+        return Err("diagnostics disabled".into());
+    }
+    let phase =
+        std::env::var("ADATOM_DIAGNOSTIC").map_err(|_| "diagnostics disabled".to_string())?;
+    eprintln!("diagnostic {message}");
+    if message.starts_with("QA OK ") {
+        app.exit(0);
+    }
+    if message.starts_with("QA ERROR ") {
+        app.exit(1);
+    }
+    Ok(phase)
+}
+
 fn main() {
     tauri::Builder::default()
         .setup(|app| {
@@ -295,7 +342,9 @@ fn main() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![library, read_pdf, import_pdf])
+        .invoke_handler(tauri::generate_handler![
+            library, read_pdf, import_pdf, diagnostic
+        ])
         .run(tauri::generate_context!())
         .expect("could not start Adatom");
 }

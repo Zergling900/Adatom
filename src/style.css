@@ -1282,3 +1282,31 @@ footer span {
 .topRight {
   font-size: 13px;
 }
+.result {
+  padding: 13px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.result h3 {
+  font-size: 15px;
+}
+.result p,
+.result details,
+.subscription {
+  margin-block: 9px;
+}
+.result summary {
+  font-size: 12px;
+  color: var(--brand);
+}
+.subscription {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.subscription div {
+  flex: 1;
+}
+.subscription small {
+  display: block;
+}

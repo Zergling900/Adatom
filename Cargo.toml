@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/core", "crates/store", "src-tauri"]
+members = ["crates/core", "crates/store", "crates/station", "src-tauri"]
 resolver = "2"
 
 [profile.dev]

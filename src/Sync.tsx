@@ -38,10 +38,12 @@ export function SyncControl({ snap, editor }: Props) {
   const [agree, consent] = useState(false);
   const [history, view] = useState<Row[]>([]);
   const timer = useRef(0);
+  const trailing = useRef(0);
   const connected = !!snap.folder;
   const conflicts = groups(snap.revisions);
   async function dispatch(signal: string) {
     if (signal !== "input") set(true);
+    if (signal === "manual") window.clearTimeout(trailing.current);
     try {
       const result = await api<Wake>("sync", { signal });
       window.clearTimeout(timer.current);
@@ -67,21 +69,21 @@ export function SyncControl({ snap, editor }: Props) {
   useEffect(() => {
     if (!connected) return;
     void dispatch("open");
-    let trailing = 0;
+
     function activity(e: Event) {
       if (!e.isTrusted) return;
-      window.clearTimeout(trailing);
-      trailing = window.setTimeout(() => void dispatch("input"), 200);
+      window.clearTimeout(trailing.current);
+      trailing.current = window.setTimeout(() => void dispatch("input"), 200);
     }
     const events = ["keydown", "pointerdown", "wheel", "input"];
     for (const t of events)
       window.addEventListener(t, activity, { passive: true });
     return () => {
-      window.clearTimeout(trailing);
+      window.clearTimeout(trailing.current);
       window.clearTimeout(timer.current);
       for (const t of events) window.removeEventListener(t, activity);
     };
-  }, [snap.folder, snap.idleMinutes]);
+  }, [snap.folder]);
   async function run(op: string, args: object = {}) {
     set(true);
     fail("");
@@ -92,6 +94,7 @@ export function SyncControl({ snap, editor }: Props) {
         return;
       }
       await editor.refresh();
+      if (op === "setIdle") await dispatch("input");
       enter("");
       reveal("");
       consent(false);

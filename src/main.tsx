@@ -1,3 +1,4 @@
+import { Discovery } from "./Discovery";
 import {
   useResearch,
   ResearchPanel,
@@ -382,6 +383,7 @@ function App() {
             <ScanSearch />
             语义检索
           </button>
+          <Discovery editor={editor} rows={rows} />
           <SyncControl snap={snap} editor={editor} />
           <button
             title="文献库设置与备份"
@@ -682,3 +684,6 @@ function Settings({
   );
 }
 createRoot(document.getElementById("root")!).render(<App />);
+
+if (import.meta.env.VITE_ADATOM_QA === "1")
+  void import("./diagnostic").then((m) => m.diagnose());

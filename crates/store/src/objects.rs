@@ -160,6 +160,13 @@ impl Store {
         Ok(json!({"doc":rev.doc,"duplicate":false,"hash":hash}))
     }
 
+    pub fn pin_all(&self) -> Result<()> {
+        for hash in self.hashes(false)? {
+            self.pin(&hash, true)?;
+        }
+        Ok(())
+    }
+
     pub fn pin(&self, hash: &str, keep: bool) -> Result<()> {
         ensure!(valid_hash(hash), "无效附件");
         if keep {

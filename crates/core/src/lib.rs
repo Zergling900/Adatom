@@ -36,6 +36,13 @@ impl SyncGate {
         self.deadline = Some(now.saturating_add(self.idle_after));
     }
 
+    pub fn set_idle_after(&mut self, idle_after: Duration, now: Duration) {
+        self.idle_after = idle_after;
+        if self.deadline.is_some() {
+            self.user_input(now);
+        }
+    }
+
     pub fn manual(&mut self) -> Option<Trigger> {
         self.deadline = None;
         if self.active {
@@ -130,6 +137,17 @@ mod tests {
         assert_eq!(gate.timer(t(320)), None);
         assert_eq!(gate.finished(t(500)), Some(Idle));
         assert_eq!(gate.finished(t(900)), None);
+    }
+    #[test]
+    fn change_interval_during_sync_keeps_active_pass_and_edits() {
+        let mut gate = opened();
+        assert_eq!(gate.manual(), Some(Manual));
+        gate.user_input(t(4));
+        gate.set_idle_after(t(60), t(8));
+        assert_eq!(gate.finished(t(30)), None);
+        assert_eq!(gate.next_deadline(), Some(t(68)));
+        assert_eq!(gate.timer(t(68)), Some(Idle));
+        assert_eq!(gate.finished(t(80)), None);
     }
     #[test]
     fn only_the_active_device_is_rearmed() {

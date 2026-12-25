@@ -1,0 +1,36 @@
+// Dedicated debug build with VITE_ADATOM_QA=1. Runs the embedded diagnostic
+// twice, against an isolated disposable profile. No external browser driver.
+import { mkdtempSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { resolve, join } from "node:path";
+import { tmpdir } from "node:os";
+const root = mkdtempSync(join(tmpdir(), "adatom-selftest-"));
+const exe = resolve(
+  "target/debug/bundle/macos/Adatom QA.app/Contents/MacOS/adatom",
+);
+try {
+  const backup = process.env.ADATOM_TEST_BACKUP;
+  if (backup) {
+    const r = spawnSync(
+      resolve("target/debug/adatom-library"),
+      ["restore", backup, join(root, "libraries/local-v1")],
+      { encoding: "utf8" },
+    );
+    if (r.status !== 0) throw Error(r.stderr);
+  }
+  for (const phase of backup ? ["copy"] : ["first", "restart"]) {
+    const p = spawnSync(exe, [], {
+      env: { ...process.env, ADATOM_TEST_HOME: root, ADATOM_DIAGNOSTIC: phase },
+      encoding: "utf8",
+      timeout: 120000,
+      killSignal: "SIGKILL",
+    });
+    console.log(p.stderr.slice(-1800));
+    if (p.error || p.status !== 0 || !p.stderr.includes("QA OK " + phase))
+      throw Error(
+        "Embedded diagnostic failed: " + phase + " " + (p.error || p.status),
+      );
+  }
+} finally {
+  rmSync(root, { recursive: true, force: true });
+}
