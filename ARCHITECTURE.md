@@ -11,9 +11,9 @@ flowchart TD
     Store <--> Transfer
     Transfer <--> Folder[专用交换目录]
     Folder <-->|用户的同步客户端| Peer[其他终端或归档主机]
-    App --> Private[系统模型、本机 OCR 和 TeX]
+    App --> Private[系统翻译、系统模型、本机 OCR 和 TeX]
     App -->|选择目录和手动保存| Files[文件夹项目与只读数据]
-    App -->|显式启用| External[文献来源、外部模型和写作助手]
+    App -->|显式启用| External[文献来源、Google 翻译、外部模型和写作助手]
     Store --> Backup[独立快照]
     Store --> Table[所选数据摘录]
 ```
@@ -22,6 +22,7 @@ flowchart TD
 |---|---|
 | `src/main.tsx`、`Shelf`、`Inspector`、`Forms` | 本机库、筛选、编辑、导入和版本历史。记录保存携带预期的父修订 |
 | `src/Reader.tsx`、`pdf.ts`、`Recognition.tsx` | PDF.js 工作线程、视口变换、文本层、批注和本机 OCR。单页画布，换页取消旧渲染 |
+| `src/SelectionTranslation.tsx`、`PreviewSelection.tsx`、`translation.ts`、`src-tauri/src/translation.rs` | [划词翻译](docs/TRANSLATION.md)复用 PDF 文字层。自动请求只走本机，文献阅读器额外提供独立的手动 Google 请求。项目和排版预览只接收翻译目标、术语和本机开关 |
 | `src/EvidenceTable.tsx`、`observations.ts` | 将选段、笔记和引用联系到版本及页码，输出 Markdown、CSV 和 JSON |
 | `src/Research.tsx`、`semantic.ts`、`Discovery.tsx` | AI 输入范围和预算、证据定位、向量空间及发现收件箱 |
 | `src/Writer.tsx`、`useManuscript.ts` | CodeMirror 编辑、自动保存、冲突和本机草稿恢复、引用源及 PDF 预览 |

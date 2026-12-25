@@ -78,6 +78,8 @@ try {
         "project-small",
         "chapters",
         "reader",
+        "translation",
+        "project-translation",
         "narrow",
         "intent",
         "ai",

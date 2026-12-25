@@ -82,6 +82,10 @@ struct Problem: LocalizedError {
     }
 
     static func main() async {
+        if CommandLine.arguments.dropFirst().elementsEqual(["--translate"]) {
+            await translations()
+            return
+        }
         do {
             let r=try JSONDecoder().decode(Request.self,from:FileHandle.standardInput.readDataToEndOfFile())
             if r.op=="recognize" {try recognize(r);return}

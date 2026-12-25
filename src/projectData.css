@@ -233,9 +233,13 @@
   padding: 14px;
   background: #edf1ef;
 }
+.projectSheet {
+  position: relative;
+  margin: auto;
+}
 .projectPdf canvas {
   display: block;
-  margin: auto;
+  width: 100%;
   box-shadow: 0 1px 6px #072b1e22;
 }
 @container (max-width:530px) {

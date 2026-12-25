@@ -1,4 +1,5 @@
 import { localKey } from "./localKeys.ts";
+import { localTranslation } from "./translation.ts";
 import {
   api,
   create,
@@ -19,6 +20,7 @@ export type Config = {
   glossary: string;
   template: string;
   language: string;
+  autoTranslate: boolean;
   auto: boolean;
   embedding: string;
   embedVersion: string;
@@ -34,6 +36,7 @@ export const defaultConfig: Config = {
   template:
     "用中文分别列出研究问题、研究方法、模拟体系与关键参数、主要结果、物理机制、局限性。分子模拟请保留晶向、势函数、温度、入射能量、粒子数、时间步长和边界条件。仅写有证据的参数，缺项合并注明未报告。",
   language: "简体中文",
+  autoTranslate: true,
   auto: false,
   embedding: "nomic-embed-text",
   embedVersion: "",
@@ -368,6 +371,7 @@ export function translation(
   approved: boolean,
   article?: Article,
 ) {
+  if (c.provider === "apple") return localTranslation(text, c);
   return generate(
     c,
     rules +

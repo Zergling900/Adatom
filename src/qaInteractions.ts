@@ -138,7 +138,7 @@ export async function templatesCheck(papers: Article[]) {
     await trace("typeset " + name);
   }
 }
-// The fixture has exactly one line of black type on a white page. Compare
+// The top quarter has exactly one line of black type on white. Compare
 // its painted pixels with the text layer independently of saved highlights.
 function sampleInk(span: HTMLElement) {
   const canvas = document.querySelector<HTMLCanvasElement>(".paper canvas")!;
@@ -182,6 +182,43 @@ function sampleInk(span: HTMLElement) {
 function relative(rect: DOMRect) {
   const page = query(".paper")!.getBoundingClientRect();
   return [rect.left - page.left, rect.top - page.top, rect.width, rect.height];
+}
+async function selectSample(scope: string, text: string) {
+  const span = await until("selectable text in " + scope, () =>
+    [
+      ...document.querySelectorAll<HTMLElement>(scope + " .textLayer span"),
+    ].find(
+      (s) =>
+        s.firstChild?.nodeType === Node.TEXT_NODE &&
+        s.textContent?.includes(text),
+    ),
+  );
+  const start = span.textContent!.indexOf(text);
+  const range = document.createRange();
+  range.setStart(span.firstChild!, start);
+  range.setEnd(span.firstChild!, start + text.length);
+  if (range.getBoundingClientRect().height < 1) throw Error("empty text layer");
+  window.getSelection()!.removeAllRanges();
+  window.getSelection()!.addRange(range);
+  document.dispatchEvent(new Event("selectionchange"));
+}
+async function popupInView(area: string, selector: string) {
+  await until("translation beside selection in " + area, () => {
+    const bounds = query(area)?.getBoundingClientRect();
+    const box = query(selector)?.getBoundingClientRect();
+    const selection = window.getSelection();
+    if (!bounds || !box || !selection?.rangeCount) return false;
+    const text = selection.getRangeAt(0).getBoundingClientRect();
+    return (
+      box.width > 0 &&
+      box.left >= bounds.left - 1 &&
+      box.right <= bounds.right + 1 &&
+      box.top >= bounds.top - 1 &&
+      box.bottom <= bounds.bottom + 1 &&
+      (Math.abs(box.top - text.bottom - 10) < 2 ||
+        Math.abs(box.bottom - text.top + 10) < 2)
+    );
+  });
 }
 export async function interact() {
   const problems = new Set<string>();
@@ -343,6 +380,30 @@ export async function interact() {
   await click('button[title="关闭查找"]');
   await until("clear markers", () => !query(".paper .mark.found"));
   await trace("exact phrase overlay and removal");
+  if (navigator.userAgent.includes("Mac OS X")) {
+    await selectSample(".paper", "work function");
+    await until("inline work function", () =>
+      query(".clipBar .translatedLine")?.textContent?.includes("功函数"),
+    );
+    if (query(".googleSend"))
+      throw Error("no external service should be enabled");
+    if (import.meta.env.VITE_ADATOM_PORTABLE_QA !== "1") {
+      await selectSample(".paper", "The work function is 4.5 eV.");
+      await until(
+        "Apple inline selection",
+        () => {
+          const line = query(".clipBar .translatedLine")?.textContent;
+          return line?.includes("Apple 翻译") && line.includes("4.5");
+        },
+        20000,
+      );
+      await popupInView(".pageScroll", ".clipBar");
+      await shot("translation");
+    }
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    await until("translation dismissed", () => !query(".clipBar"));
+    await trace("local inline translation and dismissal");
+  }
   const span = await until("text span", () => query(".paper .textLayer span"));
   const range = document.createRange();
   range.setStart(span.firstChild!, 0);
@@ -379,13 +440,28 @@ export async function interact() {
     throw Error("text layer or saved rectangle out of tolerance");
   await click('button[title="旋转 90°"]');
   await click('button[title="放大"]');
-  await wait(320);
-  const rect = query(".mark.highlight")?.getBoundingClientRect();
-  if (!rect || rect.width < 2 || rect.height <= rect.width)
-    throw Error("rotation mismatch");
+  // Raster and text rendering finish independently of the controls. Check
+  // the painted mark at the requested zoom instead of sampling a blank frame.
+  await until("rotated annotation at 125%", () => {
+    const rect = query(".mark.highlight")?.getBoundingClientRect();
+    return (
+      query('.readerTools button[title="适应宽度"]')?.textContent === "125%" &&
+      rect &&
+      rect.width >= 2 &&
+      rect.height > rect.width
+    );
+  });
   await trace("annotation rotation + zoom");
   for (let i = 0; i < 3; i++) await click('button[title="旋转 90°"]');
   await click('button[title="适应宽度"]');
+  await until("restored annotation at 100%", () => {
+    const rect = query(".mark.highlight")?.getBoundingClientRect();
+    return (
+      !!rect &&
+      Math.abs(rect.width - saved[2]) < 2 &&
+      Math.abs(rect.height - saved[3]) < 2
+    );
+  });
   const root = query(".pageScroll")!;
   root.scrollTop = 0;
   await until(
@@ -464,7 +540,23 @@ export async function interact() {
       35000,
     );
     await until("notice dismissed", () => !query(".toast"));
+    await until(
+      "compiled PDF text layer",
+      () =>
+        query(".texPreview .textLayer span")?.getBoundingClientRect().height,
+    );
     await shot("editor");
+    await selectSample(".texPreview", "Manuscript");
+    await until(
+      "translation in compiled PDF",
+      () => query(".texPreview .translatedLine span")?.textContent,
+      20000,
+    );
+    await popupInView(".texScroll", ".texPreview .previewTranslation");
+    if (query(".texPreview .googleSend"))
+      throw Error("compiled PDF must be local");
+    await click('.texPreview button[title="关闭译文"]');
+    await trace("compiled PDF local selection");
     await button("定位", ".texPreview");
     await until("forward sync", () => query(".texDot"));
   } else {
@@ -866,7 +958,24 @@ export async function interact() {
     await until("project PDF", () =>
       query(".projectData .tableControls")?.textContent?.includes("1 / 2"),
     );
+    if (navigator.userAgent.includes("Mac OS X")) {
+      await selectSample(".projectPdf", "work function");
+      await until("local project translation", () =>
+        query(".projectData .translatedLine")?.textContent?.includes("功函数"),
+      );
+      if (query(".projectData .googleSend"))
+        throw Error("project must be local");
+      await popupInView(".projectPdf", ".projectData .previewTranslation");
+      await shot("project-translation");
+    }
     await click('.projectData button[title="下一页"]');
+    await until(
+      "page change clears translation",
+      () => !query(".projectData .translatedLine"),
+    );
+    await until("new project text layer", () =>
+      query(".projectPdf .textLayer span")?.textContent?.includes("page 2"),
+    );
     await chatMessage("请概括本页。");
     const payload = await until(
       "page 2 preview",

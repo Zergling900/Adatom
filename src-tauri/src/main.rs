@@ -9,6 +9,7 @@ mod qa;
 mod scheduler;
 #[cfg(feature = "qa-runner")]
 mod selftest;
+mod translation;
 mod workspace;
 mod writing;
 use adatom_store::{Edit, MAX_PDF, Store};
@@ -95,6 +96,12 @@ enum Action {
     Model {
         request: Value,
     },
+    TranslateApple {
+        request: translation::Selection,
+    },
+    TranslateGoogle {
+        request: translation::Google,
+    },
     OcrQueue,
     OcrResults {
         hash: String,
@@ -178,6 +185,14 @@ enum Action {
 }
 
 impl Library {
+    fn authorize_external(&self, doc: &str, revision: &str) -> Result<()> {
+        ensure!(
+            self.lock()?.permits_model(doc, revision)?,
+            "该文献仅限本机、已删除或版本有变，请重新检查"
+        );
+        self.allowance.consume()
+    }
+
     fn run(&self, action: Action) -> Result<Value> {
         match action {
             Action::Profiles => profiles::list(&self.base, &self.root),
@@ -242,13 +257,17 @@ impl Library {
                         .as_str()
                         .context("请在当前文献中确认外部请求")?;
                     let rev = request["revision"].as_str().context("请确认文献版本")?;
-                    ensure!(
-                        self.lock()?.permits_model(doc, rev)?,
-                        "该文献仅限本机、已删除或版本有变，请重新检查"
-                    );
-                    self.allowance.consume()?;
+                    self.authorize_external(doc, rev)?;
                 }
                 ai::model(request)
+            }
+            Action::TranslateApple { request } => request.translate(),
+            Action::TranslateGoogle { request } => {
+                ensure!(
+                    !cfg!(feature = "qa-runner"),
+                    "诊断版本禁止向 Google 发送文本"
+                );
+                request.translate(|doc, rev| self.authorize_external(doc, rev))
             }
             Action::OcrQueue => {
                 Ok(json!({"engine":ocr::engine(), "pages":self.lock()?.ocr_queue()?}))

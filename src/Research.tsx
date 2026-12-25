@@ -1,4 +1,9 @@
 import { localKey } from "./localKeys";
+import {
+  googleTranslation,
+  validProject,
+  type GoogleSession,
+} from "./translation";
 import { useEffect, useState, useRef } from "react";
 import {
   Search,
@@ -38,12 +43,37 @@ import {
 export function useResearch(rows: Row[], editor: Editor, device?: string) {
   const [config, update] = useState(readConfig);
   const [remaining, setRemaining] = useState(0);
+  // Google credentials never enter Config, prompt construction or storage.
+  const [google, setGoogle] = useState<GoogleSession>({
+    project: "",
+    token: "",
+  });
+  const querying = useRef(false);
+  async function translateWithGoogle(a: Article, text: string) {
+    if (querying.current) throw Error("Google 正在翻译，请稍候");
+    querying.current = true;
+    try {
+      return await googleTranslation(
+        text,
+        config.language,
+        a,
+        google,
+        remaining,
+      );
+    } finally {
+      await allowance().catch(() => setRemaining(0));
+      querying.current = false;
+    }
+  }
   async function allowance(remaining?: number) {
     const n = await api<number>("modelAllowance", { remaining });
     setRemaining(n);
   }
   useEffect(() => {
-    if (device) update(readConfig());
+    if (device) {
+      update(readConfig());
+      setGoogle({ project: "", token: "" });
+    }
   }, [device]);
   const [busy, work] = useState("");
   const [problem, fail] = useState("");
@@ -169,6 +199,9 @@ export function useResearch(rows: Row[], editor: Editor, device?: string) {
     autoState,
     remaining,
     allowance,
+    google,
+    setGoogle,
+    translateWithGoogle,
   };
 }
 type Engine = ReturnType<typeof useResearch>;
@@ -418,8 +451,25 @@ export function ModelDialog({
 }) {
   const [c, set] = useState(engine.config);
   const [remaining, setLimit] = useState(engine.remaining);
+  const [google, setGoogle] = useState(engine.google);
   const [info, report] = useState("");
   const remote = c.provider === "https";
+  const limit = (
+    <label>
+      本次启动剩余的外部 API 次数（0–100）
+      <input
+        type="number"
+        value={remaining}
+        min="0"
+        max="100"
+        onChange={(e) => setLimit(Number(e.target.value))}
+      />
+      <small>
+        Google
+        翻译与外部模型共享次数，失败也计一次。实际费用由服务商决定。写作助手独立计量。
+      </small>
+    </label>
+  );
   const text = (
     key: "base" | "token" | "model" | "version" | "embedding" | "embedVersion",
     label: string,
@@ -457,14 +507,16 @@ export function ModelDialog({
               });
             }}
           >
-            <option value="apple">Apple Foundation Models · 本机</option>
+            <option value="apple">Apple 翻译与本机摘要</option>
             <option value="local">本机 OpenAI 兼容服务 · Ollama 等</option>
             <option value="https">外部 HTTPS 兼容服务 · 每次确认</option>
           </select>
         </label>
         {c.provider === "apple" ? (
           <div className="line">
-            <small>需支持 Apple Intelligence 的 macOS 26 或以上版本</small>
+            <small>
+              翻译需要 macOS 26 及对应语言。生成摘要另需 Apple Intelligence。
+            </small>
             <button
               className="plain"
               onClick={() =>
@@ -475,7 +527,7 @@ export function ModelDialog({
                   .catch((e) => report(err(e)))
               }
             >
-              检查可用性
+              检查摘要模型
             </button>
           </div>
         ) : (
@@ -492,22 +544,7 @@ export function ModelDialog({
                 {text("embedVersion", "向量模型版本（检索必填）")}
               </div>
             )}
-            {remote && (
-              <label>
-                本次启动剩余的外部 API 次数（0–100）
-                <input
-                  type="number"
-                  value={remaining}
-                  min="0"
-                  max="100"
-                  onChange={(e) => setLimit(Number(e.target.value))}
-                />
-                <small>
-                  保存后生效，失败也计一次。按请求计数，实际费用由服务商决定。写作助手的
-                  CLI 用量独立。
-                </small>
-              </label>
-            )}
+            {remote && limit}
             {remote && (
               <p className="notice">
                 远端仅限单次翻译和作者摘要。自动任务已禁用。语义检索仍使用本机
@@ -528,8 +565,55 @@ export function ModelDialog({
             ))}
           </select>
         </label>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={c.autoTranslate}
+            onChange={(e) => set({ ...c, autoTranslate: e.target.checked })}
+          />
+          选中 PDF 文字时自动在本机翻译
+        </label>
+        <details className="googleOptions">
+          <summary>
+            Google 翻译 · 可选{engine.google.token ? "（本次会话）" : ""}
+          </summary>
+          <small>
+            仅在允许外发的文献中点击「发送至
+            Google」才会发送选段原文，可能计费。凭据只保留至退出。清空令牌即可停用。
+          </small>
+          <div className="line">
+            <label>
+              Google Cloud 项目 ID 或编号
+              <input
+                autoComplete="off"
+                spellCheck={false}
+                value={google.project}
+                onChange={(e) =>
+                  setGoogle({ project: e.target.value, token: "" })
+                }
+              />
+            </label>
+            <label>
+              OAuth 访问令牌
+              <input
+                type="password"
+                autoComplete="off"
+                spellCheck={false}
+                value={google.token}
+                onChange={(e) =>
+                  setGoogle({ ...google, token: e.target.value })
+                }
+              />
+            </label>
+          </div>
+          {!remote && limit}
+        </details>
         <label>
           术语表
+          <small>
+            英译简中内置 32 条材料学示例。每行填写「英文 =
+            中文」可补充或覆盖本机译法。
+          </small>
           <textarea
             rows={4}
             value={c.glossary}
@@ -571,16 +655,27 @@ export function ModelDialog({
           disabled={!!engine.busy}
           onClick={async () => {
             try {
+              const project = google.project.trim(),
+                token = google.token.trim();
               if (
-                remote &&
+                token &&
+                (!validProject(project) ||
+                  /[^!-~]/.test(token) ||
+                  token.length > 8192)
+              )
+                throw Error("请检查 Google Cloud 项目 ID 与访问令牌");
+              const external = remote || !!token;
+              if (
+                external &&
                 (!Number.isInteger(remaining) ||
                   remaining < 0 ||
                   remaining > 100)
               )
                 throw Error("请输入 0 到 100 的整数");
-              if (remote || engine.remaining)
-                await engine.allowance(remote ? remaining : 0);
+              if (external || engine.remaining)
+                await engine.allowance(external ? remaining : 0);
               engine.configure(c);
+              engine.setGoogle({ project, token });
               close();
             } catch (e) {
               report(err(e));

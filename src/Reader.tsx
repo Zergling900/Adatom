@@ -24,6 +24,11 @@ import type {
 import { TextLayer } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { openPDF, readPDF, pageText } from "./pdf";
 import { OcrPage, useRecognition } from "./Recognition";
+import {
+  SelectionTranslation,
+  useSelectionPosition,
+  type SendSelection,
+} from "./SelectionTranslation";
 import { pdfTerm, highlightText } from "./textMatch";
 import {
   api,
@@ -61,6 +66,7 @@ interface ReaderProps {
   cite: (clip: Partial<Clip>) => void;
   mark: (mark: Mark) => void;
   ai: () => void;
+  google?: SendSelection;
   onSelection: (clip?: Clip) => void;
 }
 
@@ -88,6 +94,7 @@ export function Reader({
   panel,
   togglePanel,
   ai,
+  google,
   onSelection,
 }: ReaderProps) {
   const [pdf, setPdf] = useState<PDFDocumentProxy>();
@@ -108,6 +115,7 @@ export function Reader({
   const recognized = ocr.find((row) => row.hash === hash && row.page === page);
   const surface = useRef<HTMLDivElement>(null),
     scroll = useRef<HTMLDivElement>(null);
+  const popup = useSelectionPosition(surface, clip);
   const position = useRef(jump ? 0 : progress?.position || 0);
   const loaded = useRef(false);
   const rendered = useRef(false);
@@ -191,6 +199,12 @@ export function Reader({
         e.target instanceof HTMLTextAreaElement
       )
         return;
+      if (e.key === "Escape") {
+        select(undefined);
+        onSelection(undefined);
+        window.getSelection()?.removeAllRanges();
+        toggleFind(false);
+      }
       if (e.key === "ArrowLeft" || e.key === "PageUp") {
         e.preventDefault();
         goto(page - 1);
@@ -206,7 +220,7 @@ export function Reader({
     }
     window.addEventListener("keydown", keys);
     return () => window.removeEventListener("keydown", keys);
-  }, [pdf, page]);
+  }, [pdf, page, onSelection]);
 
   useEffect(() => {
     if (!pdf || !width) return;
@@ -498,45 +512,74 @@ export function Reader({
         <OcrPage key={hash + page} row={recognized} notice={editor.notice} />
       )}
       {clip && (
-        <div className="clipBar" onMouseDown={(e) => e.preventDefault()}>
-          {["#ffd452", "#5cceac", "#ff967f", "#87b2ff"].map((c) => (
-            <button
-              key={c}
-              title={"颜色 " + c}
-              className={color === c ? "dot active" : "dot"}
-              style={{ background: c }}
-              onClick={() => pick(c)}
-            />
-          ))}
-          <button onClick={() => add("highlight")}>
-            <Highlighter />
-            高亮
-          </button>
-          <button onClick={() => add("underline")}>
-            <Underline />
-            划线
-          </button>
-          <button
-            title="复制选段"
-            onClick={() =>
-              copyText(clip.text)
-                .then(() => editor.notice("已复制"))
-                .catch((e) => editor.notice(err(e), true))
+        <div
+          className="clipBar"
+          ref={popup}
+          onMouseDown={(e) => e.preventDefault()}
+        >
+          <SelectionTranslation
+            key={article.rev}
+            text={clip.text}
+            google={
+              google &&
+              ((text) => {
+                const current = window.getSelection();
+                if (
+                  !current?.rangeCount ||
+                  current.isCollapsed ||
+                  !surface.current?.contains(current.anchorNode) ||
+                  !surface.current.contains(current.focusNode) ||
+                  current.toString().trim() !== text
+                )
+                  return Promise.reject(
+                    Error("选段已改变，请重新选择后再发送。"),
+                  );
+                return google(text);
+              })
             }
-          >
-            <Copy />
-          </button>
-          <button onClick={ai}>AI 翻译</button>
-          <button
-            title="取消选择"
-            onClick={() => {
-              select(undefined);
-              onSelection(undefined);
-              window.getSelection()?.removeAllRanges();
-            }}
-          >
-            <X />
-          </button>
+          />
+          <div className="clipActions">
+            {["#ffd452", "#5cceac", "#ff967f", "#87b2ff"].map((c) => (
+              <button
+                key={c}
+                title={"颜色 " + c}
+                className={color === c ? "dot active" : "dot"}
+                style={{ background: c }}
+                onClick={() => pick(c)}
+              />
+            ))}
+            <button onClick={() => add("highlight")}>
+              <Highlighter />
+              高亮
+            </button>
+            <button onClick={() => add("underline")}>
+              <Underline />
+              划线
+            </button>
+            <button
+              title="复制选段"
+              onClick={() =>
+                copyText(clip.text)
+                  .then(() => editor.notice("已复制"))
+                  .catch((e) => editor.notice(err(e), true))
+              }
+            >
+              <Copy />
+            </button>
+            <button onClick={ai} title="打开翻译和摘要侧栏">
+              更多
+            </button>
+            <button
+              title="取消选择"
+              onClick={() => {
+                select(undefined);
+                onSelection(undefined);
+                window.getSelection()?.removeAllRanges();
+              }}
+            >
+              <X />
+            </button>
+          </div>
         </div>
       )}
       <div

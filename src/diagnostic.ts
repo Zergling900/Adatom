@@ -275,7 +275,17 @@ export async function diagnose() {
         "The diffusion barrier is unknown.",
         false,
       );
-      await check("on-device generation", t.text.length > 0);
+      await check(
+        "on-device translation",
+        t.model.startsWith("Apple 翻译") && t.text.length > 0,
+      );
+      const word = await translation(defaultConfig, "apple", false);
+      await check("ordinary word on same helper", word.text.includes("苹果"));
+      const term = await translation(defaultConfig, "work function", false);
+      await check(
+        "direct term without model",
+        term.model === "本机术语" && term.text === "功函数",
+      );
       await addSamples(snap);
       const refreshed = await api<Snapshot>("snapshot");
       const synthetic = selectRows(refreshed.revisions, "paper").filter(

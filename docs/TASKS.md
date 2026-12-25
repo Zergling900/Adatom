@@ -19,6 +19,7 @@
 | 3.2 | 统一网盘目录、认证加密、独立镜像、断线、固定与缓存。未连接真实账号 | `folder.rs`、`verify_replica.rs` |
 | 4.1 | 本地策略、摘要与翻译、外发权限、预算、证据与缺项 | `semantic.ts`、`ai.rs`、`diagnostic.ts` |
 | 4.2 | 版本化向量、维度检查、跨端复用、关键词降级 | `semantic-check.mjs`、`verify_replica.rs --verify-reuse` |
+| 4.3 | [PDF 划词](TRANSLATION.md)、系统语言包、材料学示例与本机覆盖、按次 Google 对照 | `translation.test.mjs`、`translation.spec.tsx`、`translation.rs`、`qaInteractions.ts` |
 | 5.1 | 跨日期发现、去重与反馈、断线补跑、主机卷标和空间预检 | `crates/station`、`archive.rs`、`capacity.rs` |
 | 6.1 | 五套 TeX 模板、引用插入、编译与退出清理、SyncTeX、稿件恢复、助手协议、证据表和数据导出 | `writing.rs`、`scripts/test-tex-exit.swift`、`agents.rs`、`research.rs`、`evidence.test.mjs` |
 

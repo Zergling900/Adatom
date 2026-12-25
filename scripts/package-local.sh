@@ -35,7 +35,7 @@ codesign --verify --deep --strict "$work/unpack/Adatom.app"
 
 folder() {
   mkdir -p "$work/$1/docs"
-  cp docs/{STATION,SYNC_PROTOCOL,USER_GUIDE,RESEARCH_DATA,PROJECT_WORKSPACE,PORTABLE_BACKUP}.md "$work/$1/docs/"
+  cp docs/{STATION,SYNC_PROTOCOL,USER_GUIDE,TRANSLATION,RESEARCH_DATA,PROJECT_WORKSPACE,PORTABLE_BACKUP}.md "$work/$1/docs/"
   python3 - "$work/$1/docs" <<'PY'
 from pathlib import Path
 import re, sys

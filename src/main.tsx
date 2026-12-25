@@ -1,4 +1,5 @@
 import { bindDevice } from "./localKeys";
+import { SelectionContext } from "./SelectionTranslation";
 import { Backups } from "./Backups";
 import { Profiles } from "./Profiles";
 import { LibraryHealth } from "./LibraryHealth";
@@ -364,7 +365,7 @@ function App() {
         )}
       </div>
     );
-  return (
+  const view = (
     <div
       className="app"
       onDragOver={(e) => {
@@ -500,6 +501,14 @@ function App() {
               tab("ai");
               showSide(true);
             }}
+            google={
+              engine.google.token &&
+              engine.remaining > 0 &&
+              active.data.localOnly === false &&
+              !active.data.deleted
+                ? (text) => engine.translateWithGoogle(active, text)
+                : undefined
+            }
             onSelection={setSelection}
           />
         ) : (
@@ -684,6 +693,17 @@ function App() {
         </div>
       )}
     </div>
+  );
+  return (
+    <SelectionContext
+      value={{
+        language: engine.config.language,
+        glossary: engine.config.glossary,
+        autoTranslate: engine.config.autoTranslate,
+      }}
+    >
+      {view}
+    </SelectionContext>
   );
 }
 

@@ -36,6 +36,8 @@ pub async fn snapshot(app: &tauri::AppHandle, name: &str) -> Reply<()> {
             | "project-small"
             | "chapters"
             | "reader"
+            | "translation"
+            | "project-translation"
             | "narrow"
             | "intent"
             | "ai"

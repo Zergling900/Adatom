@@ -5,7 +5,11 @@ export function sample() {
     "<< /Type /Pages /Count 2 /Kids [3 0 R 5 0 R] >>",
   ];
   for (const n of [1, 2]) {
-    const text = "BT /F1 24 Tf 48 660 Td (Adatom sample page " + n + ") Tj ET";
+    const text =
+      "BT /F1 24 Tf 48 660 Td (Adatom sample page " +
+      n +
+      ") Tj ET" +
+      " BT /F1 18 Tf 48 458 Td (The work function is 4.5 eV.) Tj ET";
     objects.push(
       "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 512 720] /Resources << /Font << /F1 7 0 R >> >> /Contents " +
         (2 * n + 2) +

@@ -1205,7 +1205,8 @@ footer span {
   width: 100%;
   height: 100%;
 }
-.paper .textLayer {
+.paper .textLayer,
+.previewSelection .textLayer {
   --scale-round-x: 1px;
   --scale-round-y: 1px;
   font-kerning: none;
@@ -1227,14 +1228,127 @@ footer span {
 }
 .clipBar {
   position: absolute;
-  bottom: 24px;
+  bottom: auto;
+  transform: none;
+  left: 10px;
   width: max-content;
-  max-width: 98%;
-  gap: 8px;
-  padding: 8px 14px;
+  max-width: min(620px, calc(100% - 32px));
+  overflow: hidden;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  padding: 0;
+  box-shadow:
+    0 4px 24px #123b3433,
+    0 0 0 1px #17392f19;
 }
-.clipBar button:hover {
+.clipActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 7px 14px;
+}
+.clipActions button:hover {
   background: #ffffff23;
+}
+.googleOptions {
+  font-size: 13px;
+}
+.googleOptions > summary {
+  color: var(--brand);
+  cursor: pointer;
+}
+.googleOptions > :not(summary) {
+  margin-top: 9px;
+}
+.googleOptions > small {
+  display: block;
+  color: var(--muted);
+}
+.previewSelection {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.projectData,
+.texPreview {
+  position: relative;
+}
+.previewTranslation {
+  position: absolute;
+  z-index: 5;
+  left: 10px;
+  width: max-content;
+  max-width: min(580px, calc(100% - 24px));
+  overflow: hidden;
+  border-radius: 10px;
+  box-shadow:
+    0 4px 24px #123b3429,
+    0 0 0 1px #17392f19;
+}
+.previewTranslation:empty {
+  display: none;
+}
+.selectionTranslation {
+  background: white;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 12px;
+  color: var(--ink);
+  font-size: 14px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.translationContent {
+  flex: 1;
+  min-width: 0;
+  max-height: min(30vh, 216px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.translationContent small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.translatedLine {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  line-height: 1.65;
+}
+.translatedLine small {
+  font-size: 11px;
+  color: var(--brand);
+  white-space: nowrap;
+}
+.translatedLine span {
+  flex: 1;
+  white-space: pre-line;
+}
+.translatedLine + .translatedLine {
+  border-top: 1px solid var(--line);
+  margin-top: 6px;
+  padding-top: 6px;
+}
+.selectionTranslation button {
+  align-self: flex-start;
+  padding: 4px;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+.selectionTranslation button svg {
+  width: 15px;
+  height: 15px;
+}
+.selectionTranslation .googleSend {
+  font-size: 12px;
+  color: var(--brand);
+  background: var(--tint);
+  padding: 5px 8px;
 }
 .clipBar .dot {
   width: 15px;

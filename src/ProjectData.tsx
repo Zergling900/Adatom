@@ -25,6 +25,7 @@ import {
   latexTable,
 } from "./table";
 import { openPDF, pageText } from "./pdf";
+import { usePreviewSelection } from "./PreviewSelection";
 import { workbook } from "./workbook";
 import type { ProjectState } from "./useProject";
 import "./projectData.css";
@@ -573,6 +574,7 @@ function FilePDF({
   const canvas = useRef<HTMLCanvasElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const restore = useRef(position.pdf);
+  const selection = usePreviewSelection(pdf, page);
   const excerpt = async () => {
     if (!pdf) throw Error("请等 PDF 加载完成");
     const text = await pageText(pdf, page);
@@ -629,7 +631,7 @@ function FilePDF({
           throw Error("页面过大，请缩小");
         node.width = Math.round(viewport.width);
         node.height = Math.round(viewport.height);
-        const el = node.parentElement;
+        const el = node.closest<HTMLElement>(".projectPdf");
         if (el && restore.current?.page === page) {
           el.scrollTop = restore.current.top;
           el.scrollLeft = restore.current.left;
@@ -697,8 +699,12 @@ function FilePDF({
       </div>
       {issue && <div className="texWarn">{issue}</div>}
       <div className="projectPdf" ref={viewport}>
-        <canvas ref={canvas} style={{ width: 100 * zoom + "%" }} />
+        <div className="projectSheet" style={{ width: 100 * zoom + "%" }}>
+          <canvas ref={canvas} />
+          {selection.layer}
+        </div>
       </div>
+      {selection.result}
     </>
   );
 }

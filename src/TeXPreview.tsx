@@ -11,6 +11,7 @@ import {
 import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
 import { api, err } from "./model";
 import { openPDF } from "./pdf";
+import { usePreviewSelection } from "./PreviewSelection";
 import type { Build } from "./writing";
 
 export function TeXPreview({
@@ -38,6 +39,7 @@ export function TeXPreview({
   const root = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const dot = useRef<HTMLDivElement>(null);
+  const selection = usePreviewSelection(pdf, page);
   useEffect(() => {
     const observer = new ResizeObserver(([entry]) =>
       resize(entry.contentRect.width),
@@ -158,19 +160,21 @@ export function TeXPreview({
         </button>
       </div>
       <div className="texScroll" ref={root}>
-        <div className="texPage">
-          <canvas
-            ref={canvas}
-            title="双击预览回到源码"
-            onDoubleClick={(event) => {
-              const b = event.currentTarget.getBoundingClientRect();
-              void lookup({
-                page,
-                x: ((event.clientX - b.left) / b.width) * size.x,
-                y: ((event.clientY - b.top) / b.height) * size.y,
-              });
-            }}
-          />
+        <div
+          className="texPage"
+          title="划选文字翻译 · 双击预览回到源码"
+          onDoubleClick={(event) => {
+            window.getSelection()?.removeAllRanges();
+            const b = event.currentTarget.getBoundingClientRect();
+            void lookup({
+              page,
+              x: ((event.clientX - b.left) / b.width) * size.x,
+              y: ((event.clientY - b.top) / b.height) * size.y,
+            });
+          }}
+        >
+          <canvas ref={canvas} />
+          {selection.layer}
           {point && point.page === page && (
             <div
               className="texDot"
@@ -183,6 +187,7 @@ export function TeXPreview({
           )}
         </div>
       </div>
+      {selection.result}
       {problem ? (
         <p className="texWarn">{problem}</p>
       ) : stale ? (
