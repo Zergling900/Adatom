@@ -1,0 +1,50 @@
+use adatom_store::Store;
+use anyhow::{Context, Result, bail};
+use std::{env, path::Path};
+
+fn main() -> Result<()> {
+    let args: Vec<_> = env::args_os().skip(1).collect();
+    let command = args.first().and_then(|s| s.to_str()).unwrap_or_default();
+    let path = |i: usize| args.get(i).map(Path::new).context("缺少路径参数");
+    if command == "restore" {
+        return Store::restore(path(1)?, path(2)?);
+    }
+    if !matches!(
+        command,
+        "import-zotero" | "backup" | "check" | "objects" | "index"
+    ) {
+        bail!(
+            "adatom-library import-zotero LIBRARY ZOTERO | check LIBRARY | backup LIBRARY PARENT | restore BACKUP NEW_LIBRARY"
+        );
+    }
+    if command != "import-zotero" && !path(1)?.join("library.sqlite3").is_file() {
+        bail!("找不到文献库");
+    }
+    let mut store = Store::open(path(1)?)?;
+    match command {
+        "objects" => println!("{}", store.snapshot()?["available"]),
+        "index" => {
+            let (hash, pages): (String, Vec<String>) =
+                serde_json::from_reader(std::io::stdin().lock())?;
+            store.index_text(&hash, &pages)?;
+        }
+        "import-zotero" => println!(
+            "{}",
+            serde_json::to_string(&store.import_zotero(path(2)?)?)?
+        ),
+        "backup" => println!("{}", store.backup(path(2)?)?),
+        _ => {
+            let snapshot = store.snapshot()?;
+            for h in snapshot["available"].as_array().unwrap() {
+                store.read_pdf(h.as_str().unwrap())?;
+            }
+            println!(
+                "revisions={} verified={} pending={}",
+                snapshot["revisions"].as_array().unwrap().len(),
+                snapshot["available"].as_array().unwrap().len(),
+                snapshot["pending"]
+            );
+        }
+    }
+    Ok(())
+}

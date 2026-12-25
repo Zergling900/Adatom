@@ -1,7 +1,241 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use adatom_store::{Edit, MAX_PDF, Store};
+use anyhow::{Context, Result, ensure};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::{
+    fs,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+};
+use tauri::{
+    Manager, State,
+    ipc::{InvokeBody, Request, Response},
+};
+
+#[derive(Clone)]
+struct Library {
+    store: Arc<Mutex<Store>>,
+    home: PathBuf,
+    base: PathBuf,
+}
+
+impl Library {
+    fn lock(&self) -> Result<std::sync::MutexGuard<'_, Store>> {
+        self.store
+            .lock()
+            .map_err(|_| anyhow::anyhow!("文献库锁定失败，请重新启动"))
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
+enum Action {
+    Snapshot,
+    Save {
+        edits: Vec<Edit>,
+    },
+    History {
+        doc: String,
+    },
+    Progress {
+        hash: String,
+        page: u32,
+        zoom: u32,
+        position: f64,
+    },
+    Pin {
+        hash: String,
+        keep: bool,
+    },
+    Search {
+        query: String,
+    },
+    Index {
+        hash: String,
+        pages: Vec<String>,
+    },
+    Zotero,
+    Backup,
+    BackupTo,
+    Export {
+        name: String,
+        text: String,
+    },
+    Lookup {
+        doi: String,
+    },
+}
+
+impl Library {
+    fn run(&self, action: Action) -> Result<Value> {
+        match action {
+            Action::Snapshot => self.lock()?.snapshot(),
+            Action::Save { edits } => Ok(json!(self.lock()?.edit(edits)?)),
+            Action::History { doc } => Ok(json!(self.lock()?.history(&doc)?)),
+            Action::Progress {
+                hash,
+                page,
+                zoom,
+                position,
+            } => {
+                self.lock()?.progress(&hash, page, zoom, position)?;
+                Ok(Value::Null)
+            }
+            Action::Pin { hash, keep } => {
+                self.lock()?.pin(&hash, keep)?;
+                Ok(Value::Null)
+            }
+            Action::Search { query } => Ok(json!(self.lock()?.search(&query)?)),
+            Action::Index { hash, pages } => {
+                self.lock()?.index_text(&hash, &pages)?;
+                Ok(Value::Null)
+            }
+            Action::Zotero => Ok(json!(
+                self.lock()?.import_zotero(&self.home.join("Zotero"))?
+            )),
+            Action::Backup => self.lock()?.backup(&self.base.join("backups")),
+            Action::BackupTo => {
+                let Some(parent) = rfd::FileDialog::new()
+                    .set_title("选择备份存放目录")
+                    .pick_folder()
+                else {
+                    return Ok(Value::Null);
+                };
+                self.lock()?.backup(&parent)
+            }
+            Action::Export { name, text } => {
+                ensure!(
+                    !name.is_empty() && !name.contains(['/', '\\', ':']) && !name.starts_with('.'),
+                    "无效文件名"
+                );
+                let Some(path) = rfd::FileDialog::new().set_file_name(&name).save_file() else {
+                    return Ok(Value::Null);
+                };
+                ensure!(
+                    matches!(
+                        path.extension().and_then(|x| x.to_str()),
+                        Some("bib" | "ris" | "json" | "txt" | "md" | "tex" | "csv")
+                    ),
+                    "请保留导出文件的扩展名"
+                );
+                let parent = path.parent().context("无效路径")?;
+                let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
+                use std::io::Write;
+                tmp.write_all(text.as_bytes())?;
+                tmp.as_file().sync_all()?;
+                tmp.persist(&path)?;
+                Ok(json!(path))
+            }
+            Action::Lookup { doi } => lookup(&doi),
+        }
+    }
+}
+
+fn lookup(doi: &str) -> Result<Value> {
+    use std::{io::Read, time::Duration};
+    ensure!(
+        doi.starts_with("10.")
+            && doi.contains('/')
+            && doi.len() < 512
+            && !doi.contains(char::is_whitespace),
+        "请输入有效 DOI"
+    );
+    let mut url = reqwest::Url::parse("https://api.crossref.org/works")?;
+    url.path_segments_mut().unwrap().push(doi);
+    let client = reqwest::blocking::Client::builder()
+        .timeout(Duration::from_secs(18))
+        .redirect(reqwest::redirect::Policy::none())
+        .user_agent("Adatom/0.1")
+        .build()?;
+    let res = client.get(url).send().context("无法连接 Crossref")?;
+    ensure!(
+        res.status().is_success(),
+        "Crossref 查询失败（{}）",
+        res.status()
+    );
+    let mut response: Value = serde_json::from_reader(res.take(4 * 1024 * 1024))?;
+    ensure!(
+        response["message"]["DOI"]
+            .as_str()
+            .is_some_and(|s| s.eq_ignore_ascii_case(doi)),
+        "Crossref 返回的 DOI 不匹配"
+    );
+    Ok(response["message"].take())
+}
+
+type Reply<T> = std::result::Result<T, String>;
+async fn background<T: Send + 'static>(
+    job: impl FnOnce() -> Result<T> + Send + 'static,
+) -> Reply<T> {
+    tauri::async_runtime::spawn_blocking(job)
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+async fn library(state: State<'_, Library>, action: Action) -> Reply<Value> {
+    let lib = state.inner().clone();
+    background(move || lib.run(action)).await
+}
+
+#[tauri::command]
+async fn read_pdf(state: State<'_, Library>, hash: String) -> Reply<Response> {
+    let lib = state.inner().clone();
+    background(move || Ok(Response::new(lib.lock()?.read_pdf(&hash)?))).await
+}
+
+#[derive(Deserialize)]
+struct Upload {
+    name: String,
+    metadata: Value,
+    target: Option<String>,
+}
+
+#[tauri::command]
+async fn import_pdf(state: State<'_, Library>, request: Request<'_>) -> Reply<Value> {
+    let lib = state.inner().clone();
+    let InvokeBody::Raw(bytes) = request.body() else {
+        return Err("缺少 PDF 数据".into());
+    };
+    if bytes.len() < 4 || bytes.len() > MAX_PDF + 65540 {
+        return Err("文件太大或无效".into());
+    }
+    let n = u32::from_le_bytes(bytes[..4].try_into().unwrap()) as usize;
+    if n > 65536 || 4 + n >= bytes.len() {
+        return Err("文献信息无效".into());
+    }
+    let meta: Upload = serde_json::from_slice(&bytes[4..4 + n]).map_err(|e| e.to_string())?;
+    let data = bytes[4 + n..].to_vec();
+    background(move || {
+        lib.lock()?
+            .import_pdf(&data, &meta.name, meta.metadata, meta.target.as_deref())
+    })
+    .await
+}
+
 fn main() {
     tauri::Builder::default()
+        .setup(|app| {
+            let base = if cfg!(debug_assertions) {
+                std::env::var_os("ADATOM_TEST_HOME")
+                    .map(PathBuf::from)
+                    .unwrap_or(app.path().app_data_dir()?)
+            } else {
+                app.path().app_data_dir()?
+            };
+            fs::create_dir_all(&base)?;
+            let store = Store::open(base.join("libraries/local-v1"))?;
+            app.manage(Library {
+                store: Arc::new(Mutex::new(store)),
+                home: app.path().home_dir()?,
+                base,
+            });
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![library, read_pdf, import_pdf])
         .run(tauri::generate_context!())
         .expect("could not start Adatom");
 }

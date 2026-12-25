@@ -1,132 +1,620 @@
-import { useEffect, useRef, useState } from "react";
+import { useState, useRef, useEffect, useMemo, useCallback } from "react";
 import { createRoot } from "react-dom/client";
-import { getDocument, GlobalWorkerOptions, TextLayer } from "pdfjs-dist/legacy/build/pdf.mjs";
-import type { PDFDocumentProxy, PDFDocumentLoadingTask, RenderTask } from "pdfjs-dist";
-import workerUrl from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
+import {
+  BookOpen,
+  LibraryBig,
+  Settings2,
+  X,
+  Upload,
+  CheckCircle2,
+  AlertCircle,
+  HardDriveDownload,
+  FileSearch,
+  RefreshCw,
+} from "lucide-react";
 import "pdfjs-dist/web/pdf_viewer.css";
 import "./style.css";
 import mark from "./mark.svg";
+import { Shelf, all, type Filter } from "./Shelf";
+import { Inspector, type Panel, type Entry } from "./Inspector";
+import { Reader, type Jump } from "./Reader";
+import {
+  Modal,
+  DetailForm,
+  Metadata,
+  ImportDialog,
+  ExportDialog,
+} from "./Forms";
+import { importPDF, indexPDF } from "./pdf";
+import {
+  api,
+  change,
+  create,
+  err,
+  intent,
+  selectRows,
+  visibleRows,
+  type Article,
+  type Clip,
+  type Edit,
+  type Editor,
+  type Mark,
+  type Paper,
+  type Progress,
+  type Row,
+  type Snapshot,
+} from "./model";
+type Tab = { doc: string; hash: string; jump?: Jump };
+type Dialog =
+  | { type: "add" }
+  | { type: "settings" }
+  | { type: "edit"; article?: Article; lookup?: boolean }
+  | { type: "detail"; entry: Entry }
+  | { type: "export"; papers: Paper[] };
 
-GlobalWorkerOptions.workerSrc = workerUrl;
-
-function Page({ pdf, page, width }: { pdf: PDFDocumentProxy; page: number; width: number }) {
-  const surface = useRef<HTMLDivElement>(null);
-  const [error, setError] = useState("");
-  useEffect(() => {
-    const host = surface.current!;
-    let render: RenderTask | undefined;
-    let text: TextLayer | undefined;
-    let stale = false;
-    setError("");
-    async function draw() {
-      const sheet = await pdf.getPage(page);
-      if (stale) return;
-      const scale = width / sheet.getViewport({ scale: 1 }).width;
-      const viewport = sheet.getViewport({ scale });
-      const ratio = Math.min(window.devicePixelRatio || 1, 2,
-        Math.sqrt(12_000_000 / (viewport.width * viewport.height)));
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.ceil(viewport.width * ratio);
-      canvas.height = Math.ceil(viewport.height * ratio);
-      const layer = document.createElement("div");
-      layer.className = "textLayer";
-      host.style.setProperty("--scale-factor", String(scale));
-      host.style.setProperty("--total-scale-factor", String(scale * sheet.userUnit));
-      host.style.width = viewport.width + "px";
-      host.style.height = viewport.height + "px";
-      host.replaceChildren(canvas, layer);
-      render = sheet.render({ canvas, viewport, transform: [ratio, 0, 0, ratio, 0, 0] });
-      text = new TextLayer({ container: layer, viewport, textContentSource: sheet.streamTextContent() });
-      await Promise.all([render.promise, text.render()]);
-    }
-    draw().catch(() => {
-      if (!stale) setError("此页未能完整显示。请检查文件或尝试其他页面。");
-    });
-    return () => {
-      stale = true;
-      render?.cancel();
-      text?.cancel();
-      host.replaceChildren();
-    };
-  }, [pdf, page, width]);
-  return <>{error && <p role="alert">{error}</p>}<div className="paper" ref={surface} /></>;
-}
-
-function Reader() {
-  const [file, setFile] = useState<File>();
-  const [pdf, setPdf] = useState<PDFDocumentProxy>();
-  const [page, setPage] = useState(1);
-  const [zoom, setZoom] = useState(100);
-  const [error, setError] = useState("");
-  const [windowWidth, setWindowWidth] = useState(window.innerWidth);
-  const area = useRef<HTMLElement>(null);
-
-  useEffect(() => {
-    const resize = () => setWindowWidth(window.innerWidth);
-    window.addEventListener("resize", resize);
-    return () => window.removeEventListener("resize", resize);
+function App() {
+  const [snap, update] = useState<Snapshot>();
+  const [fatal, fail] = useState("");
+  const [filter, setFilter] = useState<Filter>(all);
+  const [query, setQuery] = useState("");
+  const [selected, select] = useState("");
+  const [tabs, setTabs] = useState<Tab[]>([]);
+  const [current, activate] = useState("");
+  const [panel, tab] = useState<Panel>("info");
+  const [side, showSide] = useState(true);
+  const [dialog, show] = useState<Dialog>();
+  const [msg, tell] = useState<{ text: string; error: boolean }>();
+  const [busy, work] = useState("");
+  const [drag, drop] = useState(false);
+  const [, setSelection] = useState<Clip>();
+  const picker = useRef<HTMLInputElement>(null);
+  const target = useRef<string | undefined>(undefined);
+  const timer = useRef(0);
+  const notice = useCallback((text: string, error = false) => {
+    window.clearTimeout(timer.current);
+    tell({ text, error });
+    timer.current = window.setTimeout(
+      () => tell(undefined),
+      error ? 9000 : 3500,
+    );
+  }, []);
+  const refresh = useCallback(async () => {
+    update(await api<Snapshot>("snapshot"));
+    fail("");
   }, []);
   useEffect(() => {
-    area.current?.scrollTo(0, 0);
-  }, [file, page]);
-  useEffect(() => {
-    if (!file) return;
-    let task: PDFDocumentLoadingTask | undefined;
-    let stale = false;
-    file.arrayBuffer().then(async data => {
-      if (stale) return;
-      task = getDocument({ data, useWasm: false, useSystemFonts: true });
-      const doc = await task.promise;
-      if (!stale) setPdf(doc);
-    }).catch(() => {
-      if (!stale) setError("无法打开，请选择未加密且完整的 PDF。");
-    });
-    return () => {
-      stale = true;
-      void task?.destroy();
-    };
-  }, [file]);
-
-  function open(next?: File) {
-    setPdf(undefined);
-    setError("");
-    setPage(1);
-    setZoom(100);
-    setFile(next);
+    refresh().catch((e) => fail(err(e)));
+  }, [refresh]);
+  const save = useCallback(
+    async (edits: Edit[], message?: string) => {
+      try {
+        const saved = await api<Row[]>("save", { edits });
+        const changed = new Set(saved.map((r) => r.doc));
+        update(
+          (s) =>
+            s && {
+              ...s,
+              revisions: [
+                ...s.revisions.filter((r) => !changed.has(r.doc)),
+                ...saved,
+              ],
+              pending: s.pending + saved.length,
+            },
+        );
+        if (message) notice(message);
+        return saved;
+      } catch (e) {
+        notice(err(e), true);
+        throw e;
+      }
+    },
+    [notice],
+  );
+  const editor: Editor = useMemo(
+    () => ({ save, refresh, notice }),
+    [save, refresh, notice],
+  );
+  const rows = useMemo(
+    () => visibleRows(snap?.revisions || []),
+    [snap?.revisions],
+  );
+  const papers = rows.filter((r) => r.data.kind === "paper") as Article[];
+  const projects = [
+    ...new Set(
+      selectRows(rows, "intent")
+        .map((r) => r.data.project)
+        .filter(Boolean),
+    ),
+  ];
+  const activeTab = tabs.find((t) => t.hash === current);
+  const active = papers.find((p) => p.doc === (activeTab?.doc || selected));
+  const choose = (article: Article, t?: Panel) => {
+    select(article.doc);
+    if (t) tab(t);
+  };
+  function open(a: Article, hash: string, jump?: Jump) {
+    if (!snap?.available.includes(hash)) {
+      notice("本机缺少对应 PDF", true);
+      return;
+    }
+    const next = { doc: a.doc, hash, jump };
+    setTabs((old) =>
+      old.some((t) => t.hash === hash)
+        ? old.map((t) => (t.hash === hash ? next : t))
+        : [...old, next],
+    );
+    activate(hash);
+    select(a.doc);
+    if (a.data.status === "unread" && !a.data.deleted)
+      void save([change(a, { status: "reading" })]).catch(() => {});
   }
-  const picker = <label className="open">打开本地 PDF
-    <input type="file" accept="application/pdf,.pdf" onChange={e => {
-      const next = e.target.files?.[0];
-      e.target.value = "";
-      if (next) open(next);
-    }} />
-  </label>;
-  return <>
-    <header>
-      <img src={mark} alt="" width="35" height="35" /><strong>Adatom</strong>
-      <small>阅读器验证版</small>
-      <span className="name" title={file?.name}>{file?.name}</span>
-      {file && <><button onClick={() => open()}>关闭</button>{picker}</>}
-    </header>
-    {pdf && <nav aria-label="阅读工具">
-      <button disabled={page <= 1} onClick={() => setPage(page - 1)}>上一页</button>
-      <span>{page} / {pdf.numPages}</span>
-      <button disabled={page >= pdf.numPages} onClick={() => setPage(page + 1)}>下一页</button>
-      <i />
-      <button aria-label="缩小" disabled={zoom <= 50} onClick={() => setZoom(zoom - 25)}>−</button>
-      <button title="恢复默认宽度" onClick={() => setZoom(100)}>{zoom}%</button>
-      <button aria-label="放大" disabled={zoom >= 200} onClick={() => setZoom(zoom + 25)}>+</button>
-    </nav>}
-    <main ref={area}>
-      {!file ? <section>
-        <img src={mark} alt="" width="76" height="76" />
-        <h1>打开一篇论文</h1>
-        <p>检查分页、缩放和文字选择。文件只在本机打开，关闭后不保留。</p>
-        {picker}
-      </section> : pdf ?
-        <Page pdf={pdf} page={page} width={Math.min(880, Math.max(320, windowWidth - 72)) * zoom / 100} /> :
-        <p role="status">{error || "正在读取…"}</p>}
-    </main>
-  </>;
+  function switchTo(hash: string) {
+    activate(hash);
+    setTabs((ts) =>
+      ts.map((t) => (t.hash === hash ? { ...t, jump: undefined } : t)),
+    );
+  }
+  function closeTab(hash: string) {
+    const index = tabs.findIndex((t) => t.hash === hash);
+    const left = tabs.filter((t) => t.hash !== hash);
+    setTabs(left);
+    if (hash === current)
+      switchTo(left[index - 1]?.hash || left[index]?.hash || "");
+  }
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if ((!e.metaKey && !e.ctrlKey) || document.querySelector("dialog[open]"))
+        return;
+      if (e.key === "o") {
+        e.preventDefault();
+        show({ type: "add" });
+      }
+      if (e.key === "1") {
+        e.preventDefault();
+        activate("");
+      }
+      if (e.key === ",") {
+        e.preventDefault();
+        show({ type: "settings" });
+      }
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, []);
+  function remember(value: Progress) {
+    update(
+      (s) =>
+        s && {
+          ...s,
+          progress: [value, ...s.progress.filter((p) => p.hash !== value.hash)],
+        },
+    );
+  }
+  function pick(id?: string) {
+    target.current = id;
+    show(undefined);
+    picker.current?.click();
+  }
+  function fromLibrary(id: string) {
+    setFilter(all);
+    setQuery("");
+    activate("");
+    select(id);
+    tab("info");
+    showSide(true);
+  }
+  async function upload(files: File[], id?: string) {
+    if (busy || !files.length) return;
+    let added = 0,
+      dup = 0,
+      last = "",
+      errors: string[] = [];
+    try {
+      for (const [i, f] of files.entries()) {
+        work("正在导入与建立索引 · " + (i + 1) + " / " + files.length);
+        try {
+          const r = await importPDF(f, id);
+          if (r.duplicate) dup++;
+          else added++;
+          if (!r.indexed) errors.push(f.name + "（已导入，未建索引）");
+          last = r.doc;
+        } catch (e) {
+          errors.push(f.name + " · " + err(e));
+        }
+      }
+      await refresh();
+      if (last && !id) fromLibrary(last);
+      notice(
+        "新增 " +
+          added +
+          " 份，重复 " +
+          dup +
+          " 份" +
+          (errors.length
+            ? "，异常 " +
+              errors.length +
+              " 份 · " +
+              errors.slice(0, 2).join(" · ")
+            : ""),
+        errors.length > 0,
+      );
+    } catch (e) {
+      notice(err(e), true);
+    } finally {
+      work("");
+    }
+  }
+  async function cite(clip?: Partial<Clip>) {
+    if (!active) return;
+    try {
+      await save(
+        [create(intent(active.doc, clip))],
+        "已加入待引用，可在右侧补充项目",
+      );
+      tab("intents");
+      showSide(true);
+    } catch {
+      /* save reports errors */
+    }
+  }
+  function saveMark(data: Mark) {
+    void save([create(data)], "批注已保存")
+      .then(() => {
+        tab("notes");
+        showSide(true);
+      })
+      .catch(() => {});
+  }
+  function archive() {
+    if (!active) return;
+    void save(
+      [change(active, { deleted: !active.data.deleted })],
+      active.data.deleted ? "已恢复文献" : "已移至回收站，可在回收站恢复",
+    )
+      .then(() => {
+        setTabs((ts) => ts.filter((t) => t.doc !== active.doc));
+        activate("");
+        select("");
+      })
+      .catch(() => {});
+  }
+  const close = () => show(undefined);
+  if (!snap)
+    return (
+      <div className="boot">
+        <img width={62} src={mark} />
+        <h2>Adatom</h2>
+        <p>{fatal || "正在打开本地文献库…"}</p>
+        {fatal && (
+          <button
+            className="primary"
+            onClick={() => refresh().catch((e) => fail(err(e)))}
+          >
+            重试
+          </button>
+        )}
+      </div>
+    );
+  return (
+    <div
+      className="app"
+      onDragOver={(e) => {
+        e.preventDefault();
+        if (e.dataTransfer.types.includes("Files") && !busy) drop(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node)) drop(false);
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        drop(false);
+        if (!dialog) void upload(Array.from(e.dataTransfer.files));
+      }}
+    >
+      <input
+        ref={picker}
+        type="file"
+        hidden
+        multiple
+        accept=".pdf,application/pdf"
+        onChange={(e) => {
+          const files = Array.from(e.target.files || []);
+          e.target.value = "";
+          void upload(files, target.current);
+        }}
+      />
+      <header className="appHeader">
+        <button className="brand" onClick={() => activate("")}>
+          <img src={mark} width="30" alt="" />
+          <b>Adatom</b>
+        </button>
+        <div className="tabs">
+          <button
+            className={!current ? "active" : ""}
+            onClick={() => activate("")}
+          >
+            <LibraryBig />
+            文献库
+          </button>
+          {tabs.map((t) => {
+            const paper = papers.find((p) => p.doc === t.doc);
+            return (
+              <div
+                className={"docTab " + (t.hash === current ? "active" : "")}
+                key={t.hash}
+              >
+                <button
+                  title={paper?.data.title}
+                  onClick={() => switchTo(t.hash)}
+                >
+                  <BookOpen />
+                  <span>{paper?.data.title || "PDF"}</span>
+                </button>
+                <button title="关闭标签页" onClick={() => closeTab(t.hash)}>
+                  <X />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+        <div className="topRight">
+          <span className="local">
+            <i />
+            本地库
+          </span>
+          <button
+            title="文献库设置与备份"
+            aria-label="设置"
+            onClick={() => show({ type: "settings" })}
+          >
+            <Settings2 />
+          </button>
+        </div>
+      </header>
+      <div className="workspace">
+        {activeTab && active ? (
+          <Reader
+            key={activeTab.hash}
+            article={active}
+            hash={activeTab.hash}
+            progress={snap.progress.find((p) => p.hash === activeTab.hash)}
+            jump={activeTab.jump}
+            marks={selectRows(rows, "mark").filter(
+              (m) => m.data.paper === active.doc,
+            )}
+            panel={side}
+            togglePanel={() => showSide(!side)}
+            editor={editor}
+            remember={remember}
+            cite={cite}
+            mark={saveMark}
+            onSelection={setSelection}
+          />
+        ) : (
+          <Shelf
+            rows={rows}
+            snap={snap}
+            active={active}
+            choose={choose}
+            open={open}
+            editor={editor}
+            add={() => show({ type: "add" })}
+            exportRows={(list) =>
+              show({ type: "export", papers: list.map((a) => a.data) })
+            }
+            filter={filter}
+            setFilter={setFilter}
+            query={query}
+            setQuery={setQuery}
+            panel={side}
+            toggle={() => showSide(!side)}
+          />
+        )}
+        {side && active && (
+          <Inspector
+            article={active}
+            rows={rows}
+            snap={snap}
+            panel={panel}
+            tab={tab}
+            open={(h, j) => open(active, h, j)}
+            editor={editor}
+            edit={() => show({ type: "edit", article: active })}
+            detail={(entry) => show({ type: "detail", entry })}
+            cite={() =>
+              cite(
+                activeTab
+                  ? {
+                      hash: activeTab.hash,
+                      page:
+                        snap.progress.find((p) => p.hash === activeTab.hash)
+                          ?.page || 1,
+                    }
+                  : undefined,
+              )
+            }
+            attach={() => pick(active.doc)}
+            exportOne={() => show({ type: "export", papers: [active.data] })}
+            archive={archive}
+            project={(s) => {
+              activate("");
+              setFilter({ key: "project", value: s });
+              setQuery("");
+            }}
+          />
+        )}
+      </div>
+      {drag && (
+        <div className="drop">
+          <Upload />
+          松开鼠标，复制 PDF 到本地文献库
+        </div>
+      )}
+      {dialog?.type === "add" && (
+        <ImportDialog
+          all={papers}
+          editor={editor}
+          close={close}
+          onPDF={() => pick()}
+          onNew={(lookup) => show({ type: "edit", lookup })}
+          collection={filter.key === "collection" ? filter.value : undefined}
+        />
+      )}
+      {dialog?.type === "edit" && (
+        <Metadata
+          editor={editor}
+          close={close}
+          all={papers}
+          article={dialog.article}
+          lookup={dialog.lookup}
+          onSave={(id) => {
+            if (!dialog.article) fromLibrary(id);
+          }}
+        />
+      )}
+      {dialog?.type === "detail" && (
+        <DetailForm
+          editor={editor}
+          close={close}
+          entry={dialog.entry}
+          projects={projects}
+        />
+      )}
+      {dialog?.type === "export" && (
+        <ExportDialog editor={editor} close={close} papers={dialog.papers} />
+      )}
+      {dialog?.type === "settings" && (
+        <Settings snap={snap} editor={editor} close={close} />
+      )}
+      {(busy || msg) && (
+        <div
+          className={"toast " + (msg?.error && !busy ? "failure" : "")}
+          role="status"
+        >
+          {busy ? (
+            <RefreshCw className="spin" />
+          ) : msg?.error ? (
+            <AlertCircle />
+          ) : (
+            <CheckCircle2 />
+          )}
+          <span>{busy || msg?.text}</span>
+          {!busy && (
+            <button onClick={() => tell(undefined)}>
+              <X />
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
 }
-createRoot(document.getElementById("root")!).render(<Reader />);
+
+function Settings({
+  snap,
+  editor,
+  close,
+}: {
+  snap: Snapshot;
+  editor: Editor;
+  close: () => void;
+}) {
+  const [busy, work] = useState(false),
+    [result, report] = useState("");
+  async function backup(external: boolean) {
+    work(true);
+    report("正在创建一致性快照并校验附件…");
+    try {
+      const res = await api<{
+        path: string;
+        available: number;
+        missing: number;
+      } | null>(external ? "backupTo" : "backup");
+      report(
+        res
+          ? "已备份 " +
+              res.available +
+              " 份本地附件。未下载 " +
+              res.missing +
+              " 份。备份位置 " +
+              res.path
+          : "已取消",
+      );
+    } catch (e) {
+      report(err(e));
+    } finally {
+      work(false);
+    }
+  }
+  const remaining = snap.available.filter((h) => !snap.indexed.includes(h));
+  async function index() {
+    work(true);
+    let failed = 0;
+    try {
+      for (const [i, hash] of remaining.entries()) {
+        report("正在建立全文索引 " + (i + 1) + " / " + remaining.length);
+        try {
+          await indexPDF(hash);
+        } catch {
+          failed++;
+        }
+      }
+      await editor.refresh();
+      report(
+        "已完成 " + (remaining.length - failed) + " 份，失败 " + failed + " 份",
+      );
+    } catch (e) {
+      report(err(e));
+    } finally {
+      work(false);
+    }
+  }
+  return (
+    <Modal title="文献库设置" close={close}>
+      <div className="formBody">
+        <h3>本机存储</h3>
+        <p>
+          已保存 {snap.available.length} 份 PDF · 已索引 {snap.indexed.length}{" "}
+          份。书目、笔记与附件副本独立于 Zotero。
+        </p>
+        <button
+          className="plain"
+          disabled={busy || !remaining.length}
+          onClick={index}
+        >
+          <FileSearch />
+          补建全文索引（{remaining.length}）
+        </button>
+        <h3>独立备份</h3>
+        <p>
+          保存文献库快照与本机已有的
+          PDF。未取得的原件无法备份。建议另存至外部硬盘。
+        </p>
+        <div className="line">
+          <button
+            disabled={busy}
+            className="plain"
+            onClick={() => backup(false)}
+          >
+            <HardDriveDownload />
+            本机备份
+          </button>
+          <button
+            disabled={busy}
+            className="plain"
+            onClick={() => backup(true)}
+          >
+            备份到…
+          </button>
+        </div>
+        <p role="status">{result}</p>
+      </div>
+      <footer>
+        <button className="primary" onClick={close}>
+          完成
+        </button>
+      </footer>
+    </Modal>
+  );
+}
+createRoot(document.getElementById("root")!).render(<App />);

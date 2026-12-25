@@ -1,0 +1,153 @@
+use adatom_store::{Edit, Store, digest, uid};
+use serde_json::json;
+use std::fs;
+use tempfile::tempdir;
+
+const PDF: &[u8] = b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\nstartxref\n33\n%%EOF";
+
+#[test]
+fn reopen_and_recover_after_invalid_transaction() {
+    let dir = tempdir().unwrap();
+    let mut db = Store::open(dir.path()).unwrap();
+    let library = db.library_id().unwrap();
+    let device = db.device_id().unwrap();
+    let paper = Edit::new(json!({"kind":"paper","title":"A"}));
+    let id = paper.doc.clone();
+    let invalid = Edit::new(json!({"kind":"intent","paper":uid()}));
+    assert!(db.edit(vec![paper, invalid]).is_err());
+    assert!(db.heads().unwrap().is_empty());
+    assert_eq!(db.snapshot().unwrap()["pending"], 0);
+    db.edit(vec![
+        Edit {
+            doc: id.clone(),
+            parents: vec![],
+            data: json!({"kind":"paper","title":"A"}),
+        },
+        Edit::new(json!({"kind":"intent","paper":id,"project":"A","page":1})),
+        Edit::new(json!({"kind":"intent","paper":id,"project":"B","page":2})),
+    ])
+    .unwrap();
+    drop(db);
+    let db = Store::open(dir.path()).unwrap();
+    assert_eq!(db.library_id().unwrap(), library);
+    assert_eq!(db.device_id().unwrap(), device);
+    assert_eq!(db.heads().unwrap().len(), 3);
+    assert_eq!(db.snapshot().unwrap()["pending"], 3);
+}
+
+#[test]
+fn stale_edit_does_not_override_newer_data() {
+    let dir = tempdir().unwrap();
+    let mut db = Store::open(dir.path()).unwrap();
+    let r = db
+        .edit(vec![Edit::new(json!({"kind":"paper","title":"Initial"}))])
+        .unwrap()
+        .remove(0);
+    let edit = |name: &str| Edit {
+        doc: r.doc.clone(),
+        parents: vec![r.rev.clone()],
+        data: json!({"kind":"paper","title":name}),
+    };
+    db.edit(vec![edit("new")]).unwrap();
+    assert!(db.edit(vec![edit("stale")]).is_err());
+    assert_eq!(db.heads().unwrap()[0].data["title"], "new");
+    assert_eq!(db.history(&r.doc).unwrap().len(), 2);
+}
+
+#[test]
+fn object_integrity_dedup_index_and_progress() {
+    let dir = tempdir().unwrap();
+    let mut db = Store::open(dir.path()).unwrap();
+    let data = json!({"title":"Test","kind":"paper"});
+    assert!(db.import_pdf(b"not pdf", "x", data.clone(), None).is_err());
+    assert!(db.heads().unwrap().is_empty());
+    let a = db.import_pdf(PDF, "a.pdf", data.clone(), None).unwrap();
+    let b = db.import_pdf(PDF, "b.pdf", data, None).unwrap();
+    assert_eq!(b["duplicate"], true);
+    assert_eq!(a["doc"], b["doc"]);
+    assert_eq!(db.heads().unwrap().len(), 1);
+    let h = digest(PDF);
+    assert!(db.read_pdf("../../file").is_err());
+    assert_eq!(db.read_pdf(&h).unwrap(), PDF);
+    db.progress(&h, 3, 125, 0.33).unwrap();
+    db.index_text(&h, &["Test".into(), "Tungsten diffusion".into()])
+        .unwrap();
+    assert_eq!(db.search("tung diff").unwrap()[0]["page"], 2);
+    assert!(db.search("\" or 1=1 --").unwrap().is_empty());
+    assert_eq!(db.snapshot().unwrap()["progress"][0]["page"], 3);
+    fs::write(
+        dir.path()
+            .join("objects")
+            .join(&h[..2])
+            .join(format!("{h}.pdf")),
+        b"bad",
+    )
+    .unwrap();
+    assert!(db.read_pdf(&h).is_err());
+    assert!(
+        db.import_pdf(PDF, "new", json!({"title":"x"}), None)
+            .is_err()
+    );
+}
+
+#[test]
+fn disk_error_does_not_publish_record() {
+    let dir = tempdir().unwrap();
+    let mut db = Store::open(dir.path()).unwrap();
+    fs::write(
+        dir.path().join("objects").join(&digest(PDF)[..2]),
+        b"not a directory",
+    )
+    .unwrap();
+    assert!(
+        db.import_pdf(PDF, "file", json!({"title":"x"}), None)
+            .is_err()
+    );
+    assert!(db.heads().unwrap().is_empty());
+}
+
+#[test]
+fn unknown_schema_is_never_downgraded() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("library.sqlite3");
+    let db = rusqlite::Connection::open(&path).unwrap();
+    db.execute_batch("PRAGMA user_version=44;").unwrap();
+    drop(db);
+    let original = fs::read(&path).unwrap();
+    assert!(Store::open(dir.path()).is_err());
+    assert_eq!(fs::read(path).unwrap(), original);
+}
+
+#[test]
+fn backup_restore_changes_device_and_rejects_damage() {
+    let dir = tempdir().unwrap();
+    let mut db = Store::open(dir.path().join("a")).unwrap();
+    let doc = db
+        .import_pdf(PDF, "a.pdf", json!({"title":"Test"}), None)
+        .unwrap();
+    db.edit(vec![Edit::new(
+        json!({"kind":"note","paper":doc["doc"],"text":"hello"}),
+    )])
+    .unwrap();
+    db.set_preference("local", "device-specific").unwrap();
+    let backup = db.backup(dir.path()).unwrap();
+    let source = std::path::Path::new(backup["path"].as_str().unwrap());
+    let dest = dir.path().join("b");
+    Store::restore(source, &dest).unwrap();
+    let copy = Store::open(&dest).unwrap();
+    assert_eq!(copy.library_id().unwrap(), db.library_id().unwrap());
+    assert_ne!(copy.device_id().unwrap(), db.device_id().unwrap());
+    assert_eq!(copy.heads().unwrap(), db.heads().unwrap());
+    assert_eq!(copy.read_pdf(&digest(PDF)).unwrap(), PDF);
+    assert!(copy.preference("local").unwrap().is_none());
+    assert!(Store::restore(source, &dest).is_err());
+    fs::write(
+        source.join("objects").join(format!("{}.pdf", digest(PDF))),
+        b"x",
+    )
+    .unwrap();
+    let bad = dir.path().join("bad");
+    assert!(Store::restore(source, &bad).is_err());
+    assert!(!bad.exists());
+    assert_eq!(db.read_pdf(&digest(PDF)).unwrap(), PDF);
+}

@@ -1,0 +1,113 @@
+use super::*;
+use crate::objects::{checked_read, publish, valid_hash};
+use std::collections::BTreeMap;
+
+#[derive(Serialize, Deserialize)]
+struct Manifest {
+    version: u32,
+    library: String,
+    db_hash: String,
+    objects: BTreeMap<String, u64>,
+    missing: Vec<String>,
+}
+
+impl Store {
+    /// Backups have independent bytes, even if the original disk is later lost.
+    pub fn backup(&self, parent: &Path) -> Result<Value> {
+        fs::create_dir_all(parent)?;
+        let staging = tempfile::Builder::new()
+            .prefix(".adatom-")
+            .tempdir_in(parent)?;
+        let path = staging.path().join("library.sqlite3");
+        self.db
+            .backup("main", &path, None::<fn(rusqlite::backup::Progress)>)?;
+        let db = Connection::open(&path)?;
+        db.execute("DELETE FROM preferences", [])?;
+        db.execute_batch("VACUUM")?;
+        let snapshot = Store {
+            db,
+            root: self.root.clone(),
+        };
+        let mut manifest = Manifest {
+            version: 1,
+            library: snapshot.library_id()?,
+            db_hash: String::new(),
+            objects: BTreeMap::new(),
+            missing: vec![],
+        };
+        for hash in snapshot.hashes(true)? {
+            if snapshot.object(&hash).try_exists()? {
+                let data = snapshot.read_pdf(&hash)?;
+                publish(
+                    &staging.path().join("objects").join(format!("{hash}.pdf")),
+                    &data,
+                )?;
+                manifest.objects.insert(hash, data.len() as u64);
+            } else {
+                manifest.missing.push(hash);
+            }
+        }
+        drop(snapshot);
+        fs::File::open(&path)?.sync_all()?;
+        manifest.db_hash = digest(&fs::read(path)?);
+        publish(
+            &staging.path().join("manifest.json"),
+            &serde_json::to_vec_pretty(&manifest)?,
+        )?;
+        let final_dir = parent.join(format!("Adatom-{}-{}", now(), &uid()[..8]));
+        fs::rename(staging.path(), &final_dir)?;
+        Ok(
+            json!({"path":final_dir,"available":manifest.objects.len(),"missing":manifest.missing.len()}),
+        )
+    }
+
+    pub fn restore(source: &Path, dest: &Path) -> Result<()> {
+        ensure!(!dest.try_exists()?, "目标必须是全新路径，禁止覆盖已有库");
+        let parent = dest.parent().context("无效目标")?;
+        fs::create_dir_all(parent)?;
+        let tmp = tempfile::tempdir_in(parent)?;
+        let manifest: Manifest = serde_json::from_slice(&checked_read(
+            &source.join("manifest.json"),
+            16 * 1024 * 1024,
+        )?)?;
+        ensure!(manifest.version == 1, "不兼容的备份版本");
+        let db = checked_read(&source.join("library.sqlite3"), 2 * 1024 * 1024 * 1024)?;
+        ensure!(digest(&db) == manifest.db_hash, "备份数据库校验失败");
+        publish(&tmp.path().join("library.sqlite3"), &db)?;
+        {
+            let store = Store::open(tmp.path())?;
+            ensure!(store.library_id()? == manifest.library, "库标识不一致");
+            let check: String = store
+                .db
+                .query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
+            ensure!(
+                check == "ok" && !store.db.prepare("PRAGMA foreign_key_check")?.exists([])?,
+                "备份完整性检查失败"
+            );
+            for r in store.heads()? {
+                r.validate()?;
+            }
+            let mut expected = store.hashes(true)?;
+            for (hash, size) in &manifest.objects {
+                ensure!(valid_hash(hash) && expected.remove(hash), "备份清单异常");
+                let data =
+                    checked_read(&source.join("objects").join(format!("{hash}.pdf")), MAX_PDF)?;
+                ensure!(
+                    data.len() as u64 == *size && digest(&data) == *hash,
+                    "附件校验失败"
+                );
+                publish(&store.object(hash), &data)?;
+            }
+            ensure!(
+                expected.into_iter().collect::<Vec<_>>() == manifest.missing,
+                "附件清单不完整"
+            );
+            store
+                .db
+                .execute("UPDATE settings SET value=? WHERE name='device'", [uid()])?;
+        }
+        ensure!(!dest.try_exists()?, "目标已存在");
+        fs::rename(tmp.path(), dest)?;
+        Ok(())
+    }
+}
