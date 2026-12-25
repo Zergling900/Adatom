@@ -22,13 +22,15 @@ flowchart TD
 |---|---|
 | `src/main.tsx`、`Shelf`、`Inspector`、`Forms` | 本机库、筛选、编辑、导入和版本历史。记录保存携带预期的父修订 |
 | `src/Reader.tsx`、`pdf.ts`、`Recognition.tsx` | PDF.js 工作线程、视口变换、文本层、批注和本机 OCR。单页画布，换页取消旧渲染 |
-| `src/SelectionTranslation.tsx`、`PreviewSelection.tsx`、`translation.ts`、`src-tauri/src/translation.rs` | [划词翻译](docs/TRANSLATION.md)复用 PDF 文字层。自动请求只走本机，文献阅读器额外提供独立的手动 Google 请求。项目和排版预览只接收翻译目标、术语和本机开关 |
+| `src/SelectionTranslation.tsx`、`PreviewSelection.tsx`、`translation.ts`、`src-tauri/src/translation.rs` | [划词翻译](docs/TRANSLATION.md)复用 PDF 文字层。自动请求只走本机，文献阅读器额外提供独立的手动 Google 请求。运行时能力来自本机快照。缺组件时保留词典命中，系统错误暂停同一目标的自动请求 |
 | `src/EvidenceTable.tsx`、`observations.ts` | 将选段、笔记和引用联系到版本及页码，输出 Markdown、CSV 和 JSON |
 | `src/Research.tsx`、`semantic.ts`、`Discovery.tsx` | AI 输入范围和预算、证据定位、向量空间及发现收件箱 |
 | `src/Writer.tsx`、`useManuscript.ts` | CodeMirror 编辑、自动保存、冲突和本机草稿恢复、引用源及 PDF 预览 |
 | `src/useProject.ts`、`project.ts`、`src-tauri/src/workspace.rs` | 统一库内稿件和外部目录，后端持有当前目录标识，验证相对路径、链接和写入前版本。多层依赖图为排版建立源路径映射 |
 | `src/Explorer.tsx`、`TeXEditor.tsx`、`ProjectData.tsx` | 文件树、独立标签、编辑器状态、只读曲线、工作簿、图片和 PDF。`previewCache.ts` 按路径、时间和大小缓存预览，切库失效 |
 | `src/useAssistant.ts`、`assistantContext.ts`、`assistantPlan.ts`、`src-tauri/src/agents.rs` | 发送时捕获内存快照，显示实际上下文，核对文献版本，启动独立协议进程。对回复做结构检查、作用域检查、文本比较与操作授权 |
+| `src/readingContext.ts`、`src/useAssistant.ts`、`src/ChatTools.tsx` | 同一助手状态在阅读与写作之间移动。选段、页码和 OCR 只从当前附件取得，可用 `matching_pages` 在本篇索引寻找其他页。补读逐次核对 |
+| `src/chatHistory.ts`、`src/personalTerms.ts` | 独立于库修订的本机问答与个人词典。历史恢复不执行操作，个人译法只在确认后写入 |
 | `src/ChangeReview.tsx`、`src/WritingAssistant.tsx` | 对照编辑器只读。聊天栏集中确认整批修改。仅接受后更新文件缓冲区 |
 | `src-tauri/src` | 检查命令参数、原生文件选择、切库、后台执行、TeX、模型和可选助手。前端不能直接指定任意待读文件的绝对路径 |
 | `src-tauri/apple/Worker.swift` | 通过标准输入输出接收单次任务，分别使用 Vision、Natural Language 和可用的系统语言模型 |

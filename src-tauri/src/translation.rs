@@ -21,6 +21,20 @@ pub struct Selection {
     spans: Vec<Span>,
 }
 
+// Capability of the local installation, never a property of the synced library.
+// This check neither starts the helper nor requests any language downloads.
+pub fn available() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        objc2::available!(macos = 26.0)
+            && std::env::current_exe().is_ok_and(|exe| exe.with_file_name("adatom-apple").is_file())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
+}
+
 impl Selection {
     fn validate(&self) -> Result<()> {
         ensure!(
@@ -55,7 +69,13 @@ impl Selection {
     pub fn translate(self) -> Result<Value> {
         self.validate()?;
         #[cfg(target_os = "macos")]
-        return apple::translate(serde_json::to_vec(&self)?);
+        {
+            ensure!(
+                available(),
+                "本机缺少 macOS 26 翻译组件，可继续使用本机词典。"
+            );
+            apple::translate(serde_json::to_vec(&self)?)
+        }
         #[cfg(not(target_os = "macos"))]
         bail!("系统翻译需要 macOS 26 或以上版本。")
     }

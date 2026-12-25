@@ -38,6 +38,7 @@ import "./style.css";
 import mark from "./mark.svg";
 import { Shelf, all, type Filter } from "./Shelf";
 import { Inspector, type Panel, type Entry } from "./Inspector";
+import type { OpenPDF } from "./readingContext";
 import { Reader, type Jump } from "./Reader";
 import {
   Modal,
@@ -98,6 +99,20 @@ function App() {
   const [busy, work] = useState("");
   const [drag, drop] = useState(false);
   const [clip, setSelection] = useState<Clip>();
+  const [pdf, setPdf] = useState<OpenPDF>();
+  const [focusReading, requestFocus] = useState(0);
+  const followChat = useRef(false);
+  useEffect(() => {
+    if (!writing && followChat.current) {
+      tab("ai");
+      showSide(true);
+      followChat.current = false;
+    }
+  }, [writing]);
+  const [chatTarget, setChatTarget] = useState<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (chatTarget) loadWriting(true);
+  }, [chatTarget]);
   const picker = useRef<HTMLInputElement>(null);
   const target = useRef<{ id?: string; repair?: Repair }>({});
   const timer = useRef(0);
@@ -151,7 +166,12 @@ function App() {
     () => visibleRows(snap?.revisions || []),
     [snap?.revisions],
   );
-  const engine = useResearch(rows, editor, snap?.device);
+  const engine = useResearch(
+    rows,
+    editor,
+    snap?.device,
+    snap?.appleTranslation,
+  );
   const papers = rows.filter((r) => r.data.kind === "paper") as Article[];
   const projects = [
     ...new Set(
@@ -163,6 +183,24 @@ function App() {
   const activeTab = tabs.find((t) => t.hash === current);
   const active = papers.find((p) => p.doc === (activeTab?.doc || selected));
   const collection = filter.key === "collection" ? filter.value : undefined;
+  useEffect(() => {
+    if (writing || !active) return;
+    function focusAssistant(e: KeyboardEvent) {
+      if (
+        e.defaultPrevented ||
+        (!e.metaKey && !e.ctrlKey) ||
+        e.key.toLowerCase() !== "i" ||
+        document.querySelector("dialog[open]")
+      )
+        return;
+      e.preventDefault();
+      tab("ai");
+      showSide(true);
+      requestFocus((n) => n + 1);
+    }
+    window.addEventListener("keydown", focusAssistant);
+    return () => window.removeEventListener("keydown", focusAssistant);
+  }, [writing, active?.doc]);
   const pendingIndexes = useRef(new Set<string>());
   const choose = (article: Article | undefined, t?: Panel) => {
     select(article?.doc || "");
@@ -466,6 +504,35 @@ function App() {
               rows={rows}
               editor={editor}
               active={writing}
+              activity={(engaged) => {
+                followChat.current = engaged;
+              }}
+              dictionary={{
+                glossary: engine.config.glossary,
+                personal: engine.personal,
+                saveTerms: engine.saveTerms,
+              }}
+              reading={
+                writing
+                  ? undefined
+                  : {
+                      target: chatTarget,
+                      focus: focusReading,
+                      paper: active,
+                      hash: activeTab?.hash,
+                      pdf:
+                        activeTab && pdf?.hash === activeTab.hash
+                          ? pdf
+                          : undefined,
+                      clip:
+                        activeTab && clip?.hash === activeTab.hash
+                          ? clip
+                          : undefined,
+                      close: () => tab("info"),
+                      research: () => tab("research"),
+                      edit: () => show({ type: "edit", article: active }),
+                    }
+              }
               navigate={(page, query) => {
                 if (page === "library") {
                   fromLibrary("");
@@ -477,6 +544,10 @@ function App() {
               library={(article, page, hash) => {
                 if (hash && page) void open(article, hash, { page, hash });
                 else fromLibrary(article.doc);
+                if (panel === "ai") {
+                  tab("ai");
+                  showSide(true);
+                }
               }}
             />
           </Suspense>
@@ -509,6 +580,7 @@ function App() {
                 ? (text) => engine.translateWithGoogle(active, text)
                 : undefined
             }
+            onPage={setPdf}
             onSelection={setSelection}
           />
         ) : (
@@ -534,6 +606,7 @@ function App() {
         )}
         {!writing && side && active && (
           <Inspector
+            chat={setChatTarget}
             research={
               <ResearchPanel
                 key={active.doc}
@@ -699,6 +772,8 @@ function App() {
       value={{
         language: engine.config.language,
         glossary: engine.config.glossary,
+        personal: engine.personal,
+        appleTranslation: engine.appleTranslation,
         autoTranslate: engine.config.autoTranslate,
       }}
     >

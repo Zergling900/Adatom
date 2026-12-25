@@ -44,6 +44,8 @@ import {
   type Editor,
 } from "./model";
 
+import type { OpenPDF } from "./readingContext";
+
 // Preserve the order of rapid page changes even across reader remounts.
 let positionWrites: Promise<unknown> = Promise.resolve();
 
@@ -68,6 +70,7 @@ interface ReaderProps {
   ai: () => void;
   google?: SendSelection;
   onSelection: (clip?: Clip) => void;
+  onPage?: (reader?: OpenPDF) => void;
 }
 
 function box(v: PageViewport, [x1, y1, x2, y2]: Rect) {
@@ -95,6 +98,7 @@ export function Reader({
   togglePanel,
   ai,
   google,
+  onPage,
   onSelection,
 }: ReaderProps) {
   const [pdf, setPdf] = useState<PDFDocumentProxy>();
@@ -113,6 +117,25 @@ export function Reader({
   const [looked, look] = useState(false);
   const ocr = useRecognition(hash);
   const recognized = ocr.find((row) => row.hash === hash && row.page === page);
+  useEffect(() => {
+    if (!pdf || !onPage) return;
+    onPage({
+      hash,
+      page,
+      total: pdf.numPages,
+      search: (query, skip) =>
+        api<number[]>("matchingPages", { hash, query, skip }),
+      read: async (n) => {
+        const text = ocr.find(
+          (row) => row.hash === hash && row.page === n,
+        )?.text;
+        return text
+          ? { text, ocr: true }
+          : { text: await pageText(pdf, n), ocr: false };
+      },
+    });
+    return () => onPage(undefined);
+  }, [pdf, page, hash, ocr, onPage]);
   const surface = useRef<HTMLDivElement>(null),
     scroll = useRef<HTMLDivElement>(null);
   const popup = useSelectionPosition(surface, clip);
@@ -231,7 +254,6 @@ export function Reader({
     rendered.current = false;
     setView(undefined);
     select(undefined);
-    onSelection(undefined);
     showError("");
     async function draw(documentPdf: PDFDocumentProxy) {
       const sheet = await documentPdf.getPage(page);
@@ -289,7 +311,13 @@ export function Reader({
       host.replaceChildren();
       rendered.current = false;
     };
-  }, [pdf, page, width, zoom, rotation, onSelection]);
+  }, [pdf, page, width, zoom, rotation]);
+  // Opening the assistant resizes the page and rebuilds its text layer.
+  // Keep the selected excerpt for chat until the page or document changes.
+  useEffect(() => {
+    onSelection(undefined);
+    return () => onSelection(undefined);
+  }, [hash, page, onSelection]);
 
   useEffect(() => {
     let timer = 0;
@@ -566,7 +594,7 @@ export function Reader({
             >
               <Copy />
             </button>
-            <button onClick={ai} title="打开翻译和摘要侧栏">
+            <button onClick={ai} title="在助手中讨论选段，或查看翻译和摘要">
               更多
             </button>
             <button

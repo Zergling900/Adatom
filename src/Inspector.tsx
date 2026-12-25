@@ -40,10 +40,11 @@ import {
 import { NoteBody } from "./NoteBody";
 import type { Jump } from "./Reader";
 
-export type Panel = "info" | "notes" | "intents" | "ai";
+export type Panel = "info" | "notes" | "intents" | "ai" | "research";
 export type Entry = Row<Note | Mark | Intent>;
 export function Inspector({
   research,
+  chat,
   article,
   openHashes,
   rows,
@@ -62,6 +63,7 @@ export function Inspector({
   project,
 }: {
   research: React.ReactNode;
+  chat?: (el: HTMLDivElement | null) => void;
   article: Article;
   openHashes: string[];
   rows: Row[];
@@ -147,6 +149,41 @@ export function Inspector({
     }
   };
   const relatedDeleted = mine.filter((e) => e.data.deleted);
+  const tabs = (
+    <div className="sideTabs">
+      <button
+        className={panel === "info" ? "on" : ""}
+        onClick={() => tab("info")}
+      >
+        信息
+      </button>
+      <button
+        className={panel === "notes" ? "on" : ""}
+        onClick={() => tab("notes")}
+      >
+        笔记 <span>{notes.length + marks.length || ""}</span>
+      </button>
+      <button
+        className={panel === "intents" ? "on" : ""}
+        onClick={() => tab("intents")}
+      >
+        引用 <span>{intents.length || ""}</span>
+      </button>
+      <button
+        className={panel === "ai" || panel === "research" ? "on" : ""}
+        onClick={() => tab("ai")}
+      >
+        AI
+      </button>
+    </div>
+  );
+  if (panel === "ai")
+    return (
+      <aside className="inspector">
+        {tabs}
+        <div className="readerChat" aria-label="阅读助手" ref={chat} />
+      </aside>
+    );
   return (
     <aside className="inspector">
       {missing && (
@@ -201,32 +238,7 @@ export function Inspector({
           </div>
         </Modal>
       )}
-      <div className="sideTabs">
-        <button
-          className={panel === "info" ? "on" : ""}
-          onClick={() => tab("info")}
-        >
-          信息
-        </button>
-        <button
-          className={panel === "notes" ? "on" : ""}
-          onClick={() => tab("notes")}
-        >
-          笔记 <span>{notes.length + marks.length || ""}</span>
-        </button>
-        <button
-          className={panel === "intents" ? "on" : ""}
-          onClick={() => tab("intents")}
-        >
-          引用 <span>{intents.length || ""}</span>
-        </button>
-        <button
-          className={panel === "ai" ? "on" : ""}
-          onClick={() => tab("ai")}
-        >
-          AI
-        </button>
-      </div>
+      {tabs}
       <div className="detailScroll" key={article.doc + panel}>
         <div className="miniLine">
           <select
@@ -257,8 +269,13 @@ export function Inspector({
           </button>
         </div>
         <h2 className="paperTitle">{p.title}</h2>
-        {panel === "ai" ? (
-          research
+        {panel === "research" ? (
+          <>
+            <button className="plain full" onClick={() => tab("ai")}>
+              返回聊天
+            </button>
+            {research}
+          </>
         ) : panel === "info" ? (
           <>
             <p className="authors">{p.authors.join(" · ") || "作者未录入"}</p>

@@ -10,9 +10,16 @@ import {
 import { Check, Copy, X } from "lucide-react";
 import { copyText, err } from "./model";
 import { defaultConfig, type Output } from "./semantic";
-import { localTranslation, type SelectionSettings } from "./translation";
+import {
+  currentDefinition,
+  isPaused,
+  localTranslation,
+  pauseTranslation,
+  targetCode,
+  type SelectionSettings,
+} from "./translation";
 
-// Project and TeX previews receive only these three reading preferences.
+// Project and TeX previews receive only local reading preferences.
 // External translation is possible exclusively via the library reader prop.
 export const SelectionContext = createContext<SelectionSettings>({
   language: defaultConfig.language,
@@ -107,24 +114,44 @@ function Result({ output }: { output: Output }) {
 let pending = Promise.resolve();
 
 function TranslationBody({ text, google, close }: Props) {
-  const { language, glossary, autoTranslate } = useContext(SelectionContext);
-  const [local, setLocal] = useState<Output>();
+  const settings = useContext(SelectionContext);
+  const { language, glossary, personal, autoTranslate, appleTranslation } =
+    settings;
+  const exact =
+    autoTranslate &&
+    targetCode(language) === "zh-Hans" &&
+    currentDefinition(text, settings);
+  const [local, setLocal] = useState<Output | undefined>(() =>
+    exact ? { model: "本机术语", version: "1", text: exact } : undefined,
+  );
   const [message, show] = useState("");
   const [cloud, setCloud] = useState<Output>();
   const [failure, fail] = useState("");
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
-  const automatic = autoTranslate && navigator.userAgent.includes("Mac OS X");
+  const [automatic, setAutomatic] = useState(
+    () => autoTranslate && !exact && !!appleTranslation && !isPaused(language),
+  );
   useEffect(() => {
     if (!automatic) return;
     let active = true;
     const timer = window.setTimeout(() => {
       pending = pending.then(async () => {
         if (!active) return;
+        if (isPaused(language)) {
+          setAutomatic(false);
+          return;
+        }
         try {
-          const output = await localTranslation(text, { language, glossary });
+          const output = await localTranslation(text, {
+            language,
+            glossary,
+            personal,
+            appleTranslation,
+          });
           if (active) setLocal(output);
         } catch (e) {
+          pauseTranslation(language);
           if (active) show(err(e));
         }
       });
@@ -133,7 +160,7 @@ function TranslationBody({ text, google, close }: Props) {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [text, language, glossary, automatic]);
+  }, [text, language, glossary, personal, appleTranslation, automatic]);
 
   async function send() {
     if (!google || sending.current) return;
@@ -150,14 +177,26 @@ function TranslationBody({ text, google, close }: Props) {
     }
   }
 
-  if (!automatic && !google && !cloud && !busy && !failure) return null;
+  if (!local && !automatic && !google && !cloud && !busy && !failure)
+    return null;
   return (
     <div className="selectionTranslation" aria-label="划词翻译">
       <div className="translationContent" role="status" aria-live="polite">
         {local ? (
           <Result output={local} />
         ) : (
-          automatic && <small>{message || "正在本机翻译…"}</small>
+          automatic && (
+            <small>
+              {message ? (
+                <>
+                  <span>{message}</span>{" "}
+                  此语言自动翻译已暂停，手动翻译成功后恢复。
+                </>
+              ) : (
+                "正在本机翻译…"
+              )}
+            </small>
+          )
         )}
         {cloud && <Result output={cloud} />}
         {failure && <small role="alert">{failure}</small>}
@@ -182,7 +221,8 @@ function TranslationBody({ text, google, close }: Props) {
 }
 
 export function SelectionTranslation(props: Props) {
-  const { language, glossary, autoTranslate } = useContext(SelectionContext);
+  const { language, glossary, personal, autoTranslate, appleTranslation } =
+    useContext(SelectionContext);
   if (
     !props.text.trim() ||
     props.text.length > 8000 ||
@@ -193,7 +233,14 @@ export function SelectionTranslation(props: Props) {
   // previous asynchronous request finishes after the next render.
   return (
     <TranslationBody
-      key={JSON.stringify([props.text, language, glossary, autoTranslate])}
+      key={JSON.stringify([
+        props.text,
+        language,
+        glossary,
+        personal,
+        autoTranslate,
+        appleTranslation,
+      ])}
       {...props}
     />
   );

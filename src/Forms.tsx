@@ -333,7 +333,7 @@ export function Metadata({
               checked={p.localOnly !== false}
               onChange={(e) => set({ ...p, localOnly: e.target.checked })}
             />
-            此文献的翻译和摘要仅用本机模型
+            仅本机处理此文献，禁止外发给聊天助手、翻译和摘要服务
           </label>
           <label>
             作者摘要

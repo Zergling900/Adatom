@@ -33,9 +33,32 @@ import { fileName, texFile, defaultEntry, type FileEdit } from "./project";
 import type { ProjectState } from "./useProject";
 import type { View, Cursor } from "./TeXEditor";
 import type { Attachment } from "./ProjectData";
+import {
+  readCurrent,
+  matchingPages,
+  readPages,
+  readingFrame,
+  type ReadingHost,
+} from "./readingContext";
+import { mergeTerms, type Term } from "./personalTerms";
+import {
+  threads,
+  saveThread,
+  rememberChats,
+  setRememberChats,
+  removeThread,
+  type Thread,
+} from "./chatHistory";
 
 export type AssistantProps = {
   workspace: ProjectState;
+  reading?: ReadingHost;
+  activity?: (value: boolean) => void;
+  dictionary?: {
+    glossary: string;
+    personal: Term[];
+    saveTerms: (next: Term[]) => void;
+  };
   view: RefObject<View | null>;
   cursor?: Cursor;
   editor: Editor;
@@ -72,6 +95,7 @@ export const scopes: Record<Scope, string> = {
   none: "不附文件",
 };
 export type ChatSeed = {
+  thread?: string;
   provider: Provider;
   items: Message[];
   useHistory: boolean;
@@ -89,9 +113,12 @@ export type Message = {
   frame?: Frame;
   papers?: Article[];
   history?: boolean;
+  ephemeral?: boolean;
   sources?: Input["sources"];
   applied?: boolean;
   proposed?: Operation[];
+  terms?: Term[];
+  previousTerms?: Term[];
 };
 type Pending = {
   id: number;
@@ -99,22 +126,39 @@ type Pending = {
   input: Input;
   step: number;
   routine: boolean;
+  checkContext: () => void;
 };
 export function useAssistant(props: AssistantProps) {
   const p = props.workspace;
+  const reading = props.reading;
+  const [thread, changeThread] = useState<string>(
+    () => props.seed?.thread ?? crypto.randomUUID(),
+  );
+  const [remember, rememberLocally] = useState(rememberChats);
   const [provider, pick] = useState<Provider>(props.seed?.provider ?? "codex");
   const [useHistory, includeHistory] = useState(props.seed?.useHistory ?? true);
-  const [scope, setScope] = useState<Scope>("auto");
+  const [writingScope, setWritingScope] = useState<Scope>("auto");
+  const [readingScope, setReadingScope] = useState<Scope>("auto");
+  const setScope = reading ? setReadingScope : setWritingScope;
   const [reviewAll, setReviewAll] = useState(props.seed?.reviewAll ?? false);
   // A grant exists only for this conversation and provider, never in a
   // manuscript revision, synced preference, or local storage.
   const [grant, permit] = useState<string>();
-  const direct = grant === p.key + ":" + provider + ":" + scope;
   const revoke = () => permit(undefined);
   const [question, write] = useState(""),
     [items, setItems] = useState<Message[]>(props.seed?.items ?? []);
-  const [pins, pin] = useState<string[]>([]),
-    [clips, add] = useState<Attachment[]>([]);
+  const [files, pin] = useState<string[]>([]);
+  const pins = reading ? [] : files;
+  const [writingClips, addWriting] = useState<Attachment[]>([]);
+  const [readingClips, addReading] = useState<Attachment[]>([]);
+  const clips = reading ? readingClips : writingClips;
+  const add = reading ? addReading : addWriting;
+  const scope = reading
+    ? readingScope
+    : writingScope === "auto" && clips.some((c) => c.selectionOnly)
+      ? "none"
+      : writingScope;
+  const direct = !reading && grant === p.key + ":" + provider + ":" + scope;
   const [problem, fail] = useState(""),
     [phase, report] = useState(""),
     [pending, approve] = useState<Pending>();
@@ -123,8 +167,15 @@ export function useAssistant(props: AssistantProps) {
     app = useRef(props);
   app.current = props;
   const applying = useRef(new Set<number>());
-  const review = items.findLast(
+  const hasReview = items.some(
     (m) => m.status === "review" && m.frame && m.plan,
+  );
+  const review = items.findLast(
+    (m) =>
+      m.status === "review" &&
+      m.frame &&
+      m.plan &&
+      !!m.frame.reading === !!reading,
   );
   const confirming = useRef<number | undefined>(undefined);
   const missing =
@@ -132,6 +183,7 @@ export function useAssistant(props: AssistantProps) {
   const [committing, setCommitting] = useState(false);
   const busy = !!phase || committing;
   const reviewOnly =
+    !reading &&
     scope === "auto" &&
     !!props.reviewing &&
     (props.reviewing !== p.active || !p.editable);
@@ -141,21 +193,47 @@ export function useAssistant(props: AssistantProps) {
     },
     [],
   );
+  useEffect(() => {
+    if (!remember || !items.length) return;
+    try {
+      saveThread(thread, provider, items);
+    } catch (e) {
+      fail("本机会话保存失败，当前窗口可继续。 " + err(e));
+    }
+  }, [items, provider, thread, remember]);
+  useEffect(() => {
+    revoke();
+    addReading([]);
+  }, [!!reading, reading?.paper?.doc, reading?.hash]);
   function attach(x: Attachment) {
     add((prev) => [...prev.filter((v) => v.name !== x.name), x].slice(-6));
   }
   useEffect(() => {
-    if (props.attachment) {
+    if (props.attachment && !reading) {
       attach(props.attachment);
       props.clearAttachment();
     }
-  }, [props.attachment]);
+  }, [props.attachment, !!reading]);
   function current(id: number) {
     return (
       id === last.current &&
       id > stopped.current &&
       app.current.workspace.currentKey() === p.key
     );
+  }
+  function assertSurface() {
+    const now = app.current.reading;
+    if (
+      app.current.workspace.currentKey() !== p.key ||
+      !!reading !== !!now ||
+      (reading &&
+        (!now?.target ||
+          now.paper?.doc !== reading.paper?.doc ||
+          now.paper?.rev !== reading.paper?.rev ||
+          now.hash !== reading.hash ||
+          now.pdf?.page !== reading.pdf?.page))
+    )
+      throw Error("当前视图或文献已变化，已停止后续读取与操作。请核对后再问。");
   }
   function patch(id: number, partial: Partial<Message>) {
     setItems((list) =>
@@ -177,15 +255,63 @@ export function useAssistant(props: AssistantProps) {
   function clear() {
     if (committing) return;
     if (phase || pending) stop();
+    stopped.current = last.current;
+    changeThread(crypto.randomUUID());
     setItems([]);
     fail("");
     pin([]);
-    add([]);
+    addReading([]);
+    addWriting([]);
     write("");
     revoke();
     props.preview?.();
-    setScope("auto");
+    setReadingScope("auto");
+    setWritingScope("auto");
     applying.current.clear();
+  }
+  function switchThread(t: Thread) {
+    if (t.id === thread || busy || pending || hasReview) return;
+    clear();
+    changeThread(t.id);
+    pick(t.provider);
+    // Keep IDs monotonic so late answers can never patch a restored turn.
+    setItems(t.items.map((m) => ({ ...m, id: ++last.current })));
+  }
+  function savePreference(on: boolean) {
+    try {
+      setRememberChats(on);
+      rememberLocally(on);
+    } catch (e) {
+      fail("本机保存设置失败。 " + err(e));
+    }
+  }
+  function deleteThread(id: string) {
+    if (busy || pending || (hasReview && id === thread))
+      throw Error("请先处理待审修改");
+    const rest = removeThread(id);
+    if (id === thread) clear();
+    return rest;
+  }
+  function applyTerms(m: Message, undo = false) {
+    const dictionary = app.current.dictionary;
+    if (!dictionary || !m.terms || m.status !== "done" || !!m.applied !== undo)
+      return;
+    try {
+      const prior = dictionary.personal;
+      if (undo) {
+        if (
+          !m.previousTerms ||
+          JSON.stringify(mergeTerms(m.previousTerms, m.terms)) !==
+            JSON.stringify(prior)
+        )
+          throw Error("词典已有其他改动，请在聊天设置中管理单个词条");
+        dictionary.saveTerms(m.previousTerms);
+      } else dictionary.saveTerms(mergeTerms(prior, m.terms));
+      patch(m.id, { applied: !undo, previousTerms: undo ? undefined : prior });
+      fail("");
+    } catch (e) {
+      fail("未改动词典。 " + err(e));
+    }
   }
   function select(v: Provider) {
     if (v === provider || busy || pending || !Object.hasOwn(providers, v))
@@ -218,6 +344,7 @@ export function useAssistant(props: AssistantProps) {
     }
   }
   function capture(): Frame {
+    if (reading) return readingFrame(p.key, props.papers);
     const v = props.view.current;
     let c = props.cursor;
     if (v && p.editable) {
@@ -268,6 +395,7 @@ export function useAssistant(props: AssistantProps) {
         if (project.folder || project.data)
           throw Error("项目已变化，未创建新稿。");
         const seed: ChatSeed = {
+          thread,
           provider,
           useHistory,
           reviewAll,
@@ -362,7 +490,7 @@ export function useAssistant(props: AssistantProps) {
           }
         }
       }
-      host.preview?.();
+      if (!frame.reading) host.preview?.();
       patch(id, {
         status: "done",
         applied: true,
@@ -371,7 +499,7 @@ export function useAssistant(props: AssistantProps) {
       });
     } catch (e) {
       if (!committed) applying.current.delete(id);
-      else host.preview?.();
+      else if (!frame.reading) host.preview?.();
       patch(id, {
         error: (committed ? "修改已生效，后续操作中止。" : "") + err(e),
         status: committed ? "done" : "review",
@@ -385,6 +513,15 @@ export function useAssistant(props: AssistantProps) {
   async function finish(id: number, frame: Frame, reply: Reply) {
     if (!current(id)) return;
     const plan = makePlan(reply, frame);
+    if (plan.terms) {
+      patch(id, {
+        answer: reply.message || "请核对以下术语。",
+        status: "done",
+        history: true,
+        terms: plan.terms,
+      });
+      return;
+    }
     const work = !!(
       plan.edits.length ||
       plan.actions.length ||
@@ -403,7 +540,7 @@ export function useAssistant(props: AssistantProps) {
         plan: undefined,
         proposed: undefined,
       });
-      props.preview?.();
+      if (!frame.reading) props.preview?.();
     }
     patch(id, {
       answer: reply.message || (work ? "已整理操作。" : "本次没有提出修改。"),
@@ -436,6 +573,7 @@ export function useAssistant(props: AssistantProps) {
     approved?: Input,
   ): Promise<void> {
     if (!current(id)) return;
+    assertSurface();
     const frame = state.frame;
     const input =
       approved ||
@@ -447,6 +585,7 @@ export function useAssistant(props: AssistantProps) {
     if (!current(id)) return;
     patch(id, { labels: input.labels, sources: input.sources });
     const ordinary =
+      !reading &&
       step === 0 &&
       !state.clips.length &&
       !pins.length &&
@@ -460,7 +599,16 @@ export function useAssistant(props: AssistantProps) {
                 (e) => e.path === frame.active && e.kind === "text",
               )))));
     if (!approved && (!ordinary || !direct)) {
-      approve({ id, state, step, input, routine: ordinary });
+      // The render which created the preview owns the original paper, page and
+      // revision. A later render may already be looking at a different source.
+      approve({
+        id,
+        state,
+        step,
+        input,
+        routine: ordinary,
+        checkContext: assertSurface,
+      });
       patch(id, { status: "approval" });
       report("");
       return;
@@ -470,7 +618,9 @@ export function useAssistant(props: AssistantProps) {
       !app.current.tools?.[state.provider]
     )
       throw Error("未找到所选助手，请检查聊天设置");
-    report(step ? "正在核对其他文件…" : "正在生成…");
+    report(
+      step ? (reading ? "正在核对补读页…" : "正在核对其他文件…") : "正在生成…",
+    );
     patch(id, { status: "planning" });
     const answer =
       import.meta.env.VITE_ADATOM_QA === "1"
@@ -483,10 +633,46 @@ export function useAssistant(props: AssistantProps) {
           });
     if (!current(id)) return;
     const decoded = decodeAnswer(answer);
+    if (decoded.actions.some((a) => a.op !== "term")) assertSurface();
+    const pages = decoded.actions.flatMap((a) =>
+      a.op === "readPage" ? [a.page] : [],
+    );
+    const search = decoded.actions.find((a) => a.op === "searchPages");
+    if (pages.length || search) {
+      if (!reading || !frame.reading || !state.pages || state.scope === "none")
+        throw Error("本次请求未附 PDF，无法补读页面");
+      if (step >= 2) throw Error("已补读两轮。请切到需要的页面继续提问");
+      if (search) {
+        report("正在本篇查找「" + search.query + "」…");
+        pages.push(
+          ...(await matchingPages(reading, search.query, state.pages.seen)),
+        );
+        if (!current(id)) return;
+        assertSurface();
+      }
+      report("正在提取第 " + pages.join("、") + " 页…");
+      const extra = await readPages(
+        reading,
+        pages,
+        state.pages.seen,
+        search?.query,
+      );
+      if (!current(id)) return;
+      return askModel(
+        id,
+        {
+          ...state,
+          pages: { ...state.pages, seen: [...state.pages.seen, ...pages] },
+          clips: [...state.clips, ...extra],
+        },
+        step + 1,
+      );
+    }
     const requested = decoded.actions.flatMap((a) =>
       a.op === "read" ? [a.path] : [],
     );
     if (requested.length) {
+      if (reading) throw Error("阅读时不能补读后台稿件");
       if (step >= 2) throw Error("已完成两轮文件读取。请补充指定文件后再试");
       canReread(state, requested);
       report("正在读取 " + requested.map(fileName).join("、"));
@@ -520,11 +706,12 @@ export function useAssistant(props: AssistantProps) {
       return;
     const { id, state, step, input } = pending;
     confirming.current = id;
-    if (remember && pending.routine && !missing)
-      permit(state.frame.key + ":" + state.provider + ":" + state.scope);
-    approve(undefined);
-    report("正在提交…");
     try {
+      pending.checkContext();
+      if (remember && pending.routine && !missing)
+        permit(state.frame.key + ":" + state.provider + ":" + state.scope);
+      approve(undefined);
+      report("正在提交…");
       await askModel(id, state, step, input);
     } catch (e) {
       problemFor(id, e);
@@ -558,6 +745,7 @@ export function useAssistant(props: AssistantProps) {
       {
         id,
         question: prompt,
+        ephemeral: !remember,
         provider:
           providers[provider] +
           (import.meta.env.VITE_ADATOM_QA === "1" ? " · 模拟" : ""),
@@ -570,7 +758,11 @@ export function useAssistant(props: AssistantProps) {
     report("准备上下文…");
     try {
       const context = [...clips];
+      const paper =
+        reading && scope !== "none" ? await readCurrent(reading) : undefined;
+      if (paper?.clip) context.unshift(paper.clip);
       if (
+        !reading &&
         scope !== "none" &&
         !reviewOnly &&
         p.active &&
@@ -599,6 +791,7 @@ export function useAssistant(props: AssistantProps) {
           user: m.question,
           assistant:
             m.answer +
+            (m.terms ? "\nSuggested terms: " + JSON.stringify(m.terms) : "") +
             (m.status === "review"
               ? "\nProposal is still under review."
               : m.applied
@@ -609,6 +802,7 @@ export function useAssistant(props: AssistantProps) {
           sources: m.sources,
         }));
       const proposal =
+        !reading &&
         useHistory &&
         scope !== "none" &&
         review?.history &&
@@ -624,6 +818,7 @@ export function useAssistant(props: AssistantProps) {
           : undefined;
       const state: RequestState = {
         review: proposal,
+        pages: paper?.pages,
         provider,
         prompt,
         scope,
@@ -632,7 +827,7 @@ export function useAssistant(props: AssistantProps) {
         history,
         asked: [],
       };
-      await collect(state, pins, p);
+      if (!reading) await collect(state, pins, p);
       if (current(id)) await askModel(id, state);
     } catch (e) {
       problemFor(id, e);
@@ -649,6 +844,14 @@ export function useAssistant(props: AssistantProps) {
   }
   return {
     provider,
+    thread,
+    remember,
+    savePreference,
+    threads,
+    switchThread,
+    deleteThread,
+    applyTerms,
+    hasReview,
     select,
     direct,
     revoke,
@@ -688,7 +891,7 @@ export function useAssistant(props: AssistantProps) {
     execute,
     discard: (id: number) => {
       if (busy || pending || id !== review?.id) return;
-      props.preview?.();
+      if (!reading) props.preview?.();
       patch(id, {
         status: "cancelled",
         plan: undefined,

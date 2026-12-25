@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
+import { MessagesSquare } from "lucide-react";
 import { TextLayer } from "pdfjs-dist/legacy/build/pdf.mjs";
 import {
   SelectionTranslation,
@@ -11,6 +12,7 @@ import {
 export function usePreviewSelection(
   pdf: PDFDocumentProxy | undefined,
   page: number,
+  discuss?: (text: string, page: number) => void,
 ) {
   const layer = useRef<HTMLDivElement>(null);
   const [text, choose] = useState("");
@@ -97,6 +99,19 @@ export function usePreviewSelection(
         ref={popup}
         onMouseDown={(e) => e.preventDefault()}
       >
+        {discuss && text.length <= 8000 && (
+          <button
+            className="discussSelection"
+            title="把选段附到聊天"
+            onClick={() => {
+              discuss(text, page);
+              choose("");
+              window.getSelection()?.removeAllRanges();
+            }}
+          >
+            <MessagesSquare size={16} />
+          </button>
+        )}
         <SelectionTranslation
           text={text}
           close={() => {

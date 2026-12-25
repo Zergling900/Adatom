@@ -9,7 +9,11 @@ import {
 } from "@testing-library/react";
 import { useState } from "react";
 import Writer from "../src/Writer";
-import type { Edit, Row } from "../src/model";
+import { blank, type Article, type Edit, type Row } from "../src/model";
+import { saveThread, threads, removeThread } from "../src/chatHistory";
+import { readTerms, storeTerms } from "../src/personalTerms";
+import { bindDevice, localKey } from "../src/localKeys";
+import type { ReadingHost } from "../src/readingContext";
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
@@ -37,6 +41,7 @@ afterEach(() => {
   cleanup();
   invoke.mockReset();
   localStorage.clear();
+  bindDevice("unbound");
 });
 
 function fixture() {
@@ -51,11 +56,18 @@ function fixture() {
     messages.push(action.text);
     return replies.shift();
   });
-  function Host() {
+  function Host({ reading }: { reading?: ReadingHost }) {
     const [rows, setRows] = useState<Row[]>([]);
+    const [personal, setPersonal] = useState(readTerms);
     return (
       <Writer
-        active
+        active={!reading}
+        reading={reading}
+        dictionary={{
+          personal,
+          glossary: "",
+          saveTerms: (next) => setPersonal(storeTerms(personal, next)),
+        }}
         rows={rows}
         library={vi.fn()}
         navigate={vi.fn()}
@@ -80,7 +92,11 @@ function fixture() {
       />
     );
   }
-  render(<Host />);
+  const root = render(<Host />);
+  const target = document.createElement("div");
+  root.container.appendChild(target);
+  const view = (reading?: Omit<ReadingHost, "target">) =>
+    root.rerender(<Host reading={reading && { ...reading, target }} />);
   const click = async (name: string) =>
     fireEvent.click(await screen.findByRole("button", { name }));
   const send = async (question: string) => {
@@ -89,7 +105,7 @@ function fixture() {
     });
     await click("发送给助手");
   };
-  return { saves, messages, replies, send, click };
+  return { saves, messages, replies, send, click, view };
 }
 
 test("one sidebar carries a discussion across new manuscript acceptance but not a sending permission", async () => {
@@ -179,4 +195,313 @@ test("one sidebar carries a discussion across new manuscript acceptance but not 
   expect(screen.getByLabelText("LaTeX 源码").textContent).toContain(
     "Model surface",
   );
+});
+
+function reading(locked = false) {
+  const paper = {
+    doc: "paper-doc",
+    rev: "paper-revision",
+    created: 0,
+    device: "device",
+    data: {
+      ...blank(),
+      citeKey: "Fixture",
+      title: "Private Title",
+      localOnly: locked,
+      files: [{ hash: "file-id" }],
+    },
+  } as Article;
+  const read = vi.fn(async (n: number) => ({
+    text: "Unquoted original page " + n,
+    ocr: false,
+  }));
+  return {
+    paper,
+    hash: "file-id",
+    pdf: {
+      hash: "file-id",
+      page: 1,
+      total: 9,
+      read,
+      search: vi.fn(async () => [3, 7]),
+    },
+    edit: vi.fn(),
+    close: vi.fn(),
+    research: vi.fn(),
+  };
+}
+const payload = () =>
+  JSON.parse(
+    document
+      .querySelector(".outgoingRequest")!
+      .textContent!.split("\n")
+      .at(-1)!,
+  );
+const proposal = JSON.stringify({
+  message: "Here is the candidate.",
+  actions: [{ op: "term", source: "kink site", translation: "扭折位点" }],
+});
+
+test("the same conversation follows reading, requires approval per page group and keeps only text and provenance on restart", async () => {
+  const app = fixture(),
+    r = reading();
+  app.replies.push(
+    "First response",
+    JSON.stringify({ message: "", actions: [{ op: "readPage", page: 2 }] }),
+    proposal,
+  );
+  await app.send("A scientific question");
+  fireEvent.click(await screen.findByLabelText(/本次对话直接发送问题/));
+  await app.click("允许并发送");
+  await screen.findByText("First response");
+  app.view(r);
+  expect(screen.getByText("First response")).toBeDefined();
+  expect(screen.queryByText("直发中")).toBeNull();
+  expect(r.pdf.read).not.toHaveBeenCalled();
+  await app.send("Compare and remember");
+  await screen.findByText("仅发送本轮");
+  expect(payload().recentConversation).toHaveLength(1);
+  expect(payload().evidence[0].text).toContain("page 1");
+  expect(r.pdf.read).toHaveBeenCalledTimes(1);
+  expect(app.messages).toHaveLength(1);
+  await app.click("仅发送本轮");
+  await screen.findByText(/助手希望补读 PDF/);
+  expect(payload().evidence).toHaveLength(2);
+  expect(app.messages).toHaveLength(2);
+  await app.click("仅发送本轮");
+  await screen.findByText("加入本机词典");
+  expect(readTerms()).toEqual([]);
+  await app.click("加入本机词典");
+  expect(readTerms()[0].translation).toEqual("扭折位点");
+  app.view();
+  await app.click("撤销词典修改");
+  expect(readTerms()).toEqual([]);
+  await app.click("加入本机词典");
+  expect(app.saves).toEqual([]);
+  const raw = localStorage.getItem(localKey("conversations"))!;
+  expect(raw).not.toMatch(
+    /Unquoted original|Private Title|file-id|suggestions|frame|plan|"terms"|candidate.*source.*kink/,
+  );
+  expect(threads()).toHaveLength(1);
+  expect(threads()[0].items[1].sources).toEqual([
+    { doc: "paper-doc", rev: "paper-revision" },
+  ]);
+  cleanup();
+  const fresh = fixture();
+  await fresh.click("历史对话");
+  fireEvent.click(await screen.findByText("A scientific question"));
+  await screen.findByText("First response");
+  expect(screen.queryByText("加入本机词典")).toBeNull();
+  expect(fresh.messages).toEqual([]);
+  fresh.replies.push("New answer");
+  await fresh.send("Follow up");
+  await screen.findByText("仅发送本轮");
+  expect(payload().recentConversation).toHaveLength(2);
+  expect(payload().evidence).toHaveLength(0);
+  await fresh.click("仅发送本轮");
+  await screen.findByText("New answer");
+  const sent = invoke.mock.calls.at(-1)?.[1].action;
+  expect(sent.sources).toEqual([{ doc: "paper-doc", rev: "paper-revision" }]);
+  expect(sent.text).not.toContain("paper-doc");
+  await fresh.click("历史对话");
+  await fresh.click("删除对话 A scientific question");
+  await fresh.click("确认删除对话 A scientific question");
+  expect(threads()).toHaveLength(0);
+  expect(readTerms()).toHaveLength(1);
+});
+
+test("a protected paper never supplies page, title or excerpt; typed terms can still be proposed from either pane", async () => {
+  const app = fixture(),
+    r = reading(true);
+  app.view({
+    ...r,
+    clip: { page: 1, hash: r.hash, text: "LOCKED", rects: [] },
+  });
+  expect(screen.getByText(/仅本机 · 未附原文/)).toBeTruthy();
+  app.replies.push(proposal);
+  await app.send("请把 kink site 记到词典");
+  await screen.findByText("仅发送本轮");
+  expect(payload().evidence).toEqual([]);
+  expect(JSON.stringify(payload())).not.toMatch(/LOCKED|Fixture|Private Title/);
+  expect(r.pdf.read).not.toHaveBeenCalled();
+  await app.click("仅发送本轮");
+  await app.click("加入本机词典");
+  app.view();
+  app.replies.push(
+    JSON.stringify({
+      message: "Updated term",
+      actions: [{ op: "term", source: "Kink site", translation: "扭折位置" }],
+    }),
+  );
+  await app.send("改一下译法");
+  await app.click("仅发送本轮");
+  await app.click("更新本机词典");
+  expect(readTerms()).toEqual([
+    { source: "Kink site", translation: "扭折位置" },
+  ]);
+  await app.click("聊天设置与权限");
+  fireEvent.click(await screen.findByText(/本机词典 · 1/));
+  await app.click("移除译法 Kink site");
+  await app.click("移除译法 Kink site");
+  expect(readTerms()).toEqual([]);
+});
+
+test("switching panes preserves an unaccepted manuscript proposal while a separate glossary entry is reviewed", async () => {
+  const app = fixture(),
+    r = reading();
+  app.replies.push(
+    JSON.stringify({
+      message: "A proposed file",
+      actions: [{ op: "create", path: "main.tex", text: "PRIVATE SOURCE" }],
+    }),
+    proposal,
+  );
+  await app.send("Write a file");
+  await app.click("仅发送本轮");
+  await screen.findByText("全部接受");
+  app.view(r);
+  expect(screen.queryByText("全部接受")).toBeNull();
+  await app.send("add a term");
+  await screen.findByText("仅发送本轮");
+  expect(payload().unapplied).toBeUndefined();
+  expect(JSON.stringify(payload())).not.toContain("PRIVATE SOURCE");
+  await app.click("仅发送本轮");
+  await app.click("加入本机词典");
+  app.view();
+  await screen.findByText("全部接受");
+  expect(app.saves).toEqual([]);
+  await app.click("全部拒绝");
+  expect(readTerms()).toHaveLength(1);
+});
+
+test("turns sent with device history disabled never enter a later archive and new conversations can be searched", async () => {
+  const app = fixture();
+  await app.click("聊天设置与权限");
+  fireEvent.click(await screen.findByLabelText(/在本机保存对话/));
+  await app.click("完成");
+  app.replies.push("Do not persist", "A public sample");
+  await app.send("Unsaved question");
+  await app.click("仅发送本轮");
+  await screen.findByText("Do not persist");
+  expect(threads()).toEqual([]);
+  await app.click("聊天设置与权限");
+  fireEvent.click(await screen.findByLabelText(/在本机保存对话/));
+  await app.click("完成");
+  await app.send("Saved question");
+  await app.click("仅发送本轮");
+  await screen.findByText("A public sample");
+  const history = threads();
+  expect(history).toHaveLength(1);
+  expect(history[0].items).toHaveLength(1);
+  expect(JSON.stringify(history)).not.toMatch(/Unsaved|Do not persist/);
+  await app.click("历史对话");
+  const box = screen.getByLabelText("搜索历史对话");
+  fireEvent.change(box, { target: { value: "no-match" } });
+  expect(screen.getByText("没有找到匹配的对话")).toBeDefined();
+  fireEvent.change(box, { target: { value: "public sample" } });
+  expect(document.querySelector(".threadRow b")?.textContent).toEqual(
+    "Saved question",
+  );
+});
+
+test("archived turns are bounded by profile, refuse damaged provenance and never re-enable a previous provider", () => {
+  const item = {
+    id: 1,
+    provider: "Codex",
+    question: "First",
+    answer: "Answer",
+    labels: ["filename"],
+    history: true,
+    status: "done" as const,
+  };
+  bindDevice("fixture-alpha");
+  for (let i = 0; i < 35; i++) saveThread("c-" + i, "agy", [item]);
+  expect(threads()).toHaveLength(32);
+  expect(threads()[0].id).toBe("c-34");
+  expect(threads()[0].items[0].history).toBe(false);
+  expect(threads()[0].items[0].labels).toHaveLength(0);
+  bindDevice("fixture-beta");
+  expect(threads()).toEqual([]);
+  saveThread("only-one", "codex", Array(28).fill(item));
+  expect(threads()[0].items).toHaveLength(24);
+  removeThread("only-one");
+  expect(threads()).toEqual([]);
+  bindDevice("fixture-alpha");
+  expect(threads()).toHaveLength(32);
+  const damaged = threads();
+  damaged[0].items[0].sources = [{ doc: "paper", rev: "" }];
+  localStorage.setItem(localKey("conversations"), JSON.stringify(damaged));
+  expect(() => threads()).toThrow("来源");
+});
+
+test("approval remains bound to the paper and page which produced its preview", async () => {
+  const app = fixture(),
+    r = reading();
+  app.view(r);
+  app.replies.push(JSON.stringify({ actions: [{ op: "readPage", page: 2 }] }));
+  await app.send("Locate the result");
+  await app.click("仅发送本轮");
+  await screen.findByText(/助手希望补读 PDF/);
+  app.view({ ...r, pdf: { ...r.pdf, page: 4 } });
+  app.replies.push("Wrong page");
+  await app.click("仅发送本轮");
+  await screen.findByText(/当前视图或文献已变化/);
+  expect(app.messages).toHaveLength(1);
+  expect(app.messages[0]).not.toContain("Unquoted original page 2");
+  expect(threads()).toHaveLength(0);
+});
+
+test("a paper refreshed during its initial preview requires a new question", async () => {
+  const app = fixture(),
+    r = reading();
+  app.view(r);
+  await app.send("What is this?");
+  await screen.findByText("仅发送本轮");
+  app.view({ ...r, paper: { ...r.paper, rev: "replacement" } });
+  app.replies.push("Wrong revision");
+  await app.click("仅发送本轮");
+  await screen.findByText(/当前视图或文献已变化/);
+  expect(app.messages).toEqual([]);
+});
+
+test("two page requests require separate approval and excessive reads stop locally", async () => {
+  const app = fixture(),
+    r = reading();
+  app.view(r);
+  app.replies.push(
+    ...[2, 3, 4].map((page) =>
+      JSON.stringify({ actions: [{ op: "readPage", page }] }),
+    ),
+  );
+  await app.send("Compare pages");
+  for (let step = 0; step < 3; step++) {
+    await screen.findByText("仅发送本轮");
+    expect(payload().evidence).toHaveLength(step + 1);
+    expect(app.messages).toHaveLength(step);
+    await app.click("仅发送本轮");
+  }
+  await screen.findByText(/已补读两轮/);
+  expect(r.pdf.read.mock.calls.flat()).toEqual([1, 2, 3]);
+  expect(app.messages).toHaveLength(3);
+  expect(threads()).toHaveLength(0);
+});
+
+test("a scoped index lookup proposes only matching pages and can be declined without sending them", async () => {
+  const app = fixture(),
+    r = reading();
+  app.view(r);
+  app.replies.push(
+    JSON.stringify({ actions: [{ op: "searchPages", query: "methods" }] }),
+  );
+  await app.send("Find the methodology");
+  expect(r.pdf.search).not.toHaveBeenCalled();
+  await app.click("仅发送本轮");
+  await screen.findByText(/助手希望补读 PDF/);
+  expect(r.pdf.search).toHaveBeenCalledWith("methods", [1]);
+  expect(r.pdf.read.mock.calls.flat()).toEqual([1, 3, 7]);
+  expect(payload().evidence[1].source).toContain("命中「methods」");
+  expect(payload().pdf.seen).toEqual([1, 3, 7]);
+  await app.click("取消");
+  expect(app.messages).toHaveLength(1);
+  expect(app.messages[0]).not.toContain("Unquoted original page 3");
 });

@@ -16,6 +16,7 @@ import type { Build } from "./writing";
 
 export function TeXPreview({
   build,
+  discuss,
   source,
   jump,
   line,
@@ -23,6 +24,7 @@ export function TeXPreview({
   stale,
 }: {
   build: Build;
+  discuss?: (text: string, page: number) => void;
   source?: string;
   jump: (line: number, path: string) => void;
   line: number;
@@ -39,7 +41,7 @@ export function TeXPreview({
   const root = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const dot = useRef<HTMLDivElement>(null);
-  const selection = usePreviewSelection(pdf, page);
+  const selection = usePreviewSelection(pdf, page, discuss);
   useEffect(() => {
     const observer = new ResizeObserver(([entry]) =>
       resize(entry.contentRect.width),

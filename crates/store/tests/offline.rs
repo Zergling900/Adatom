@@ -179,6 +179,47 @@ fn cjk_search_finds_interior_terms_across_pdf_runs() {
 }
 
 #[test]
+fn page_lookup_is_local_to_one_document_and_returns_three_new_pages_at_most() {
+    let dir = tempdir().unwrap();
+    let mut db = Store::open(dir.path()).unwrap();
+    let a = db
+        .import_pdf(PDF, "first.pdf", json!({"title":"First"}), None)
+        .unwrap();
+    let other = [PDF, &b"\n"[..]].concat();
+    let b = db
+        .import_pdf(&other, "second.pdf", json!({"title":"Second"}), None)
+        .unwrap();
+    let hash = a["hash"].as_str().unwrap();
+    db.index_text(
+        hash,
+        &[
+            "first page".into(),
+            "surface Energy by DFT".into(),
+            "surface energy and surface energy".into(),
+            "SURFACE ENERGY".into(),
+            "表面功\n函数".into(),
+            "other surface energy".into(),
+        ],
+    )
+    .unwrap();
+    db.index_text(b["hash"].as_str().unwrap(), &["surface energy".into()])
+        .unwrap();
+    assert_eq!(
+        db.matching_pages(hash, "surface energy", &[]).unwrap(),
+        vec![3, 2, 4]
+    );
+    assert_eq!(
+        db.matching_pages(hash, "SURFACE energy", &[3, 4]).unwrap(),
+        vec![2, 6]
+    );
+    assert_eq!(db.matching_pages(hash, "功函数", &[]).unwrap(), vec![5]);
+    assert!(db.matching_pages(hash, "***", &[]).is_err());
+    assert!(db.matching_pages(hash, "first", &[0; 8]).is_err());
+    assert!(db.matching_pages(hash, "a b c d e f g", &[]).is_err());
+    assert!(db.matching_pages(hash, "first", &[1]).unwrap().is_empty());
+}
+
+#[test]
 fn disk_error_does_not_publish_record() {
     let dir = tempdir().unwrap();
     let mut db = Store::open(dir.path()).unwrap();

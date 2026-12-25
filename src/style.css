@@ -1288,6 +1288,17 @@ footer span {
     0 4px 24px #123b3429,
     0 0 0 1px #17392f19;
 }
+.previewTranslation {
+  display: flex;
+  background: #fff;
+  align-items: center;
+}
+.discussSelection {
+  margin: 4px 1px 4px 5px;
+  padding: 5px;
+  color: var(--brand);
+  flex-shrink: 0;
+}
 .previewTranslation:empty {
   display: none;
 }

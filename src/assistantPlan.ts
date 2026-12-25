@@ -6,6 +6,7 @@ import {
   type Entry,
   type FileEdit,
 } from "./project.ts";
+import { literalTerm, mergeTerms, type Term } from "./personalTerms.ts";
 import { draft } from "./writing.ts";
 import {
   compact,
@@ -38,6 +39,9 @@ export const views = [
 export type Page = (typeof views)[number];
 export type Operation =
   | { op: "read"; path: string }
+  | { op: "readPage"; page: number }
+  | { op: "searchPages"; query: string }
+  | ({ op: "term" } & Term)
   | { op: "open"; path: string; line?: number }
   | { op: "create"; path: string; text: string }
   | { op: "replace"; path: string; old: string; text: string }
@@ -53,6 +57,7 @@ export type Operation =
   | { op: "status"; key: string; value: "unread" | "reading" | "done" };
 export type Reply = { message: string; actions: Operation[] };
 export type Frame = {
+  reading?: boolean;
   key: string;
   active: string;
   entry: string;
@@ -74,6 +79,7 @@ export type Plan = {
   actions: Operation[];
   draft?: Manuscript;
   library: Edit[];
+  terms?: Term[];
   labels: string[];
   manual: boolean;
 };
@@ -114,6 +120,22 @@ function parseOp(v: unknown): Operation {
     case "read":
       only("path");
       return { op, path: path() };
+    case "searchPages": {
+      only("query");
+      const query = string(v.query, 120).trim();
+      if (query.split(/\s+/u).length > 6 || !/[\p{L}\p{N}]/u.test(query))
+        throw Error("请用 1 到 6 个文内关键词查找页面");
+      return { op, query };
+    }
+    case "readPage": {
+      only("page");
+      const page = line(v.page);
+      if (!page) throw Error("请指定 PDF 页码");
+      return { op, page };
+    }
+    case "term":
+      only("source", "translation");
+      return { op, ...literalTerm(v.source, v.translation) };
     case "create":
       only("path", "text");
       return { op, path: path(true), text: string(v.text, 24000, true) };
@@ -200,6 +222,18 @@ export function decodeAnswer(text: string): Reply {
     (!actions.every((a) => a.op === "read") || actions.length > 3)
   )
     throw Error("一次只可请求读取 1 到 3 个文件");
+  if (actions.some((a) => a.op === "searchPages") && actions.length !== 1)
+    throw Error("文内检索请单独请求");
+  if (
+    actions.some((a) => a.op === "readPage") &&
+    (!actions.every((a) => a.op === "readPage") || actions.length > 3)
+  )
+    throw Error("补读 PDF 请单独请求 1 到 3 页");
+  if (
+    actions.some((a) => a.op === "term") &&
+    (!actions.every((a) => a.op === "term") || actions.length > 8)
+  )
+    throw Error("术语请单独提交，每次最多 8 条");
   return { message: string(v.message ?? "", 12000, true), actions };
 }
 export type SuggestedText = { index: number; path: string; text: string };
@@ -341,6 +375,7 @@ export function makePlan(reply: Reply, frame: Frame): Plan {
   const labels: string[] = [],
     actions: Operation[] = [],
     library: Edit[] = [];
+  const terms: Term[] = [];
   const original = (p: string) => {
     const text = frame.snapshots.get(p);
     if (text === undefined || !frame.sent.has(p))
@@ -356,7 +391,27 @@ export function makePlan(reply: Reply, frame: Frame): Plan {
     if (reply.actions.length !== 1) throw Error("请单独执行这项操作");
   };
   for (const a of reply.actions) {
+    if (
+      frame.reading &&
+      !(
+        ["term", "find", "paper", "note", "intent", "tag", "status"].includes(
+          a.op,
+        ) ||
+        (a.op === "show" &&
+          ["evidence", "semantic", "library", "settings", "add"].includes(
+            a.view,
+          ))
+      )
+    )
+      throw Error("阅读时无法操作后台稿件，请回到写作页继续");
     switch (a.op) {
+      case "term":
+        terms.push(literalTerm(a.source, a.translation));
+        manual = true;
+        break;
+      case "searchPages":
+      case "readPage":
+        throw Error("请在阅读器中打开需要补读的 PDF");
       case "revise":
         throw Error("找不到待审的上一版建议");
       case "read":
@@ -538,6 +593,11 @@ export function makePlan(reply: Reply, frame: Frame): Plan {
       }
     }
   }
+  if (
+    terms.length &&
+    (terms.length !== reply.actions.length || terms.length > 8)
+  )
+    throw Error("术语请单独提交，每次最多 8 条");
   if (library.length && (changed.size || actions.length))
     throw Error("请将文献库修改和文件操作分开发送");
   const extra = new Set<string>();
@@ -596,6 +656,7 @@ export function makePlan(reply: Reply, frame: Frame): Plan {
     actions,
     edits,
     library,
+    ...(terms.length ? { terms: mergeTerms([], terms) } : {}),
     draft: proposed,
     labels,
     manual,

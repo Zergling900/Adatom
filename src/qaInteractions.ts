@@ -72,6 +72,9 @@ export async function addSamples(snap: Snapshot) {
     tags: ["W(110)", "表面扩散", "分子动力学"],
     collections: ["金属表面 / 钨", "方法与验证"],
     citeKey: "Demo:W110",
+    // This synthetic paper allows the mock to inspect pages. The native QA
+    // bridge independently prohibits real external assistant requests.
+    localOnly: false,
     abstract:
       "We compare two surface sites in an illustrative model system. Temperature is held at 300 K. A higher barrier is observed at the step edge. Synthetic example for the reader.",
     status: "reading" as const,
@@ -380,7 +383,7 @@ export async function interact() {
   await click('button[title="关闭查找"]');
   await until("clear markers", () => !query(".paper .mark.found"));
   await trace("exact phrase overlay and removal");
-  if (navigator.userAgent.includes("Mac OS X")) {
+  {
     await selectSample(".paper", "work function");
     await until("inline work function", () =>
       query(".clipBar .translatedLine")?.textContent?.includes("功函数"),
@@ -470,7 +473,13 @@ export async function interact() {
   );
   await shot("reader");
   await button("AI", ".workspace");
-  await shot("ai");
+  await until("reading assistant", () => query(".readerChat textarea"));
+  await click('.readerChat button[title="翻译与摘要"]');
+  await until("original research tools", () => query(".research"));
+  await button("返回聊天", ".inspector");
+  await until("reading assistant restored", () =>
+    query(".readerChat textarea"),
+  );
   await click(".readerTools button.accent");
   await until(
     "three intents",
@@ -587,6 +596,117 @@ export async function interact() {
     area.dispatchEvent(new Event("input", { bubbles: true }));
     await click(".sendPrompt:not(:disabled)");
   }
+  await model("写作时先讨论表面性质。", "先核对原文中的表面性质。");
+  await click(".docTab button");
+  await until("same reading assistant", () =>
+    query(".readerChat .answer")?.textContent?.includes("核对原文"),
+  );
+  await until("PDF page restored for discussion", () =>
+    query(".paper .textLayer span")?.textContent?.includes("page 1"),
+  );
+  await selectSample(".paper", "work function");
+  await until("reading chip", () =>
+    query(".readerChat .contextChips")?.textContent?.includes("选段"),
+  );
+  const reply = (message: string, actions: object[] = []) =>
+    fixtureAnswers.push(JSON.stringify({ message, actions }));
+  reply("物理学文献也常用「逸出功」。", [
+    { op: "term", source: "work function", translation: "逸出功" },
+  ]);
+  await chatMessage("把选中的术语按物理学语境加入词典。");
+  const chatPayload = async () => {
+    const request = await until(
+      "reading preview",
+      () => query("dialog[open] .outgoingRequest")?.textContent,
+    );
+    return JSON.parse(request.split("\n").at(-1)!);
+  };
+  const onlySelection = async () => {
+    const s = await chatPayload();
+    if (
+      s.evidence.length !== 1 ||
+      s.evidence[0].text !== "work function" ||
+      s.active ||
+      s.availableFiles
+    )
+      throw Error("incorrect selection or writing context");
+    return s;
+  };
+  if (!(await onlySelection()).recentConversation.length)
+    throw Error("discussion missing");
+  await button("仅发送本轮", "dialog[open]");
+  await until(
+    "term suggestion",
+    () => query(".termProposal del")?.textContent === "功函数",
+  );
+  if (!query(".clipBar")?.textContent?.includes("功函数"))
+    throw Error("term applied without approval");
+  await shot("ai");
+  await button("更新本机词典", ".termProposal");
+  await until("live override", () =>
+    query(".clipBar")?.textContent?.includes("逸出功"),
+  );
+  window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  await until("whole page chip", () =>
+    query(".readerChat .contextChips")?.textContent?.includes("当前页"),
+  );
+  reply("", [{ op: "searchPages", query: "work function" }]);
+  reply("两页都给出 4.5 eV。");
+  await chatMessage("其他页的功函数数值相同吗？");
+  const first = await chatPayload();
+  if (
+    first.evidence.length !== 1 ||
+    !first.evidence[0].text.includes("page 1") ||
+    first.active
+  )
+    throw Error("wrong page");
+  await button("仅发送本轮", "dialog[open]");
+  await until("second page approval", () =>
+    query("dialog[open]")?.textContent?.includes("补读 PDF"),
+  );
+  const second = await chatPayload();
+  if (
+    second.evidence.length !== 2 ||
+    !second.evidence[1].text.includes("page 2") ||
+    !second.evidence[1].source.includes("命中「work function」") ||
+    fixtureAnswers.length !== 1
+  )
+    throw Error("page read missing or unapproved");
+  await button("仅发送本轮", "dialog[open]");
+  await until("page comparison completed", () =>
+    query(".readerChat")?.textContent?.includes("两页都给出"),
+  );
+  await button("写作", ".tabs");
+  await until("reader discussion in writing", () =>
+    query(".writerChat")?.textContent?.includes("两页都给出"),
+  );
+  await click('.chatHeader button[title="新建对话"]');
+  await button("新建对话", "dialog[open]");
+  await click('.chatHeader button[title="历史对话"]');
+  await until("history list", () =>
+    query(".threadRow b")?.textContent?.includes("写作时先讨论"),
+  );
+  await shot("chat-history");
+  await click(".threadRow button");
+  await until("history restored", () =>
+    query(".writerChat")?.textContent?.includes("两页都给出"),
+  );
+  if (query(".termProposal,.directHint,.reviewStrip,.chatWorking"))
+    throw Error("replayed old actions");
+  await chatMessage("继续刚才的讨论");
+  const resumed = await chatPayload();
+  if (
+    !JSON.stringify(resumed.recentConversation).includes("两页都给出") ||
+    !resumed.active ||
+    resumed.evidence.some((x: { text: string }) =>
+      x.text.includes("Adatom sample page"),
+    )
+  )
+    throw Error("restored history lost or sent an unrequested PDF");
+  await button("取消", "dialog[open]");
+  await trace(
+    "shared chat, reading selection and pages, dictionary approval, history switch, no attachment replay",
+  );
   await button("打开文件夹", ".writer .tools");
   await until(
     "working directory",
@@ -958,15 +1078,20 @@ export async function interact() {
     await until("project PDF", () =>
       query(".projectData .tableControls")?.textContent?.includes("1 / 2"),
     );
-    if (navigator.userAgent.includes("Mac OS X")) {
+    {
       await selectSample(".projectPdf", "work function");
       await until("local project translation", () =>
-        query(".projectData .translatedLine")?.textContent?.includes("功函数"),
+        query(".projectData .translatedLine")?.textContent?.includes("逸出功"),
       );
       if (query(".projectData .googleSend"))
         throw Error("project must be local");
       await popupInView(".projectPdf", ".projectData .previewTranslation");
       await shot("project-translation");
+      await click(".projectData .discussSelection");
+      await chatMessage("核对预览选段");
+      await onlySelection();
+      await button("取消", "dialog[open]");
+      await click(".contextChips button:last-child");
     }
     await click('.projectData button[title="下一页"]');
     await until(

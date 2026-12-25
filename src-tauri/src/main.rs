@@ -118,6 +118,11 @@ enum Action {
     Pages {
         hash: String,
     },
+    MatchingPages {
+        hash: String,
+        query: String,
+        skip: Vec<u32>,
+    },
     LinkFolder {
         secret: Option<String>,
     },
@@ -293,6 +298,9 @@ impl Library {
                 Ok(Value::Null)
             }
             Action::Pages { hash } => Ok(json!(self.lock()?.pages(&hash)?)),
+            Action::MatchingPages { hash, query, skip } => {
+                Ok(json!(self.lock()?.matching_pages(&hash, &query, &skip)?))
+            }
             Action::Enabled => Ok(json!(adatom_station::enabled(&*self.lock()?)?)),
             Action::Enable { rev, on } => {
                 adatom_station::enable(&*self.lock()?, &rev, on)?;
@@ -369,7 +377,11 @@ impl Library {
                     pdf.as_deref()
                 )?))
             }
-            Action::Snapshot => self.lock()?.snapshot(),
+            Action::Snapshot => {
+                let mut snapshot = self.lock()?.snapshot()?;
+                snapshot["appleTranslation"] = json!(translation::available());
+                Ok(snapshot)
+            }
             Action::Audit => Ok(json!(Store::open(&self.root)?.audit()?)),
             Action::Save { edits } => Ok(json!(self.lock()?.edit(edits)?)),
             Action::History { doc } => Ok(json!(self.lock()?.history(&doc)?)),

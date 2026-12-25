@@ -21,7 +21,7 @@ scripts/dev npm run qa -- --full --views
 scripts/build-macos.sh
 ```
 
-构建[系统划词翻译](docs/TRANSLATION.md)推荐 Swift 6.3 与 macOS 26.4 或更高版本的 SDK。Swift 6.2 和 macOS 26.0 的已安装语言接口支持基础翻译。`build.rs` 按目标架构编译并捆绑 `adatom-apple`，运行时按系统版本选择功能。示例词随前端一起构建。无需额外 Node 或 Rust 依赖。正式包生成后可在已具备英译简中资源的 Mac 上运行 `scripts/dev node scripts/check-translation.mjs`。
+构建[系统划词翻译](docs/TRANSLATION.md)推荐 Swift 6.3 与 macOS 26.4 或更高版本的 SDK。Swift 6.2 和 macOS 26.0 的已安装语言接口支持基础翻译。`build.rs` 按目标架构编译并捆绑 `adatom-apple`，运行时按系统版本选择功能。示例词随前端一起构建。运行时通过 macOS 专用的 `objc2` 可用性检查和随包组件判断是否启用系统翻译。依赖已锁定。正式包生成后可在已具备英译简中资源的 Mac 上运行 `scripts/dev node scripts/check-translation.mjs`。
 
 `--full` 使用本机的系统模型、已就绪的英译简中资源和可用的 TeX 工具。`--views` 保存合成库的 WebView 截图到 `.tools/views`。发布脚本清理诊断环境变量，检查前端包和标识，并对应用做本机临时签名。产物在 `target/release/bundle/macos/Adatom.app`，命令行工具位于 `target/release`。本机运行可复制整个 .app 到用户应用程序目录，避免覆盖正在运行的旧版本。该签名没有公证或公开发布能力。
 

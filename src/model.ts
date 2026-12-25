@@ -175,6 +175,7 @@ export interface Progress {
   lastRead: number;
 }
 export interface Snapshot {
+  appleTranslation?: boolean;
   folder?: string;
   idleMinutes: number;
   lastSync?: import("./Sync").Report;

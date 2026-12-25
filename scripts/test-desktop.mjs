@@ -83,6 +83,7 @@ try {
         "narrow",
         "intent",
         "ai",
+        "chat-history",
         "notes",
         "discovery",
         "evidence",

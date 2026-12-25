@@ -57,7 +57,7 @@ import { TeXPreview } from "./TeXPreview";
 import { useManuscript } from "./useManuscript";
 import { WritingAssistant } from "./WritingAssistant";
 import { ChangeReview, type Preview } from "./ChangeReview";
-import type { ChatSeed } from "./useAssistant";
+import type { AssistantProps, ChatSeed } from "./useAssistant";
 import { useProject } from "./useProject";
 import {
   splitDraft,
@@ -81,6 +81,9 @@ type Props = {
     query?: string,
   ) => void;
   active: boolean;
+  reading?: AssistantProps["reading"];
+  activity?: AssistantProps["activity"];
+  dictionary?: AssistantProps["dictionary"];
 };
 type Tools = {
   pdflatex: boolean;
@@ -107,6 +110,9 @@ export default function Writer({
   navigate,
   library,
   active,
+  activity,
+  reading,
+  dictionary,
 }: Props) {
   const papers = useMemo(() => selectRows(rows, "paper"), [rows]);
   const records = useMemo(
@@ -119,7 +125,10 @@ export default function Writer({
       [...intents, ...records].map((x) => x.data.project).filter(Boolean),
     ),
   ];
-  const session = useManuscript(records, editor);
+  // Opening only the reading assistant must not autosave a restored draft.
+  const visited = useRef(active);
+  if (active) visited.current = true;
+  const session = useManuscript(records, editor, visited.current);
   const current = session.current;
   const doc = current?.row.doc;
 
@@ -217,6 +226,14 @@ export default function Writer({
   const leftWidth = Math.max(207, Math.min(left, screen * 0.29));
   const rightWidth = Math.max(266, Math.min(right, screen * 0.315));
   const showChat = chat && (!prev || screen >= 1050);
+  const readingChat = useRef(false);
+  useEffect(() => {
+    if (active && readingChat.current) {
+      chatOpen(true);
+      if (screen < 1050) show(false);
+    }
+    readingChat.current = !!reading?.target;
+  }, [active, reading?.target]);
   const useLeft =
     side && (!prev || screen - leftWidth - (showChat ? rightWidth : 0) >= 690);
   const trustKey = ws.key + ":" + ws.entry + ":" + ws.generation;
@@ -582,6 +599,9 @@ export default function Writer({
       <WritingAssistant
         key={ws.key}
         workspace={ws}
+        reading={reading}
+        activity={(engaged) => activity?.(engaged && showChat)}
+        dictionary={dictionary}
         view={view}
         cursor={cursor?.path === ws.active ? cursor : undefined}
         editor={editor}
@@ -594,10 +614,13 @@ export default function Writer({
         focus={chatFocus}
         attachment={attachment}
         clearAttachment={() => attach(undefined)}
-        close={() => {
-          chatOpen(false);
-          compareEdits(undefined);
-        }}
+        close={
+          reading?.close ??
+          (() => {
+            chatOpen(false);
+            compareEdits(undefined);
+          })
+        }
         reviewing={proposal?.files[proposal.index]?.path}
         preview={(files, index = 0) => {
           if (files?.length) chatOpen(true);
@@ -1213,6 +1236,13 @@ export default function Writer({
               <TeXPreview
                 key={build.id}
                 build={build}
+                discuss={(text, page) =>
+                  include({
+                    name: "排版选段 · 第 " + page + " 页",
+                    text,
+                    selectionOnly: true,
+                  })
+                }
                 source={
                   ws.editable && texFile(ws.active)
                     ? Object.entries(build.map).find(

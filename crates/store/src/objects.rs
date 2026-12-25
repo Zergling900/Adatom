@@ -300,6 +300,46 @@ impl Store {
             .collect::<rusqlite::Result<_>>()?)
     }
 
+    // Search a single already indexed attachment, including recognized text.
+    // Return only page numbers. The caller will preview bounded excerpts
+    // from that same open PDF before asking to send them.
+    pub fn matching_pages(&self, hash: &str, query: &str, skip: &[u32]) -> Result<Vec<u32>> {
+        ensure!(valid_hash(hash) && skip.len() <= 7, "文献或已读页码无效");
+        ensure!(query.chars().count() <= 120, "请缩短文内检索词");
+        let words: BTreeSet<_> = query.split_whitespace().map(str::to_lowercase).collect();
+        ensure!(
+            !words.is_empty() && words.len() <= 6 && query.chars().any(char::is_alphanumeric),
+            "请提供 1 到 6 个文内关键词"
+        );
+        let mut stmt = self
+            .db
+            .prepare("SELECT page,content FROM fulltext WHERE hash=?")?;
+        let mut rows = stmt.query([hash])?;
+        let mut hits = Vec::new();
+        while let Some(row) = rows.next()? {
+            let page: u32 = row.get(0)?;
+            if skip.contains(&page) {
+                continue;
+            }
+            let text: String = row.get(1)?;
+            let folded = text
+                .chars()
+                .filter(|ch| !ch.is_whitespace() && *ch != '\u{00ad}')
+                .flat_map(char::to_lowercase)
+                .collect::<String>();
+            if !words.iter().all(|w| folded.contains(w)) {
+                continue;
+            }
+            let count: usize = words
+                .iter()
+                .map(|w| folded.matches(w).take(20).count())
+                .sum();
+            hits.push((std::cmp::Reverse(count), page));
+        }
+        hits.sort_unstable();
+        Ok(hits.into_iter().take(3).map(|(_, page)| page).collect())
+    }
+
     // unicode61 treats a continuous run of CJK characters as a single token.
     // Use a literal character prefilter on the already indexed pages, then
     // compare across arbitrary PDF text-run boundaries. No OCR or network.

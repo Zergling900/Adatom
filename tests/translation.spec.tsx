@@ -14,7 +14,18 @@ import {
   SelectionContext,
 } from "../src/SelectionTranslation";
 import { defaultConfig } from "../src/semantic";
-import { googleTranslation } from "../src/translation";
+import {
+  googleTranslation,
+  localTranslation,
+  resumeTranslation,
+} from "../src/translation";
+import {
+  literalTerm,
+  readTerms,
+  storeTerms,
+  mergeTerms,
+} from "../src/personalTerms";
+import { localKey } from "../src/localKeys";
 import { ModelDialog, useResearch } from "../src/Research";
 import type { Article, Editor } from "../src/model";
 
@@ -22,9 +33,7 @@ const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 
 beforeEach(() => {
-  vi.spyOn(window.navigator, "userAgent", "get").mockReturnValue(
-    "Macintosh; Intel Mac OS X 10_15_7",
-  );
+  resumeTranslation("简体中文");
   HTMLDialogElement.prototype.showModal = function () {
     this.setAttribute("open", "");
   };
@@ -52,6 +61,13 @@ it("debounces input, ignores superseded replies and never replays an automatic s
     .mockResolvedValueOnce(value("新译文"));
   const { rerender } = render(
     <SelectionTranslation text="drag" google={google} />,
+    {
+      wrapper: ({ children }) => (
+        <SelectionContext value={{ ...defaultConfig, appleTranslation: true }}>
+          {children}
+        </SelectionContext>
+      ),
+    },
   );
   rerender(<SelectionTranslation text="first" google={google} />);
   await waitFor(() => expect(invoke).toHaveBeenCalledTimes(1));
@@ -94,6 +110,7 @@ it("an unavailable Apple language does not send text or silently switch to the c
     <SelectionContext
       value={{
         ...defaultConfig,
+        appleTranslation: true,
         provider: "https",
         token: "private",
         base: "https://unused.example",
@@ -208,4 +225,72 @@ it("Google configuration is per session and separate from the saved model profil
   expect(
     (screen.getByLabelText(/本次启动剩余的外部 API/) as HTMLInputElement).value,
   ).toBe("0");
+});
+
+it("uses native capabilities, never browser identity, and still looks up local terms on other systems", async () => {
+  vi.spyOn(window.navigator, "userAgent", "get").mockReturnValue(
+    "Macintosh; Intel Mac OS X",
+  );
+  const renderText = (text: string) => (
+    <SelectionContext
+      value={{
+        ...defaultConfig,
+        appleTranslation: false,
+        personal: [literalTerm("step edge", "台阶边缘")],
+      }}
+    >
+      <SelectionTranslation text={text} />
+    </SelectionContext>
+  );
+  const { rerender, container } = render(renderText("step edge"));
+  expect(screen.getByText("台阶边缘")).toBeTruthy();
+  rerender(renderText("work function"));
+  expect(screen.getByText("功函数")).toBeTruthy();
+  rerender(renderText("something unknown"));
+  await act(() => new Promise<void>((resolve) => setTimeout(resolve, 230)));
+  expect(container.textContent).toBe("");
+  await expect(
+    localTranslation("phrase", { ...defaultConfig, appleTranslation: false }),
+  ).rejects.toThrow("词典");
+  expect(invoke).not.toHaveBeenCalled();
+});
+
+it("one missing language pauses further automatic requests until a successful manual attempt", async () => {
+  const auto = (text: string) => (
+    <SelectionContext value={{ ...defaultConfig, appleTranslation: true }}>
+      <SelectionTranslation text={text} />
+    </SelectionContext>
+  );
+  invoke
+    .mockRejectedValueOnce(Error("missing language"))
+    .mockResolvedValue(value("已安装"));
+  const { rerender, container } = render(auto("example"));
+  await screen.findByText("missing language");
+  rerender(auto("other"));
+  await act(() => new Promise<void>((resolve) => setTimeout(resolve, 230)));
+  expect(invoke).toHaveBeenCalledTimes(1);
+  expect(container.textContent).toBe("");
+  rerender(auto("work function"));
+  expect(screen.getByText("功函数")).toBeTruthy();
+  await localTranslation("manual", {
+    ...defaultConfig,
+    appleTranslation: true,
+  });
+  rerender(auto("fresh"));
+  expect(await screen.findByText("已安装")).toBeTruthy();
+  expect(invoke).toHaveBeenCalledTimes(3);
+});
+
+it("merges literal approved terms locally, keeps prompt settings separate and refuses stale changes", () => {
+  const a = literalTerm("step edge", "台阶边缘");
+  expect(storeTerms([], [a])).toEqual([a]);
+  const b = literalTerm("Step   edge", "台阶棱");
+  expect(storeTerms(readTerms(), mergeTerms([a], [b]))).toEqual([b]);
+  expect(readTerms()).toEqual([b]);
+  expect(localStorage.getItem(localKey("localModels"))).toBeNull();
+  expect(() => storeTerms([a], [])).toThrow("更新");
+  expect(() => mergeTerms([], [a, b])).toThrow("同一术语");
+  localStorage.setItem(localKey("personalTerms"), "[null]");
+  expect(() => storeTerms([], [])).toThrow();
+  expect(localStorage.getItem(localKey("personalTerms"))).toEqual("[null]");
 });

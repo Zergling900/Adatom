@@ -30,7 +30,11 @@ function restore(row: Record) {
   }
   return { row, data: row.data };
 }
-export function useManuscript(records: Record[], editor: Editor) {
+export function useManuscript(
+  records: Record[],
+  editor: Editor,
+  opened = true,
+) {
   const [current, set] = useState<Session | undefined>(() =>
     records.length ? restore(records[0]) : undefined,
   );
@@ -129,15 +133,16 @@ export function useManuscript(records: Record[], editor: Editor) {
     else if (changed && !dirty && record) open(record);
   }, [record?.rev, dirty, saving, records.length]);
   useEffect(() => {
-    if (!dirty || saving || changed || status) return;
+    if (!opened || !dirty || saving || changed || status) return;
     const t = window.setTimeout(() => void flush().catch(() => {}), 1800);
     return () => window.clearTimeout(t);
-  }, [current, dirty, saving, changed, status]);
+  }, [opened, current, dirty, saving, changed, status]);
   useEffect(() => {
+    if (!opened) return;
     const save = () => void flush().catch(() => {});
     window.addEventListener("pagehide", save);
     return () => window.removeEventListener("pagehide", save);
-  }, []);
+  }, [opened]);
   return {
     current,
     edit,

@@ -1,6 +1,10 @@
 import { localKey } from "./localKeys";
+import { readTerms, storeTerms, type Term } from "./personalTerms";
 import {
+  currentDefinition,
   googleTranslation,
+  localTranslation,
+  resumeTranslation,
   validProject,
   type GoogleSession,
 } from "./translation";
@@ -40,7 +44,16 @@ import {
   type Config,
 } from "./semantic";
 
-export function useResearch(rows: Row[], editor: Editor, device?: string) {
+export function useResearch(
+  rows: Row[],
+  editor: Editor,
+  device?: string,
+  appleTranslation = false,
+) {
+  const [personal, updateTerms] = useState<Term[]>([]);
+  function saveTerms(next: Term[]) {
+    updateTerms(storeTerms(personal, next));
+  }
   const [config, update] = useState(readConfig);
   const [remaining, setRemaining] = useState(0);
   // Google credentials never enter Config, prompt construction or storage.
@@ -72,6 +85,11 @@ export function useResearch(rows: Row[], editor: Editor, device?: string) {
   useEffect(() => {
     if (device) {
       update(readConfig());
+      try {
+        updateTerms(readTerms());
+      } catch {
+        editor.notice("本机词典读取失败，原有内容已保留。", true);
+      }
       setGoogle({ project: "", token: "" });
     }
   }, [device]);
@@ -91,6 +109,7 @@ export function useResearch(rows: Row[], editor: Editor, device?: string) {
     const safe = { ...c, token: "" };
     localStorage.setItem(localKey("localModels"), JSON.stringify(safe));
     update(c);
+    resumeTranslation(c.language);
     fail("");
     signal("");
   }
@@ -117,7 +136,10 @@ export function useResearch(rows: Row[], editor: Editor, device?: string) {
       work("翻译中…");
       if (!s.trim() || s.length > 8000)
         throw Error("请选择 1 到 8000 字符的文本");
-      const output = await translation(config, s, consent, a);
+      const output =
+        config.provider === "apple"
+          ? await localTranslation(s, { ...config, personal, appleTranslation })
+          : await translation(config, s, consent, a);
       if (!cancelled.current)
         record({
           doc: a.doc,
@@ -143,7 +165,14 @@ export function useResearch(rows: Row[], editor: Editor, device?: string) {
     });
   }
   useEffect(() => {
-    if (!config.auto || config.provider === "https" || busy || problem) return;
+    if (
+      !config.auto ||
+      config.provider === "https" ||
+      busy ||
+      problem ||
+      (config.provider === "apple" && !appleTranslation)
+    )
+      return;
     const done = new Set(
       selectRows(rows, "summary")
         .filter((s) => s.data.scope === "abstract")
@@ -182,7 +211,7 @@ export function useResearch(rows: Row[], editor: Editor, device?: string) {
       stopped = true;
       window.clearTimeout(timer);
     };
-  }, [config, rows, busy, problem]);
+  }, [config, rows, busy, problem, appleTranslation]);
   function stop() {
     cancelled.current = true;
     if (config.auto) configure({ ...config, auto: false });
@@ -191,6 +220,9 @@ export function useResearch(rows: Row[], editor: Editor, device?: string) {
     busy,
     problem,
     translated,
+    personal,
+    saveTerms,
+    appleTranslation,
     config,
     configure,
     translate,
@@ -252,6 +284,15 @@ export function ResearchPanel({
     };
   }, [a, rows]);
   const selected = (clip?.hash === hash && clip?.text) || a.data.abstract;
+  const dictionaryOnly = c.provider === "apple" && !engine.appleTranslation;
+  const canLookUp =
+    c.language === "简体中文" &&
+    !!selected &&
+    selected.length <= 8000 &&
+    !!currentDefinition(selected, {
+      glossary: c.glossary,
+      personal: engine.personal,
+    });
   const current = hash || a.data.files.find((f) => f.hash)?.hash;
   useEffect(() => {
     allow(false);
@@ -279,7 +320,9 @@ export function ResearchPanel({
       <div className="miniLine">
         <small>
           {c.provider === "apple"
-            ? "Apple · 本机模型"
+            ? dictionaryOnly
+              ? "本机词典"
+              : "Apple · 本机模型"
             : c.provider === "local"
               ? "本机服务 · " + c.model
               : "外部服务 · " + c.model}
@@ -325,15 +368,21 @@ export function ResearchPanel({
       )}
       <button
         className="accent full"
-        disabled={!selected || disabled}
+        disabled={!selected || disabled || (dictionaryOnly && !canLookUp)}
         onClick={() => {
           void engine.translate(a, selected, approved);
           allow(false);
         }}
       >
         <Languages />
-        翻译为{c.language}
+        {dictionaryOnly ? "查询本机词典" : "翻译为" + c.language}
       </button>
+      {dictionaryOnly && (
+        <p className="hint">
+          本机没有 Apple
+          翻译组件。可查英译简中词典，或在聊天中讨论术语。不会自动使用外部服务。
+        </p>
+      )}
       {output && (
         <article className="note">
           <div className="miniLine">
@@ -380,7 +429,7 @@ export function ResearchPanel({
         <div className="line">
           <button
             className="plain"
-            disabled={disabled || !a.data.abstract}
+            disabled={disabled || dictionaryOnly || !a.data.abstract}
             onClick={() => {
               void engine.summarizeArticle(a, "", approved);
               allow(false);
@@ -393,7 +442,7 @@ export function ResearchPanel({
             <button
               className="plain"
               title="使用已索引的全部正文，长文需要多次本机推理"
-              disabled={disabled || !current}
+              disabled={disabled || dictionaryOnly || !current}
               onClick={() =>
                 current && engine.summarizeArticle(a, current, false)
               }
@@ -488,8 +537,8 @@ export function ModelDialog({
     <Modal title="模型与术语" close={close} large>
       <div className="formBody">
         <small>
-          这里配置文献阅读和检索。论文写作只用 Codex 或
-          Gemini，请在写作页右侧的聊天设置中选择。
+          这里配置翻译、摘要和检索。阅读和写作共用的 Codex 或 Gemini
+          请在聊天侧栏选择。
         </small>
         <label>
           翻译与摘要
@@ -507,7 +556,9 @@ export function ModelDialog({
               });
             }}
           >
-            <option value="apple">Apple 翻译与本机摘要</option>
+            <option value="apple">
+              {engine.appleTranslation ? "Apple 翻译与本机摘要" : "本机词典"}
+            </option>
             <option value="local">本机 OpenAI 兼容服务 · Ollama 等</option>
             <option value="https">外部 HTTPS 兼容服务 · 每次确认</option>
           </select>
@@ -515,10 +566,13 @@ export function ModelDialog({
         {c.provider === "apple" ? (
           <div className="line">
             <small>
-              翻译需要 macOS 26 及对应语言。生成摘要另需 Apple Intelligence。
+              {engine.appleTranslation
+                ? "翻译需要已下载的对应语言。生成摘要另需 Apple Intelligence。"
+                : "本机可直接查词典。系统翻译和摘要需 macOS 26 及相应组件。"}
             </small>
             <button
               className="plain"
+              disabled={!engine.appleTranslation}
               onClick={() =>
                 api("model", {
                   request: { provider: "apple", payload: { op: "probe" } },
@@ -571,7 +625,9 @@ export function ModelDialog({
             checked={c.autoTranslate}
             onChange={(e) => set({ ...c, autoTranslate: e.target.checked })}
           />
-          选中 PDF 文字时自动在本机翻译
+          {engine.appleTranslation
+            ? "选中 PDF 文字时自动在本机翻译"
+            : "选中 PDF 文字时自动查询本机词典"}
         </label>
         <details className="googleOptions">
           <summary>
@@ -634,7 +690,10 @@ export function ModelDialog({
           <label className="check">
             <input
               type="checkbox"
-              checked={c.auto}
+              checked={
+                c.auto && (c.provider !== "apple" || engine.appleTranslation)
+              }
+              disabled={c.provider === "apple" && !engine.appleTranslation}
               onChange={(e) => set({ ...c, auto: e.target.checked })}
             />
             应用打开时，在本机为已有和新文献逐篇生成摘要（仅使用作者摘要）

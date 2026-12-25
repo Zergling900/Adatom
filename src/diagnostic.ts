@@ -10,6 +10,9 @@ import {
 } from "./model";
 import { importPDF, openPDF, readPDF, pageText, recognizePage } from "./pdf";
 import { newObservation } from "./observations";
+import { bindDevice } from "./localKeys";
+import { threads } from "./chatHistory";
+import { readTerms } from "./personalTerms";
 import { sample } from "./sample";
 import { addSamples, templatesCheck, interact } from "./qaInteractions";
 import { defaultConfig, encoder, translation, summarize } from "./semantic";
@@ -32,6 +35,21 @@ export async function diagnose() {
         selectRows(snap.revisions, "mark")[0]?.data.text === "Adatom sample" &&
           selectRows(snap.revisions, "manuscript")[0]?.data.tex.includes(
             "Demo:W110",
+          ),
+      );
+      bindDevice(snap.device);
+      await check(
+        "dictionary and inert transcripts after restart",
+        readTerms().some(
+          (t) => t.source === "work function" && t.translation === "逸出功",
+        ) &&
+          threads().some((t) =>
+            t.items.some(
+              (m) =>
+                m.answer.includes("两页都给出") &&
+                !!m.sources?.length &&
+                !m.plan,
+            ),
           ),
       );
       await check("QA OK reopen");

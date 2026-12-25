@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { ChatHistory, PersonalTerms, TermProposal } from "./ChatTools";
+import { paperClip, readingName, mayRead } from "./readingContext";
 import {
   ArrowUp,
   Check,
@@ -8,6 +11,8 @@ import {
   BookOpen,
   MessagesSquare,
   Minus,
+  History,
+  Languages,
   Paperclip,
   Plus,
   Send,
@@ -19,7 +24,7 @@ import {
   X,
   Search,
 } from "lucide-react";
-import { copyText, err, selectRows, type Article } from "./model";
+import { copyText, err, selectRows } from "./model";
 import { fileName } from "./project";
 import {
   reviewFiles,
@@ -109,21 +114,6 @@ function ReviewStrip({ ui, host }: { ui: UI; host: AssistantProps }) {
   );
 }
 
-function paperClip(p: Article) {
-  return {
-    name: p.data.citeKey + " · " + p.data.title,
-    source: { doc: p.doc, rev: p.rev },
-    localOnly: p.data.localOnly !== false,
-    text: [
-      p.data.citeKey,
-      p.data.title,
-      p.data.authors.join(", "),
-      p.data.year,
-      p.data.doi,
-      p.data.abstract,
-    ].join("\n"),
-  };
-}
 function AttachMenu({
   host,
   ui,
@@ -136,8 +126,10 @@ function AttachMenu({
   seed: string;
 }) {
   const [q, search] = useState(seed),
-    [kind, select] = useState<"files" | "papers" | "evidence">("files");
-  const files = host.workspace.entries
+    [kind, select] = useState<"files" | "papers" | "evidence">(
+      host.reading ? "papers" : "files",
+    );
+  const files = (host.reading ? [] : host.workspace.entries)
     .filter(
       (e) =>
         ["text", "data"].includes(e.kind) &&
@@ -187,10 +179,15 @@ function AttachMenu({
   return (
     <div className="assistMenu">
       <div className="miniTools">
-        <button aria-pressed={kind === "files"} onClick={() => select("files")}>
-          <Files />
-          文件
-        </button>
+        {!host.reading && (
+          <button
+            aria-pressed={kind === "files"}
+            onClick={() => select("files")}
+          >
+            <Files />
+            文件
+          </button>
+        )}
         <button
           aria-pressed={kind === "papers"}
           onClick={() => select("papers")}
@@ -265,28 +262,42 @@ function AttachMenu({
     </div>
   );
 }
-function Greeting() {
+function Greeting({ reading }: { reading: boolean }) {
   return (
     <div className="chatIntro">
       <Sparkles />
       <h3>聊聊你的研究</h3>
-      <p>直接提问，或告诉我想怎么改。可以选中一段文字，也可以用 @ 附上资料。</p>
+      <p>
+        {reading
+          ? "选中一句或直接问当前页。也可以说「把这个术语加入词典」。"
+          : "直接提问，或告诉我想怎么改。可以选中一段文字，也可以用 @ 附上资料。"}
+      </p>
     </div>
   );
 }
 export function WritingAssistant(host: AssistantProps) {
   const ui = useAssistant(host),
     p = host.workspace;
+  const reading = host.reading;
+  const engaged =
+    !!ui.question || ui.items.some((m) => m.status !== "cancelled" && !m.error);
+  useEffect(() => {
+    if (!reading) host.activity?.(engaged);
+  }, [reading, host.activity, engaged]);
   const box = useRef<HTMLTextAreaElement>(null),
     log = useRef<HTMLDivElement>(null);
-  const [menu, show] = useState<"attach" | "settings" | "context" | "clear">();
+  const [menu, show] = useState<
+    "attach" | "settings" | "context" | "clear" | "history"
+  >();
   const [copied, mark] = useState(0);
+  const lastFocus = useRef(0);
   const [remember, setRemember] = useState(false);
   useEffect(() => setRemember(false), [ui.pending?.id, ui.pending?.step]);
   const selection =
     host.cursor && host.cursor.from !== host.cursor.to && p.editable;
   const implicit = ui.scope === "auto" && selection;
   const active =
+    !reading &&
     !ui.reviewOnly &&
     p.active &&
     (p.get(p.active) !== undefined ||
@@ -302,8 +313,22 @@ export function WritingAssistant(host: AssistantProps) {
     : "";
   const focus = () => requestAnimationFrame(() => box.current?.focus());
   useEffect(() => {
-    if (host.focus) focus();
+    if (host.focus && !reading) focus();
   }, [host.focus]);
+  useEffect(() => {
+    if (
+      reading?.target &&
+      reading.focus &&
+      reading.focus !== lastFocus.current
+    ) {
+      lastFocus.current = reading.focus;
+      focus();
+    }
+  }, [reading?.target, reading?.focus]);
+  useEffect(() => {
+    show(undefined);
+    setRemember(false);
+  }, [!!reading, reading?.target, ui.thread]);
   useEffect(() => {
     if (host.attachment) focus();
   }, [host.attachment]);
@@ -312,7 +337,7 @@ export function WritingAssistant(host: AssistantProps) {
     if (!v) return;
     v.style.height = "auto";
     v.style.height = Math.min(154, Math.max(58, v.scrollHeight)) + "px";
-  }, [ui.question]);
+  }, [ui.question, reading?.target]);
   useEffect(() => {
     const l = log.current;
     if (!l) return;
@@ -330,7 +355,7 @@ export function WritingAssistant(host: AssistantProps) {
       observer.disconnect();
       l.removeEventListener("scroll", scroll);
     };
-  }, [ui.items, ui.phase, ui.problem]);
+  }, [ui.items, ui.phase, ui.problem, reading?.target]);
   const close = () => {
     show(undefined);
     focus();
@@ -347,12 +372,27 @@ export function WritingAssistant(host: AssistantProps) {
     show(undefined);
     void ui.submit();
   };
-  return (
+  const surface = (
     <div className="assistantPanel">
       <div className="chatHeader">
         <MessagesSquare />
-        <b>聊天</b>
+        <b className="threadTitle" title={ui.items[0]?.question || "聊天"}>
+          {ui.items[0]?.question || "聊天"}
+        </b>
         <span className="spacer" />
+        {reading && (
+          <button title="翻译与摘要" onClick={reading.research}>
+            <Languages />
+          </button>
+        )}
+        <button
+          title="历史对话"
+          aria-label="历史对话"
+          disabled={ui.busy || !!ui.pending}
+          onClick={() => show("history")}
+        >
+          <History />
+        </button>
         <button
           title="新建对话"
           disabled={ui.committing}
@@ -371,7 +411,7 @@ export function WritingAssistant(host: AssistantProps) {
         </button>
       </div>
       <div className="chatLog" role="log" aria-live="polite" ref={log}>
-        {!ui.items.length && <Greeting />}
+        {!ui.items.length && <Greeting reading={!!reading} />}
         {ui.items.map((m) => (
           <section key={m.id} className="messagePair">
             <div className="userMessage">{m.question}</div>
@@ -398,6 +438,9 @@ export function WritingAssistant(host: AssistantProps) {
                 </div>
               )}
               {m.answer && <MarkdownView text={m.answer} />}
+              {m.terms && host.dictionary && (
+                <TermProposal m={m} dict={host.dictionary} ui={ui} />
+              )}
               {m.papers?.map((a) => (
                 <div className="chatPaper" key={a.doc}>
                   <b>{a.data.title}</b>
@@ -448,6 +491,7 @@ export function WritingAssistant(host: AssistantProps) {
                   </button>
                 )}
                 {m.applied &&
+                  !reading &&
                   !!m.plan?.edits.length &&
                   m.plan.edits === p.undo?.edits && (
                     <button onClick={() => ui.undo(m)}>
@@ -480,6 +524,23 @@ export function WritingAssistant(host: AssistantProps) {
         )}
         <div className="composerFrame">
           <div className="contextChips">
+            {reading?.paper &&
+              (mayRead(reading.paper) ? (
+                <button title="修改阅读范围" onClick={() => show("context")}>
+                  <BookOpen />
+                  <span>
+                    {ui.scope === "none" ? "不附原文" : readingName(reading)}
+                  </span>
+                </button>
+              ) : (
+                <button
+                  title="文献未授权外发，点击编辑书目权限"
+                  onClick={reading.edit}
+                >
+                  <ShieldCheck />
+                  <span>仅本机 · 未附原文</span>
+                </button>
+              ))}
             {ui.reviewOnly &&
               ui.useHistory &&
               ui.review?.history &&
@@ -541,7 +602,9 @@ export function WritingAssistant(host: AssistantProps) {
           />
           <div className="composeTools">
             <button
-              title="附加文件、文献或待引用记录"
+              title={
+                reading ? "附加文献或待引用记录" : "附加文件、文献或待引用记录"
+              }
               aria-label="添加上下文"
               onClick={() => show(menu === "attach" ? undefined : "attach")}
             >
@@ -596,10 +659,16 @@ export function WritingAssistant(host: AssistantProps) {
         </div>
       </div>
 
+      {menu === "history" && <ChatHistory ui={ui} close={close} />}
       {menu === "clear" && (
         <Modal title="新建对话" close={close}>
           <div className="formBody">
-            <p>清除本次聊天、附件与操作计划。已应用的文件修改会保留。</p>
+            <p>
+              {ui.remember
+                ? "已完成的问答会留在本机历史中。"
+                : "未保存的问答将从窗口移除。"}
+              输入草稿、附件、待审建议和发送授权会清除。已应用的改动保留。
+            </p>
           </div>
           <footer>
             <button onClick={close}>取消</button>
@@ -625,7 +694,9 @@ export function WritingAssistant(host: AssistantProps) {
                 value={ui.scope}
                 onChange={(e) => ui.setScope(e.target.value as Scope)}
               >
-                {Object.entries(scopes).map(([k, v]) => (
+                {Object.entries(
+                  reading ? { auto: "选段或当前页", none: "不附原文" } : scopes,
+                ).map(([k, v]) => (
                   <option key={k} value={k}>
                     {v}
                   </option>
@@ -633,19 +704,23 @@ export function WritingAssistant(host: AssistantProps) {
               </select>
             </label>
             <p>
-              {ui.scope === "auto"
-                ? "默认附上 TeX 文件名，以及选区或当前文本。表格取选中行，未选时取统计和样例。PDF 取当前页文字。补读其他章节须另行确认。"
-                : ui.scope === "file"
-                  ? "附上当前文件，包括尚未保存的修改。"
-                  : ui.scope === "tabs"
-                    ? "最多附上十个已打开的文本标签，包括预览中的数据。"
-                    : ui.scope === "project"
-                      ? "发送当前文本和部分项目文件名。助手最多补读两轮，每次最多三个文本文件，每轮单独确认。"
-                      : "不自动附加文件。手动添加的附件仍会保留。"}{" "}
+              {reading
+                ? ui.scope === "none"
+                  ? "不自动附上文献原文，手动附加的内容仍保留。"
+                  : "优先附选段，未选择时附上当前 PDF 页，书目页附题名与摘要。仅本机文献不会发送。补读其他页需要另行确认。"
+                : ui.scope === "auto"
+                  ? "默认附上 TeX 文件名，以及选区或当前文本。表格取选中行，未选时取统计和样例。PDF 取当前页文字。补读其他章节须另行确认。"
+                  : ui.scope === "file"
+                    ? "附上当前文件，包括尚未保存的修改。"
+                    : ui.scope === "tabs"
+                      ? "最多附上十个已打开的文本标签，包括预览中的数据。"
+                      : ui.scope === "project"
+                        ? "发送当前文本和部分项目文件名。助手最多补读两轮，每次最多三个文本文件，每轮单独确认。"
+                        : "不自动附加文件。手动添加的附件仍会保留。"}{" "}
               对长文件只附上部分文字，优先包含光标附近。
             </p>
             <p>
-              可在聊天设置关闭历史。新建对话可清除历史。文件和聊天不会在后台自动发送。
+              可在聊天设置中关闭历史，或在历史对话中删除已保存的问答。文件和聊天不会在后台自动发送。
             </p>
             {active && p.get(p.active) !== undefined && p.editable && (
               <details>
@@ -716,6 +791,18 @@ export function WritingAssistant(host: AssistantProps) {
               />
               接续最近六轮对话，长消息会节选
             </label>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={ui.remember}
+                onChange={(e) => ui.savePreference(e.target.checked)}
+              />
+              在本机保存对话，最多 32 个会话、每个 24 轮
+            </label>
+            <small>
+              关闭保存后，已有记录仍可在历史中手动删除。聊天内容可能包含原文节选。
+            </small>
+            {host.dictionary && <PersonalTerms dict={host.dictionary} />}
             <p>
               {ui.provider === "agy"
                 ? "使用 Antigravity CLI 的 Google 登录。只会选择 Gemini，无法确认时停止。"
@@ -767,7 +854,12 @@ export function WritingAssistant(host: AssistantProps) {
               </button>
             )}
             <button className="plain" onClick={() => show("context")}>
-              读取范围 · {scopes[ui.scope]}
+              读取范围 ·{" "}
+              {reading
+                ? ui.scope === "none"
+                  ? "不附原文"
+                  : "选段或当前页"
+                : scopes[ui.scope]}
             </button>
             <small>
               助手可在应用内导航和修改稿件。多处修改、增建文件、数值或引用变化会先显示对照。新建对话或更换助手时，需重新授权直接发送。
@@ -792,12 +884,18 @@ export function WritingAssistant(host: AssistantProps) {
           <div className="formBody">
             <p>
               {ui.pending.step > 0
-                ? "助手希望补读文件，请核对下方范围。"
+                ? reading
+                  ? "助手希望补读 PDF，请核对下面的页码。"
+                  : "助手希望补读文件，请核对下方范围。"
                 : "仅在发送时使用订阅助手，可能计入账号用量。"}
-              {ui.reviewAll
-                ? "编辑前会显示对照。"
-                : "助手可按要求直接执行可撤销的 TeX 小改动，较大修改先显示对照。"}
-              {p.data && !p.folder ? "库内稿件按原设置自动保存。" : ""}
+              {reading
+                ? "阅读时不会附加后台稿件。术语在您确认后才会写入本机。"
+                : ui.reviewAll
+                  ? "编辑前会显示对照。"
+                  : "助手可按要求直接执行可撤销的 TeX 小改动，较大修改先显示对照。"}
+              {!reading && p.data && !p.folder
+                ? "库内稿件按原设置自动保存。"
+                : ""}
             </p>
             <b>
               {ui.pending.input.labels.join(" · ") || "仅问题"}
@@ -837,4 +935,7 @@ export function WritingAssistant(host: AssistantProps) {
       )}
     </div>
   );
+  if (reading)
+    return reading.target ? createPortal(surface, reading.target) : null;
+  return surface;
 }

@@ -37,6 +37,8 @@ export type CitationSource = {
   intent?: [string, string];
 };
 export type Attachment = {
+  selectionOnly?: boolean;
+  focus?: number;
   source?: CitationSource;
   name: string;
   text: string;
@@ -574,7 +576,14 @@ function FilePDF({
   const canvas = useRef<HTMLCanvasElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const restore = useRef(position.pdf);
-  const selection = usePreviewSelection(pdf, page);
+  const selection = usePreviewSelection(pdf, page, (text, n) =>
+    attach({
+      path,
+      text,
+      name: fileName(path) + " · 选段 p. " + n,
+      selectionOnly: true,
+    }),
+  );
   const excerpt = async () => {
     if (!pdf) throw Error("请等 PDF 加载完成");
     const text = await pageText(pdf, page);

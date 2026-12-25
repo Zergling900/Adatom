@@ -9,8 +9,6 @@
 | 1.2 | PDF 拖入、指纹查重、损坏拒绝、磁盘写入错误不产生悬空书目 | `pdf.test.mjs`、`offline.rs` |
 | 1.3 | 检索、集合路径、标签、收藏、进度、书目编辑、版本与回收站 | `app.spec.tsx`、`qaInteractions.ts` |
 | 1.4 | 一键待引用、多条独立记录、补项目/章节/页码/原文/用途 | `app.spec.tsx`、`evidence.test.mjs` |
-| 6.2 | 本地项目目录、分章、标签页、冲突恢复、编译映射、表格和 PDF 选页 | `workspace.rs`、`project.test.mjs`、`project.spec.tsx`、`table.test.mjs`、`offline.rs`、`qaInteractions.ts` |
-| 6.3 | Codex 和 Gemini 订阅助手，自然对话、当前选区、补读上限、撤权、原文对照与整批审核 | `agents.rs`、`assistant.test.mjs`、`project.spec.tsx`、[项目指南](PROJECT_WORKSPACE.md) |
 | 1.5 | 原生桌面三次启动、跨词定位、回滚和内存记录。Windows GUI 和独立自检已交叉编译，尚无原生窗口验证 | `scripts/qa.mjs`、`scripts/cross-build.sh` |
 | 2.1 | 多标签、缩放旋转、选区回跳、版本保留、OCR、Markdown 笔记 | `Reader.tsx`、`qaInteractions.ts`、`ocr.rs` |
 | 2.2 | DOI 识别与预览、引文导入导出、Zotero 快照、手工与自动补件 | `scripts/check-citations.mjs`、`zotero.rs`、[格式差异](VALIDATION.md) |
@@ -22,5 +20,8 @@
 | 4.3 | [PDF 划词](TRANSLATION.md)、系统语言包、材料学示例与本机覆盖、按次 Google 对照 | `translation.test.mjs`、`translation.spec.tsx`、`translation.rs`、`qaInteractions.ts` |
 | 5.1 | 跨日期发现、去重与反馈、断线补跑、主机卷标和空间预检 | `crates/station`、`archive.rs`、`capacity.rs` |
 | 6.1 | 五套 TeX 模板、引用插入、编译与退出清理、SyncTeX、稿件恢复、助手协议、证据表和数据导出 | `writing.rs`、`scripts/test-tex-exit.swift`、`agents.rs`、`research.rs`、`evidence.test.mjs` |
+| 6.2 | 本地项目目录、分章、标签页、冲突恢复、编译映射、表格和 PDF 选页 | `workspace.rs`、`project.test.mjs`、`project.spec.tsx`、`table.test.mjs`、`offline.rs`、`qaInteractions.ts` |
+| 6.3 | Codex 和 Gemini 订阅助手，自然对话、当前选区、补读上限、撤权、原文对照与整批审核 | `agents.rs`、`assistant.test.mjs`、`project.spec.tsx`、[项目指南](PROJECT_WORKSPACE.md) |
+| 6.4 | 阅读与写作接续、当前文献关键词定位与分次补读、本机历史和术语确认 | `readingContext.ts`、`chatHistory.ts`、`reading.test.mjs`、`chat.spec.tsx`、`qaInteractions.ts` |
 
 `scripts/dev npm run check` 覆盖不依赖账号的自动化测试。原生应用、附加工具和其他平台的命令见[测试策略](TEST_STRATEGY.md)。

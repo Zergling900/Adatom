@@ -41,6 +41,7 @@ pub async fn snapshot(app: &tauri::AppHandle, name: &str) -> Reply<()> {
             | "narrow"
             | "intent"
             | "ai"
+            | "chat-history"
             | "notes"
             | "discovery"
             | "evidence"
