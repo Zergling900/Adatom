@@ -20,7 +20,22 @@
 - **Markdown** 提供可读的整张证据表，按引用逐行列出。
 - **CSV** 每个数值一行，UTF-8 带 BOM。可能作为公式执行的文本会增加前导单引号。用表格软件打开时请按文本导入数值列，避免自动转换。
 - **JSON** 的 `schema` 为 `adatom.observations.v1`。`records` 中每条记录带 `id`、`intentId`、`intentRevision`、`paperId`、`paperRevision`、`pdfSha256` 和 `page`。数值为字符串。适合进一步分析及版本比较。
-- **SQLite** 生成新的独立数据库，单表 `observations`，`user_version=1`。导出前核对当前版本、冲突和归属。数据库不包含完整论文、私人笔记、模型摘要和凭据。保留的数据字段见[实现](../crates/store/src/research.rs)。
+- **SQLite** 生成新的独立数据库，单表 `observations`，`user_version=1`。导出前核对当前版本、冲突和归属。数据库不包含完整论文、私人笔记、模型摘要和凭据。
+
+## SQLite 字段速查
+
+导出表共有 24 列。`page` 是从 1 开始的整数，无页码时为 `NULL`。其他列均为文本，未填项用空字符串表示。跨次导出比较同一条摘录时，使用联合主键 `(intent_id, id)`。同一篇文献或同一项计算可以对应多条摘录。
+
+| 用途 | 列名 | 说明 |
+|---|---|---|
+| 数值 | `quantity`、`value`、`unit`、`uncertainty` | 指标、数值原文、单位和误差说明。数值可能包含范围或不等号 |
+| 观测背景 | `origin`、`method`、`conditions`、`run_id` | 来源类别、方法、条件和可选的实验或计算编号 |
+| 摘录与用途 | `intent_id`、`id`、`intent_revision` | 引用记录 ID、摘录 ID 和该引用的导出版本 |
+| 文献 | `paper_id`、`paper_revision`、`cite_key`、`title`、`doi`、`year` | 文献 ID、导出版本、引用键及书目信息 |
+| 原文定位 | `pdf_sha256`、`page`、`figure`、`excerpt` | 具体文件的指纹、文件页序、图表号及原文选段。文件页序可能与印刷页码不同 |
+| 写作位置 | `project`、`manuscript`、`section` | 研究项目、稿件和章节 |
+
+更新书目会改变 `paper_revision`，更新引用或摘录会改变 `intent_revision`。保留这两列可以判断两次导出的记录是否来自同一版本。
 
 ## 离线分析示例
 
@@ -28,7 +43,7 @@
 
 ```sql
 SELECT run_id, quantity, value, unit, uncertainty, origin,
-       conditions, cite_key, page, figure, pdf_sha256
+       method, conditions, cite_key, page, figure, excerpt, pdf_sha256
 FROM observations
 WHERE run_id = 'run-031'
 ORDER BY quantity, unit, page;

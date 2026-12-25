@@ -36,6 +36,21 @@ codesign --verify --deep --strict "$work/unpack/Adatom.app"
 folder() {
   mkdir -p "$work/$1/docs"
   cp docs/{STATION,SYNC_PROTOCOL,USER_GUIDE,RESEARCH_DATA}.md "$work/$1/docs/"
+  python3 - "$work/$1/docs" <<'PY'
+from pathlib import Path
+import re, sys
+from urllib.parse import unquote, urlsplit
+
+root = Path(sys.argv[1]).resolve()
+for doc in root.glob("*.md"):
+    for link in re.findall(r"\]\(([^()\s]+)\)", doc.read_text(encoding="utf-8")):
+        uri = urlsplit(link)
+        if uri.scheme in ("http", "https", "mailto") or link.startswith("#"):
+            continue
+        file = (doc.parent / unquote(uri.path)).resolve()
+        if uri.scheme or uri.netloc or root not in file.parents or not file.is_file():
+            raise SystemExit(f"Unresolved offline link in {doc.name}: {link}")
+PY
 }
 
 win="$prefix-windows-x64"

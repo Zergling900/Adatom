@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Check the publication guard against synthetic changes in a throwaway repo."""
+import json
 import os
 from pathlib import Path
 import sqlite3
@@ -53,6 +54,19 @@ with tempfile.TemporaryDirectory(prefix="adatom-guard-") as scratch:
         git("rm", "-q", "--cached", name)
         path.unlink()
     expect(True)
+    for payload in [
+        "%PDF-1.7\n", "version https://git-lfs.github.com/spec/v1\noid sha256:example\n",
+        "PRAGMA foreign_keys=OFF;\n", 'INSERT INTO "records" VALUES(1);\n',
+        json.dumps({"schema": ".".join(["adatom", "observations", "v1"]), "records": [{"id": "sample"}]}),
+        "Z" * 5000, "sk-" + "mock" * 7,
+    ]:
+        disguised.write_text(payload)
+        git("add", ".")
+        expect(False)
+        git("rm", "--cached", "-q", "src/payload.ts")
+        disguised.unlink()
+    expect(True)
+    good_tip = git("rev-parse", "HEAD")
     secret = root / "private.sqlite3"
     secret.write_text("not really a library")
     git("add", ".")
@@ -60,4 +74,41 @@ with tempfile.TemporaryDirectory(prefix="adatom-guard-") as scratch:
     git("rm", "-q", "private.sqlite3")
     git("commit", "-qm", "Hidden from the latest tree only")
     expect(False)
-    print("Publication checks passed, including removed history and disguised SQLite")
+    bad_tip = git("rev-parse", "HEAD")
+    git("branch", "contains-private-history", bad_tip)
+    git("checkout", "-q", "-b", "safe", good_tip)
+
+    # Push into a throwaway, local-only bare repository. The active branch is
+    # safe throughout, while the other branch contains the deleted database.
+    with tempfile.TemporaryDirectory(prefix="adatom-push-") as folder:
+        target = str(Path(folder) / "destination.git")
+        git("init", "--bare", "-q", target)
+        hooks = Path(folder) / "hooks"
+        hooks.mkdir()
+        hook = hooks / "pre-push"
+        hook.write_bytes(guard.read_bytes())
+        hook.chmod(0o700)
+        git("config", "core.hooksPath", str(hooks))
+
+        def rejected(*refs):
+            try:
+                git("push", "-q", target, *refs)
+            except subprocess.CalledProcessError:
+                return
+            raise AssertionError("Unsafe local push accepted")
+
+        git("push", "-q", target, "safe:refs/heads/main")
+        git("tag", "-a", "v1", "-m", "Safe release", good_tip)
+        git("push", "-q", target, "refs/tags/v1")
+        git("tag", "-a", "leak", "-m", "sk-" + "mock" * 7, good_tip)
+        rejected("refs/tags/leak")
+        rejected("contains-private-history:refs/heads/other")
+        rejected("safe:refs/heads/new", "contains-private-history:refs/heads/bad")
+        rejected(git("rev-parse", "HEAD:src/safe.ts") + ":refs/tags/direct-blob")
+        git("commit", "-q", "--allow-empty", "-m", "sk-" + "mock" * 7)
+        rejected("HEAD:refs/heads/main")
+        actual = git("--git-dir", target, "for-each-ref", "--format=%(refname) %(objectname)")
+        if actual.splitlines() != ["refs/heads/main " + good_tip, "refs/tags/v1 " + git("rev-parse", "v1")]:
+            raise AssertionError("Unexpected remote content")
+        git("push", "-q", target, ":refs/tags/v1")
+    print("Publication checks passed, including disguised data, deleted history, branches and tags")

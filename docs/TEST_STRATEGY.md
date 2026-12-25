@@ -60,6 +60,28 @@ git diff --check origin/main
 git diff --name-status origin/main
 python3 scripts/test-publication.py
 python3 scripts/check-publication.py origin/main
+python3 scripts/check-publication.py --all
 ```
 
-最后一条会读取待推送的每一份提交和当前暂存区。新增的二进制、异常路径、非源码文件、个人路径、部分凭据特征及库文件会引发非零退出。数据库只允许已知的结构和升级脚本。负例测试覆盖伪装成源码的 SQLite、暂存私有文件、历史中已经删除的数据库。检查不读取文献库，也不会联网。路径规则无法识别所有形式的敏感文字，仍需人工检查。
+指定 `origin/main` 时检查该基线之后的所有提交和当前暂存区。`--all` 会从当前分支的第一个提交开始核对。只有三个指纹匹配的原始应用图标可以是二进制。数据库只允许已知的结构和升级脚本。异常路径、个人路径、部分凭据、SQL 导出、研究数据导出和 Git LFS 指针会引发非零退出。检查器不读取文献库，也不联网。仍需人工检查自由文本、目标地址和仓库可见性。
+
+## 本地 Git 推送保护
+
+在本机的正式工作树中，Git 还会在传送对象前运行一份经过核对的 `pre-push` 脚本。它逐个检查本次实际推送的分支和标签所指向的全部历史。即使工作区干净且当前分支正常，另一分支里已经删除的数据库也会阻止整批推送。该检查独立于当前暂存区。使用临时本地接收仓库复测，覆盖正常推送、跨分支混合推送、已删除的文件、伪装后的 SQLite、SQL 文本、含凭据的标签、直接指向文件的引用和标签删除。
+
+Git 不会随克隆复制钩子。要在采用默认钩子目录的新克隆中启用，审阅 `scripts/check-publication.py` 并通过上述测试后，在仓库根目录执行以下命令。需要 Python 3 和可执行文件支持。已有配置时命令会停止，不会更改其他项目或覆盖旧钩子。
+
+```bash
+(
+  set -eu
+  if git config --get core.hooksPath >/dev/null; then exit 1; fi
+  hook="$(git rev-parse --git-path hooks/pre-push)"
+  test ! -e "$hook" && test ! -L "$hook" || exit 1
+  mkdir -p "$(dirname "$hook")"
+  cp -n scripts/check-publication.py "$hook"
+  cmp scripts/check-publication.py "$hook"
+  chmod 700 "$hook"
+)
+```
+
+更新脚本后用 `cmp scripts/check-publication.py "$(git rev-parse --git-path hooks/pre-push)"` 比较已安装的版本。钩子是本机的额外检查，无法覆盖其他克隆、网页上传或跳过钩子的操作。
