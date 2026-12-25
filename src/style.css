@@ -1231,7 +1231,8 @@ footer span {
     display: none;
   }
   .local {
-    display: none;
+    display: inline-flex;
+    padding-inline: 5px;
   }
 }
 .syncForm h3 {

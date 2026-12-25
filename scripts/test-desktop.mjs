@@ -1,6 +1,12 @@
 // Dedicated debug build with VITE_ADATOM_QA=1. Runs the embedded diagnostic
 // twice, against an isolated disposable profile. No external browser driver.
-import { mkdtempSync, rmSync } from "node:fs";
+import {
+  mkdtempSync,
+  rmSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+} from "node:fs";
 import { spawnSync } from "node:child_process";
 import { resolve, join } from "node:path";
 import { tmpdir } from "node:os";
@@ -18,14 +24,31 @@ try {
     );
     if (r.status !== 0) throw Error(r.stderr);
   }
-  for (const phase of backup ? ["copy"] : ["first", "restart"]) {
+  for (const phase of backup ? ["copy"] : ["first", "restart", "reopen"]) {
     const p = spawnSync(exe, [], {
       env: { ...process.env, ADATOM_TEST_HOME: root, ADATOM_DIAGNOSTIC: phase },
       encoding: "utf8",
       timeout: 120000,
       killSignal: "SIGKILL",
     });
-    console.log(p.stderr.slice(-1800));
+    console.log(p.stderr.slice(-2600));
+    if (phase === "restart" && process.env.ADATOM_TEST_VIEWS === "1") {
+      mkdirSync(".tools/views", { recursive: true });
+      for (const name of [
+        "shelf",
+        "editor",
+        "reader",
+        "narrow",
+        "intent",
+        "ai",
+        "notes",
+        "discovery",
+      ]) {
+        const file = name + ".png";
+        if (existsSync(join(root, file)))
+          copyFileSync(join(root, file), join(".tools/views", file));
+      }
+    }
     if (p.error || p.status !== 0 || !p.stderr.includes("QA OK " + phase))
       throw Error(
         "Embedded diagnostic failed: " + phase + " " + (p.error || p.status),

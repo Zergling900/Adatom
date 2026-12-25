@@ -206,7 +206,17 @@ impl Revision {
                     }
                 }
             }
-            "candidate" | "subscription" | "manuscript" => {}
+            "manuscript" => {
+                ensure!(
+                    matches!(string("engine")?, "pdflatex" | "xelatex"),
+                    "无效排版引擎"
+                );
+                ensure!(string("tex")?.len() <= 2 * 1024 * 1024, "稿件太大");
+                for k in ["project", "title", "template"] {
+                    string(k)?;
+                }
+            }
+            "candidate" | "subscription" => {}
             _ => bail!("不支持的记录类型"),
         }
         Ok(())

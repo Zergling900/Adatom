@@ -1,7 +1,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod agents;
 mod ai;
+#[cfg(all(debug_assertions, feature = "qa-views", target_os = "macos"))]
+mod qa;
 mod scheduler;
+mod writing;
 use adatom_store::{Edit, MAX_PDF, Store};
 use anyhow::{Context, Result, ensure};
 use scheduler::Scheduler;
@@ -23,6 +27,7 @@ struct Library {
     home: PathBuf,
     base: PathBuf,
     scheduler: Arc<Mutex<Scheduler>>,
+    preview: Arc<Mutex<Option<writing::Preview>>>,
 }
 
 impl Library {
@@ -37,6 +42,24 @@ impl Library {
 #[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
 enum Action {
     Snapshot,
+    WriteTools,
+    WritingAgent {
+        provider: agents::Provider,
+        text: Option<String>,
+        consent: bool,
+    },
+    Typeset {
+        project: writing::Project,
+    },
+    Locate {
+        id: String,
+        position: writing::Position,
+    },
+    ExportProject {
+        project: writing::Project,
+        git: bool,
+        preview: Option<String>,
+    },
     Enabled,
     Enable {
         rev: String,
@@ -153,6 +176,48 @@ impl Library {
                 }
                 Ok(json!(r))
             }
+            Action::WriteTools => {
+                let mut tools = writing::tools();
+                tools["codex"] = json!(agents::installed(agents::Provider::Codex).is_some());
+                tools["agy"] = json!(agents::installed(agents::Provider::Agy).is_some());
+                Ok(tools)
+            }
+            Action::WritingAgent {
+                provider,
+                text,
+                consent,
+            } => Ok(json!(agents::request(provider, text, consent)?)),
+            Action::Typeset { project } => {
+                let preview = writing::compile(&project)?;
+                let result = json!({"id":preview.id, "warnings": preview.warnings});
+                *self
+                    .preview
+                    .lock()
+                    .map_err(|_| anyhow::anyhow!("预览不可用"))? = Some(preview);
+                Ok(result)
+            }
+            Action::Locate { id, position } => writing::locate(self, &id, position),
+            Action::ExportProject {
+                project,
+                git,
+                preview,
+            } => {
+                let Some(parent) = rfd::FileDialog::new()
+                    .set_title("导出 LaTeX 工程到新文件夹")
+                    .pick_folder()
+                else {
+                    return Ok(Value::Null);
+                };
+                let pdf = preview
+                    .map(|id| writing::read_preview(self, &id, Some(&project)))
+                    .transpose()?;
+                Ok(json!(writing::export(
+                    &parent,
+                    &project,
+                    git,
+                    pdf.as_deref()
+                )?))
+            }
             Action::Snapshot => self.lock()?.snapshot(),
             Action::Save { edits } => Ok(json!(self.lock()?.edit(edits)?)),
             Action::History { doc } => Ok(json!(self.lock()?.history(&doc)?)),
@@ -264,6 +329,12 @@ async fn library(state: State<'_, Library>, action: Action) -> Reply<Value> {
 }
 
 #[tauri::command]
+async fn preview_pdf(state: State<'_, Library>, id: String) -> Reply<Response> {
+    let lib = state.inner().clone();
+    background(move || Ok(Response::new(writing::read_preview(&lib, &id, None)?))).await
+}
+
+#[tauri::command]
 async fn read_pdf(state: State<'_, Library>, hash: String) -> Reply<Response> {
     let lib = state.inner().clone();
     background(move || Ok(Response::new(lib.lock()?.read_pdf(&hash)?))).await
@@ -299,7 +370,7 @@ async fn import_pdf(state: State<'_, Library>, request: Request<'_>) -> Reply<Va
 }
 
 #[tauri::command]
-fn diagnostic(app: tauri::AppHandle, message: String) -> Reply<String> {
+async fn diagnostic(app: tauri::AppHandle, message: String) -> Reply<String> {
     if !cfg!(debug_assertions)
         || app.config().identifier != "io.github.zergling900.adatom.qa"
         || std::env::var_os("ADATOM_TEST_HOME").is_none()
@@ -308,6 +379,10 @@ fn diagnostic(app: tauri::AppHandle, message: String) -> Reply<String> {
     }
     let phase =
         std::env::var("ADATOM_DIAGNOSTIC").map_err(|_| "diagnostics disabled".to_string())?;
+    #[cfg(all(debug_assertions, feature = "qa-views", target_os = "macos"))]
+    if phase == "restart" && message.starts_with("capture ") {
+        qa::snapshot(&app, &message[8..]).await?;
+    }
     eprintln!("diagnostic {message}");
     if message.starts_with("QA OK ") {
         app.exit(0);
@@ -335,6 +410,7 @@ fn main() {
                 .and_then(|v| v.parse::<u32>().ok())
                 .unwrap_or(5);
             app.manage(Library {
+                preview: Arc::new(Mutex::new(None)),
                 scheduler: Arc::new(Mutex::new(Scheduler::new(idle))),
                 store: Arc::new(Mutex::new(store)),
                 home: app.path().home_dir()?,
@@ -343,7 +419,11 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            library, read_pdf, import_pdf, diagnostic
+            library,
+            read_pdf,
+            preview_pdf,
+            import_pdf,
+            diagnostic
         ])
         .run(tauri::generate_context!())
         .expect("could not start Adatom");

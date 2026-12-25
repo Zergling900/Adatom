@@ -29,6 +29,22 @@ for (const format of ["bibtex", "ris", "json", "biblatex"]) {
     assert.match(copy.title, /diffusion/);
   });
 }
+test("BibTeX keeps punctuation in cite keys and escapes literal metadata", () => {
+  const record = {
+    ...p,
+    citeKey: "W_110:demo+2.1",
+    title: "Stress & strain at 2% on W_110 #1",
+    journal: "A & B",
+  };
+  for (const fmt of ["bibtex", "biblatex"]) {
+    const raw = formatPapers([record], fmt);
+    assert.ok(raw.startsWith("@article{W_110:demo+2.1,"));
+    assert.ok(
+      raw.includes("\\&") && raw.includes("\\%") && raw.includes("\\_"),
+    );
+    assert.equal(importCitations(raw)[0].citeKey, record.citeKey);
+  }
+});
 test("local CSL styles", () => {
   for (const f of ["apa", "vancouver", "harvard1"])
     assert.match(formatPapers([p], f), /diffusion/);

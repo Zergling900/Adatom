@@ -37,6 +37,9 @@ import {
   type Editor,
 } from "./model";
 
+// Preserve the order of rapid page changes even across reader remounts.
+let positionWrites: Promise<unknown> = Promise.resolve();
+
 export interface Jump {
   hash: string;
   page: number;
@@ -117,10 +120,11 @@ export function Reader({
       hash,
       ...stats.current,
       position: position.current,
-      lastRead: Date.now(),
     };
-    latest.current(data);
-    void api("progress", data).catch((e) => editor.notice(err(e), true));
+    latest.current({ ...data, lastRead: Date.now() });
+    positionWrites = positionWrites
+      .then(() => api("progress", data))
+      .catch((e) => editor.notice(err(e), true));
   }, [hash, editor.notice]);
   useEffect(() => {
     let stale = false;
@@ -440,7 +444,11 @@ export function Reader({
           <Search />
         </button>
         <span className="spacer" />
-        <button className="accent" onClick={() => cite(clip || { hash, page })}>
+        <button
+          className="accent"
+          title="加入待引用"
+          onClick={() => cite(clip || { hash, page })}
+        >
           <BookmarkPlus />
           待引用
         </button>

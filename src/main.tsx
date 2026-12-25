@@ -5,9 +5,17 @@ import {
   ModelDialog,
   SemanticDialog,
 } from "./Research";
-import { ScanSearch } from "lucide-react";
+import { ScanSearch, PenLine } from "lucide-react";
 import { SyncControl } from "./Sync";
-import { useState, useRef, useEffect, useMemo, useCallback } from "react";
+import {
+  useState,
+  useRef,
+  useEffect,
+  useMemo,
+  useCallback,
+  lazy,
+  Suspense,
+} from "react";
 import { createRoot } from "react-dom/client";
 import {
   BookOpen,
@@ -53,6 +61,8 @@ import {
   type Row,
   type Snapshot,
 } from "./model";
+const Writer = lazy(() => import("./Writer"));
+
 type Tab = { doc: string; hash: string; jump?: Jump };
 type Dialog =
   | { type: "add" }
@@ -71,6 +81,8 @@ function App() {
   const [selected, select] = useState("");
   const [tabs, setTabs] = useState<Tab[]>([]);
   const [current, activate] = useState("");
+  const [written, loadWriting] = useState(false);
+  const writing = current === "writing";
   const [panel, tab] = useState<Panel>("info");
   const [side, showSide] = useState(true);
   const [dialog, show] = useState<Dialog>();
@@ -357,6 +369,16 @@ function App() {
             <LibraryBig />
             文献库
           </button>
+          <button
+            className={writing ? "active" : ""}
+            onClick={() => {
+              loadWriting(true);
+              activate("writing");
+            }}
+          >
+            <PenLine />
+            写作
+          </button>
           {tabs.map((t) => {
             const paper = papers.find((p) => p.doc === t.doc);
             return (
@@ -395,7 +417,26 @@ function App() {
         </div>
       </header>
       <div className="workspace">
-        {activeTab && active ? (
+        {written && (
+          <Suspense
+            fallback={
+              writing ? <div className="boot">正在打开编辑器…</div> : null
+            }
+          >
+            <Writer
+              rows={rows}
+              editor={editor}
+              active={writing}
+              config={engine.config}
+              settings={() => show({ type: "model" })}
+              library={(article, page, hash) => {
+                if (hash && page) void open(article, hash, { page, hash });
+                else fromLibrary(article.doc);
+              }}
+            />
+          </Suspense>
+        )}
+        {writing ? null : activeTab && active ? (
           <Reader
             key={activeTab.hash}
             article={active}
@@ -437,7 +478,7 @@ function App() {
             toggle={() => showSide(!side)}
           />
         )}
-        {side && active && (
+        {!writing && side && active && (
           <Inspector
             research={
               <ResearchPanel

@@ -14,7 +14,7 @@
     "predev": "node scripts/pdf-assets.mjs",
     "prebuild": "node scripts/pdf-assets.mjs",
     "format": "prettier --write src tests scripts/*.mjs",
-    "test:ui": "vitest run tests/app.spec.tsx"
+    "test:ui": "vitest run tests/*.spec.tsx"
   },
   "dependencies": {
     "@citation-js/core": "0.9.0",

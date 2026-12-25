@@ -119,8 +119,25 @@ export type Candidate = Base & {
   explanation?: string;
   discovered: number;
 };
+export type Manuscript = Base & {
+  kind: "manuscript";
+  title: string;
+  project: string;
+  template: string;
+  engine: "pdflatex" | "xelatex";
+  tex: string;
+  private?: boolean;
+};
 export type Item =
-  Subscription | Candidate | Paper | Note | Intent | Mark | Summary | Vector;
+  | Manuscript
+  | Subscription
+  | Candidate
+  | Paper
+  | Note
+  | Intent
+  | Mark
+  | Summary
+  | Vector;
 export interface Row<T extends Item = Item> {
   doc: string;
   rev: string;

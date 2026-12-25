@@ -41,6 +41,47 @@ export function toCSL(p: Paper): CSL {
     abstract: p.abstract || undefined,
   };
 }
+// Citation.js' ASCII conversion strips CJK names and its label formatter
+// normalizes punctuation. Preserve UTF-8 and exact, validated cite keys.
+function texText(s: string) {
+  return s
+    .replace(
+      /[\\{}#$%&_~^]/g,
+      (ch) =>
+        (
+          ({
+            "\\": "\\textbackslash{}",
+            "{": "\\textbraceleft{}",
+            "}": "\\textbraceright{}",
+            "~": "\\textasciitilde{}",
+            "^": "\\textasciicircum{}",
+          }) as Record<string, string>
+        )[ch] || "\\" + ch,
+    )
+    .replace(/[\u0000-\u001f]/g, " ");
+}
+function bibRecord(p: Paper, format: "bibtex" | "biblatex") {
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9_.:+-]{0,99}$/.test(p.citeKey))
+    throw Error("请检查引用键 " + p.citeKey);
+  const q = { ...p, authors: p.authors.map(texText) };
+  for (const k of [
+    "title",
+    "journal",
+    "abstract",
+    "pages",
+    "volume",
+    "issue",
+    "publisher",
+    "year",
+  ] as const)
+    q[k] = texText(p[k] || "");
+  for (const k of ["url", "doi"] as const)
+    q[k] = (p[k] || "").replace(/[\\{}\s]/g, encodeURIComponent);
+  return String(new Cite([toCSL(q)]).format(format)).replace(
+    /^(@[\w-]+\{)[^,]*,/,
+    (_, start: string) => start + p.citeKey + ",",
+  );
+}
 export function formatPapers(papers: Paper[], format: Format) {
   const used = new Set<string>();
   const data = papers.map((p) => {
@@ -51,9 +92,10 @@ export function formatPapers(papers: Paper[], format: Format) {
     return c;
   });
   if (format === "json") return JSON.stringify(data, null, 2);
+  if (format === "bibtex" || format === "biblatex")
+    return papers.map((p) => bibRecord(p, format)).join("\n");
   const cite = new Cite(data);
-  if (format === "bibtex" || format === "biblatex" || format === "ris")
-    return String(cite.format(format));
+  if (format === "ris") return String(cite.format(format));
   return String(
     cite.format("bibliography", {
       style: format,

@@ -10,7 +10,8 @@ import {
 } from "./model";
 import { importPDF, openPDF, readPDF, pageText } from "./pdf";
 import { sample } from "./sample";
-import { defaultConfig, encoder, translation } from "./semantic";
+import { addSamples, templatesCheck, interact } from "./qaInteractions";
+import { defaultConfig, encoder, translation, summarize } from "./semantic";
 
 async function check(message: string, condition = true) {
   if (!condition) throw Error("failed: " + message);
@@ -20,6 +21,21 @@ export async function diagnose() {
   const phase = await check("begin");
   try {
     let snap = await api<Snapshot>("snapshot");
+    if (phase === "reopen") {
+      await check(
+        "reader restart page and zoom",
+        snap.progress[0]?.page === 1 && snap.progress[0]?.zoom === 125,
+      );
+      await check(
+        "marks and manuscript persist",
+        selectRows(snap.revisions, "mark")[0]?.data.text === "Adatom" &&
+          selectRows(snap.revisions, "manuscript")[0]?.data.tex.includes(
+            "Demo:W110",
+          ),
+      );
+      await check("QA OK reopen");
+      return;
+    }
     if (phase === "copy") {
       const papers = selectRows(snap.revisions, "paper");
       await check(
@@ -119,7 +135,10 @@ export async function diagnose() {
     await task.destroy();
     const { formatPapers } = await import("./citations");
     const papers = selectRows(snap.revisions, "paper").map((p) => p.data);
-    await check("citation", formatPapers(papers, "bibtex").includes("demo"));
+    await check(
+      "citation",
+      formatPapers(papers, "bibtex").toLowerCase().includes("demo"),
+    );
     if (phase === "first") {
       const e = await encoder(defaultConfig)(["Diffusion barrier"], "en");
       await check("on-device embedding", e.vectors[0].length === e.dimension);
@@ -129,6 +148,30 @@ export async function diagnose() {
         false,
       );
       await check("on-device generation", t.text.length > 0);
+      await addSamples(snap);
+      const refreshed = await api<Snapshot>("snapshot");
+      const synthetic = selectRows(refreshed.revisions, "paper").filter(
+        (a) => a.data.citeKey === "Demo:W110",
+      );
+      const summary = await summarize(
+        defaultConfig,
+        synthetic[0],
+        [
+          "We held the system at 300 K.",
+          "A greater barrier was found at the step.",
+        ],
+        snap.available[0],
+        false,
+        () => {},
+        () => false,
+      );
+      await check(
+        "on-device multi-page summary",
+        summary.scope === "full" && summary.text.trim().length > 0,
+      );
+      await templatesCheck(synthetic);
+    } else if (phase === "restart") {
+      await interact();
     }
     await check("QA OK " + phase);
   } catch (error) {
