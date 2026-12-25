@@ -60,7 +60,34 @@ export type Intent = Base &
     comment: string;
     cited: boolean;
   };
-export type Item = Paper | Note | Intent | Mark;
+export type Summary = Base & {
+  kind: "summary";
+  paper: string;
+  hash: string;
+  scope: "full" | "abstract";
+  sourceVersion: string;
+  model: string;
+  version: string;
+  inputHash: string;
+  templateHash: string;
+  text: string;
+};
+export type Vector = Base & {
+  kind: "vector";
+  paper: string;
+  source: string;
+  sourceVersion: string;
+  summaryHash: string;
+  language: string;
+  model: string;
+  version: string;
+  dimension: number;
+  dtype: "float32";
+  metric: "cosine";
+  normalization: "l2";
+  values: number[];
+};
+export type Item = Paper | Note | Intent | Mark | Summary | Vector;
 export interface Row<T extends Item = Item> {
   doc: string;
   rev: string;
@@ -79,6 +106,9 @@ export interface Progress {
   lastRead: number;
 }
 export interface Snapshot {
+  folder?: string;
+  idleMinutes: number;
+  lastSync?: import("./Sync").Report;
   revisions: Row[];
   library: string;
   device: string;

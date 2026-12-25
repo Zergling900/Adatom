@@ -54,6 +54,7 @@ interface ReaderProps {
   remember: (value: Progress) => void;
   cite: (clip: Partial<Clip>) => void;
   mark: (mark: Mark) => void;
+  ai: () => void;
   onSelection: (clip?: Clip) => void;
 }
 
@@ -80,6 +81,7 @@ export function Reader({
   mark,
   panel,
   togglePanel,
+  ai,
   onSelection,
 }: ReaderProps) {
   const [pdf, setPdf] = useState<PDFDocumentProxy>();
@@ -510,6 +512,7 @@ export function Reader({
           >
             <Copy />
           </button>
+          <button onClick={ai}>AI 翻译</button>
           <button
             title="取消选择"
             onClick={() => {

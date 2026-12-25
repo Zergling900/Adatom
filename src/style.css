@@ -1234,3 +1234,51 @@ footer span {
     display: none;
   }
 }
+.syncForm h3 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.syncForm pre {
+  white-space: pre-wrap;
+  max-height: 260px;
+  overflow: auto;
+  font-size: 12px;
+}
+.research h3 {
+  margin-top: 16px;
+}
+.research blockquote,
+.research .notice {
+  font-size: 12px;
+  white-space: pre-wrap;
+  display: block;
+  padding: 10px;
+  margin-block: 8px;
+}
+.research .hint {
+  margin: 8px 0;
+}
+.semanticResult {
+  white-space: normal;
+  align-items: flex-start;
+  text-align: left;
+  flex-direction: column;
+  padding: 12px;
+  border: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.semanticResult span {
+  font-size: 13px;
+  color: var(--muted);
+}
+.sideTabs {
+  gap: 2px;
+  padding-inline: 8px;
+}
+.sideTabs button {
+  padding: 6px 4px;
+}
+.topRight {
+  font-size: 13px;
+}

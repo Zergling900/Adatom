@@ -1,5 +1,7 @@
 //! Offline library. Files are immutable and revisions use optimistic concurrency.
 mod backup;
+mod folder;
+pub use folder::SyncReport;
 mod objects;
 mod zotero;
 
@@ -163,6 +165,32 @@ impl Revision {
                             .is_some_and(|h| h.is_empty() || objects::valid_hash(h)),
                         "附件指纹无效"
                     );
+                }
+                if d["kind"] == "vector" {
+                    let n = d["dimension"].as_u64().context("向量未标注维度")?;
+                    ensure!(
+                        (1..=16384).contains(&n)
+                            && d["dtype"] == "float32"
+                            && d["metric"] == "cosine"
+                            && d["normalization"] == "l2",
+                        "向量空间无效"
+                    );
+                    ensure!(
+                        !string("model")?.is_empty()
+                            && !string("version")?.is_empty()
+                            && objects::valid_hash(string("summaryHash")?),
+                        "向量来源无效"
+                    );
+                    let values = d["values"].as_array().context("缺少向量")?;
+                    ensure!(
+                        values.len() == n as usize && values.iter().all(Value::is_number),
+                        "向量维度不匹配"
+                    );
+                    let norm = values
+                        .iter()
+                        .map(|v| v.as_f64().unwrap_or(f64::NAN).powi(2))
+                        .sum::<f64>();
+                    ensure!((norm - 1.0).abs() < 1e-4, "向量归一化异常");
                 }
                 if d["kind"] == "mark" {
                     ensure!(
@@ -359,6 +387,8 @@ impl Store {
             .collect::<Vec<_>>();
         Ok(
             json!({"library":self.library_id()?,"device":self.device_id()?,"revisions":self.heads()?,
+            "folder":self.preference("folder")?,"idleMinutes":self.preference("idle")?.and_then(|s|s.parse::<u32>().ok()).unwrap_or(5),
+            "lastSync":self.preference("lastsync")?.and_then(|v|serde_json::from_str::<Value>(&v).ok()),
             "pending":self.db.query_row("SELECT count(*) FROM outbox",[],|r|r.get::<_,i64>(0))?,
             "progress":progress,"available":available,"indexed":strings("SELECT hash FROM indexed WHERE version=1")?,
             "pinned":strings("SELECT hash FROM pinned")?}),

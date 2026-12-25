@@ -195,6 +195,15 @@ impl Store {
         Ok(())
     }
 
+    pub fn pages(&self, hash: &str) -> Result<Vec<String>> {
+        ensure!(valid_hash(hash), "无效附件");
+        Ok(self
+            .db
+            .prepare("SELECT content FROM fulltext WHERE hash=? ORDER BY page")?
+            .query_map([hash], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn search(&self, query: &str) -> Result<Vec<Value>> {
         let words = query
             .split_whitespace()

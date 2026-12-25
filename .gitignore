@@ -44,3 +44,4 @@ research/
 attachments/
 *.dSYM/
 public/pdf/
+src-tauri/binaries/

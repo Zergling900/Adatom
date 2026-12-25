@@ -1,7 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod ai;
+mod scheduler;
 use adatom_store::{Edit, MAX_PDF, Store};
 use anyhow::{Context, Result, ensure};
+use scheduler::Scheduler;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -19,6 +22,7 @@ struct Library {
     store: Arc<Mutex<Store>>,
     home: PathBuf,
     base: PathBuf,
+    scheduler: Arc<Mutex<Scheduler>>,
 }
 
 impl Library {
@@ -33,6 +37,26 @@ impl Library {
 #[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
 enum Action {
     Snapshot,
+    Model {
+        request: Value,
+    },
+    Pages {
+        hash: String,
+    },
+    LinkFolder {
+        secret: Option<String>,
+    },
+    Sync {
+        signal: String,
+    },
+    SyncKey,
+    SetIdle {
+        minutes: u32,
+    },
+    Disconnect,
+    Download {
+        hash: String,
+    },
     Save {
         edits: Vec<Edit>,
     },
@@ -71,6 +95,37 @@ enum Action {
 impl Library {
     fn run(&self, action: Action) -> Result<Value> {
         match action {
+            Action::LinkFolder { secret } => {
+                let Some(folder) = rfd::FileDialog::new()
+                    .set_title("选择交换目录的父文件夹")
+                    .pick_folder()
+                else {
+                    return Ok(Value::Null);
+                };
+                self.lock()?.link_folder(&folder, secret.as_deref())?;
+                Ok(Value::Null)
+            }
+            Action::SyncKey => Ok(json!(self.lock()?.sync_key()?)),
+            Action::SetIdle { minutes } => {
+                ensure!((1..=60).contains(&minutes), "无效闲置时长");
+                self.lock()?.set_preference("idle", &minutes.to_string())?;
+                *self
+                    .scheduler
+                    .lock()
+                    .map_err(|_| anyhow::anyhow!("同步调度不可用"))? = Scheduler::new(minutes);
+                Ok(Value::Null)
+            }
+            Action::Disconnect => {
+                self.lock()?.disconnect()?;
+                Ok(Value::Null)
+            }
+            Action::Download { hash } => {
+                Store::open(self.base.join("libraries/local-v1"))?.download_pdf(&hash)?;
+                Ok(Value::Null)
+            }
+            Action::Sync { signal } => self.sync(&signal),
+            Action::Model { request } => ai::model(request),
+            Action::Pages { hash } => Ok(json!(self.lock()?.pages(&hash)?)),
             Action::Snapshot => self.lock()?.snapshot(),
             Action::Save { edits } => Ok(json!(self.lock()?.edit(edits)?)),
             Action::History { doc } => Ok(json!(self.lock()?.history(&doc)?)),
@@ -228,7 +283,12 @@ fn main() {
             };
             fs::create_dir_all(&base)?;
             let store = Store::open(base.join("libraries/local-v1"))?;
+            let idle = store
+                .preference("idle")?
+                .and_then(|v| v.parse::<u32>().ok())
+                .unwrap_or(5);
             app.manage(Library {
+                scheduler: Arc::new(Mutex::new(Scheduler::new(idle))),
                 store: Arc::new(Mutex::new(store)),
                 home: app.path().home_dir()?,
                 base,

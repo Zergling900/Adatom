@@ -1,3 +1,11 @@
+import {
+  useResearch,
+  ResearchPanel,
+  ModelDialog,
+  SemanticDialog,
+} from "./Research";
+import { ScanSearch } from "lucide-react";
+import { SyncControl } from "./Sync";
 import { useState, useRef, useEffect, useMemo, useCallback } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -47,6 +55,8 @@ import {
 type Tab = { doc: string; hash: string; jump?: Jump };
 type Dialog =
   | { type: "add" }
+  | { type: "semantic" }
+  | { type: "model" }
   | { type: "settings" }
   | { type: "edit"; article?: Article; lookup?: boolean }
   | { type: "detail"; entry: Entry }
@@ -66,7 +76,7 @@ function App() {
   const [msg, tell] = useState<{ text: string; error: boolean }>();
   const [busy, work] = useState("");
   const [drag, drop] = useState(false);
-  const [, setSelection] = useState<Clip>();
+  const [clip, setSelection] = useState<Clip>();
   const picker = useRef<HTMLInputElement>(null);
   const target = useRef<string | undefined>(undefined);
   const timer = useRef(0);
@@ -118,6 +128,7 @@ function App() {
     () => visibleRows(snap?.revisions || []),
     [snap?.revisions],
   );
+  const engine = useResearch(rows, editor);
   const papers = rows.filter((r) => r.data.kind === "paper") as Article[];
   const projects = [
     ...new Set(
@@ -132,10 +143,19 @@ function App() {
     select(article.doc);
     if (t) tab(t);
   };
-  function open(a: Article, hash: string, jump?: Jump) {
+  async function open(a: Article, hash: string, jump?: Jump) {
     if (!snap?.available.includes(hash)) {
-      notice("本机缺少对应 PDF", true);
-      return;
+      if (!hash || !snap?.folder) return notice("本机缺少对应 PDF", true);
+      work("正在从交换目录取回 PDF…");
+      try {
+        await api("download", { hash });
+        await refresh();
+      } catch (e) {
+        notice(err(e), true);
+        return;
+      } finally {
+        work("");
+      }
     }
     const next = { doc: a.doc, hash, jump };
     setTabs((old) =>
@@ -358,10 +378,11 @@ function App() {
           })}
         </div>
         <div className="topRight">
-          <span className="local">
-            <i />
-            本地库
-          </span>
+          <button title="语义检索" onClick={() => show({ type: "semantic" })}>
+            <ScanSearch />
+            语义检索
+          </button>
+          <SyncControl snap={snap} editor={editor} />
           <button
             title="文献库设置与备份"
             aria-label="设置"
@@ -388,6 +409,10 @@ function App() {
             remember={remember}
             cite={cite}
             mark={saveMark}
+            ai={() => {
+              tab("ai");
+              showSide(true);
+            }}
             onSelection={setSelection}
           />
         ) : (
@@ -412,6 +437,19 @@ function App() {
         )}
         {side && active && (
           <Inspector
+            research={
+              <ResearchPanel
+                key={active.doc}
+                a={active}
+                hash={activeTab?.hash}
+                engine={engine}
+                rows={rows}
+                editor={editor}
+                settings={() => show({ type: "model" })}
+                clip={activeTab ? clip : undefined}
+                open={(hash, page) => open(active, hash, { hash, page })}
+              />
+            }
             article={active}
             rows={rows}
             snap={snap}
@@ -483,8 +521,29 @@ function App() {
       {dialog?.type === "export" && (
         <ExportDialog editor={editor} close={close} papers={dialog.papers} />
       )}
+      {dialog?.type === "model" && (
+        <ModelDialog engine={engine} close={close} />
+      )}
+      {dialog?.type === "semantic" && (
+        <SemanticDialog
+          rows={rows}
+          engine={engine}
+          editor={editor}
+          close={close}
+          settings={() => show({ type: "model" })}
+          open={(a) => {
+            fromLibrary(a.doc);
+            close();
+          }}
+        />
+      )}
       {dialog?.type === "settings" && (
-        <Settings snap={snap} editor={editor} close={close} />
+        <Settings
+          models={() => show({ type: "model" })}
+          snap={snap}
+          editor={editor}
+          close={close}
+        />
       )}
       {(busy || msg) && (
         <div
@@ -511,10 +570,12 @@ function App() {
 }
 
 function Settings({
+  models,
   snap,
   editor,
   close,
 }: {
+  models: () => void;
   snap: Snapshot;
   editor: Editor;
   close: () => void;
@@ -584,6 +645,9 @@ function Settings({
         >
           <FileSearch />
           补建全文索引（{remaining.length}）
+        </button>
+        <button className="plain" onClick={models}>
+          AI 模型、术语表与自动摘要
         </button>
         <h3>独立备份</h3>
         <p>

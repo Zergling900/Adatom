@@ -11,7 +11,13 @@ fn main() -> Result<()> {
     }
     if !matches!(
         command,
-        "import-zotero" | "backup" | "check" | "objects" | "index"
+        "import-zotero"
+            | "backup"
+            | "check"
+            | "objects"
+            | "index"
+            | "semantic-input"
+            | "store-vectors"
     ) {
         bail!(
             "adatom-library import-zotero LIBRARY ZOTERO | check LIBRARY | backup LIBRARY PARENT | restore BACKUP NEW_LIBRARY"
@@ -22,6 +28,29 @@ fn main() -> Result<()> {
     }
     let mut store = Store::open(path(1)?)?;
     match command {
+        "semantic-input" => println!(
+            "{}",
+            serde_json::to_string(
+                &store
+                    .heads()?
+                    .into_iter()
+                    .filter(|r| matches!(
+                        r.data["kind"].as_str(),
+                        Some("paper" | "vector" | "summary")
+                    ))
+                    .collect::<Vec<_>>()
+            )?
+        ),
+        "store-vectors" => {
+            let edits: Vec<adatom_store::Edit> = serde_json::from_reader(std::io::stdin().lock())?;
+            anyhow::ensure!(
+                edits
+                    .iter()
+                    .all(|e| e.data["kind"] == "vector" && e.parents.is_empty()),
+                "仅可创建向量"
+            );
+            println!("{}", store.edit(edits)?.len());
+        }
         "objects" => println!("{}", store.snapshot()?["available"]),
         "index" => {
             let (hash, pages): (String, Vec<String>) =

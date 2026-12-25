@@ -36,9 +36,10 @@ import {
 } from "./model";
 import type { Jump } from "./Reader";
 
-export type Panel = "info" | "notes" | "intents";
+export type Panel = "info" | "notes" | "intents" | "ai";
 export type Entry = Row<Note | Mark | Intent>;
 export function Inspector({
+  research,
   article,
   rows,
   snap,
@@ -54,6 +55,7 @@ export function Inspector({
   archive,
   project,
 }: {
+  research: React.ReactNode;
   article: Article;
   rows: Row[];
   snap: Snapshot;
@@ -88,7 +90,7 @@ export function Inspector({
       .then(() => editor.notice("已复制"))
       .catch((e) => editor.notice(err(e), true));
   const jump = (hash: string, page: number, rects?: Jump["rects"]) => {
-    if (!snap.available.includes(hash))
+    if (!snap.available.includes(hash) && !snap.folder)
       return editor.notice("本机缺少对应的 PDF", true);
     open(hash, { hash, page, rects });
   };
@@ -132,6 +134,12 @@ export function Inspector({
         >
           引用 <span>{intents.length || ""}</span>
         </button>
+        <button
+          className={panel === "ai" ? "on" : ""}
+          onClick={() => tab("ai")}
+        >
+          AI
+        </button>
       </div>
       <div className="detailScroll" key={article.doc + panel}>
         <div className="miniLine">
@@ -163,7 +171,9 @@ export function Inspector({
           </button>
         </div>
         <h2 className="paperTitle">{p.title}</h2>
-        {panel === "info" ? (
+        {panel === "ai" ? (
+          research
+        ) : panel === "info" ? (
           <>
             <p className="authors">{p.authors.join(" · ") || "作者未录入"}</p>
             <div className="line">
@@ -193,11 +203,19 @@ export function Inspector({
                     <button
                       className="file"
                       title={f.name}
-                      onClick={() => (ok ? open(f.hash) : attach())}
+                      onClick={() =>
+                        ok || (f.hash && snap.folder) ? open(f.hash) : attach()
+                      }
                     >
                       <FileText />
                       <div>
-                        <b>{ok ? "打开 PDF" : "添加本地 PDF"}</b>
+                        <b>
+                          {ok
+                            ? "打开 PDF"
+                            : f.hash && snap.folder
+                              ? "下载并打开"
+                              : "添加本地 PDF"}
+                        </b>
                         <small>
                           {ok
                             ? (f.size / 1048576).toFixed(1) +
@@ -209,7 +227,7 @@ export function Inspector({
                         </small>
                       </div>
                     </button>
-                    {ok && (
+                    {(ok || (f.hash && snap.folder)) && (
                       <button
                         title={pinned ? "取消本机固定" : "始终保留在本机"}
                         className={pinned ? "on" : ""}
