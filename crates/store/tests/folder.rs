@@ -217,3 +217,43 @@ fn delete_then_restore_survives_multiple_sync_rounds() {
     b.download_pdf(&digest(PDF)).unwrap();
     assert_eq!(b.read_pdf(&digest(PDF)).unwrap(), PDF);
 }
+
+#[test]
+fn damaged_upload_does_not_hold_back_notes_and_can_recover() {
+    let tmp = tempdir().unwrap();
+    let shared = tmp.path().join("shared");
+    fs::create_dir(&shared).unwrap();
+    let source = tmp.path().join("a");
+    let mut a = Store::open(&source).unwrap();
+    let mut b = Store::open(tmp.path().join("b")).unwrap();
+    let doc = a
+        .import_pdf(PDF, "demo.pdf", json!({"title":"Private"}), None)
+        .unwrap();
+    a.edit(vec![Edit::new(
+        json!({"kind":"note","paper":doc["doc"],"text":"independent note"}),
+    )])
+    .unwrap();
+    a.link_folder(&shared, None).unwrap();
+    b.link_folder(&shared, Some(&a.sync_key().unwrap()))
+        .unwrap();
+    let hash = digest(PDF);
+    let path = source
+        .join("objects")
+        .join(&hash[..2])
+        .join(format!("{hash}.pdf"));
+    fs::write(&path, b"broken").unwrap();
+    let failed = a.sync_once().unwrap();
+    assert_eq!(
+        (failed.published, failed.pending_files, failed.pending),
+        (2, 1, 0)
+    );
+    assert!(failed.file_issue.unwrap().contains("上传"));
+    assert_eq!(b.sync_once().unwrap().imported, 2);
+    b.pin(&hash, true).unwrap();
+    assert_eq!(b.sync_once().unwrap().pending_files, 1);
+    fs::write(&path, PDF).unwrap();
+    assert_eq!(a.sync_once().unwrap().uploaded, 1);
+    assert_eq!(b.sync_once().unwrap().downloaded, 1);
+    assert_eq!(b.read_pdf(&hash).unwrap(), PDF);
+    assert_eq!(a.heads().unwrap(), b.heads().unwrap());
+}

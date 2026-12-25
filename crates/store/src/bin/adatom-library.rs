@@ -14,8 +14,11 @@ fn main() -> Result<()> {
         "import-zotero"
             | "backup"
             | "check"
+            | "audit"
             | "objects"
             | "index"
+            | "ocr-missing"
+            | "ocr-index"
             | "semantic-input"
             | "store-vectors"
     ) {
@@ -28,6 +31,24 @@ fn main() -> Result<()> {
     }
     let mut store = Store::open(path(1)?)?;
     match command {
+        "audit" => {
+            let report = store.audit()?;
+            println!(
+                "revisions={} heads={} verified={} bytes={} missing_sources={} placeholders={} damaged={} untracked={} pages={} conflicts={} unavailable_pins={}",
+                report.revisions,
+                report.heads,
+                report.verified,
+                report.verified_bytes,
+                report.missing_sources,
+                report.missing.len(),
+                report.damaged.len(),
+                report.untracked,
+                report.pages,
+                report.conflicts,
+                report.unavailable_pins
+            );
+            anyhow::ensure!(report.damaged.is_empty(), "存在损坏的 PDF，已保留全部文件");
+        }
         "semantic-input" => println!(
             "{}",
             serde_json::to_string(
@@ -52,6 +73,10 @@ fn main() -> Result<()> {
             println!("{}", store.edit(edits)?.len());
         }
         "objects" => println!("{}", store.snapshot()?["available"]),
+        "ocr-missing" => println!("{}", serde_json::to_string(&store.ocr_queue()?)?),
+        "ocr-index" => {
+            store.save_recognition(&serde_json::from_reader(std::io::stdin().lock())?)?
+        }
         "index" => {
             let (hash, pages): (String, Vec<String>) =
                 serde_json::from_reader(std::io::stdin().lock())?;

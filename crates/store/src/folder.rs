@@ -29,6 +29,15 @@ pub struct SyncReport {
     pub completed: i64,
 }
 
+impl SyncReport {
+    fn defer_file(&mut self, hash: &str, direction: &str, error: anyhow::Error) {
+        self.pending_files += 1;
+        if self.file_issue.is_none() {
+            self.file_issue = Some(format!("{direction}附件 {}… · {error}", &hash[..8]));
+        }
+    }
+}
+
 struct Folder {
     path: PathBuf,
     cipher: XChaCha20Poly1305,
@@ -172,6 +181,7 @@ impl Folder {
             return Ok(());
         }
         let data = self.copy_bytes(hash)?;
+        capacity::check(&db.root, data.len() as u64)?;
         publish(&db.object(hash), &data)?;
         db.set_preference(&format!("cache/{hash}"), "download")
     }
@@ -388,9 +398,20 @@ impl Store {
         tx.commit()?;
         let hashes = self.hashes(true)?;
         for hash in hashes {
-            if self.object(&hash).try_exists()? {
-                if vault.upload(self, &hash)? {
-                    stats.uploaded += 1;
+            // The outbox describes revisions. A missing or damaged PDF must not
+            // prevent independent notes and metadata from reaching another device.
+            let present_locally = match self.object(&hash).try_exists() {
+                Ok(present) => present,
+                Err(e) => {
+                    stats.defer_file(&hash, "读取", e.into());
+                    continue;
+                }
+            };
+            if present_locally {
+                match vault.upload(self, &hash) {
+                    Ok(true) => stats.uploaded += 1,
+                    Ok(false) => {}
+                    Err(error) => stats.defer_file(&hash, "上传", error),
                 }
             } else if self.db.query_row(
                 "SELECT EXISTS(SELECT 1 FROM pinned WHERE hash=?)",
@@ -399,12 +420,7 @@ impl Store {
             )? {
                 match vault.download(self, &hash) {
                     Ok(()) => stats.downloaded += 1,
-                    Err(e) => {
-                        stats.pending_files += 1;
-                        if stats.file_issue.is_none() {
-                            stats.file_issue = Some(format!("附件 {}… · {e}", &hash[..8]));
-                        }
-                    }
+                    Err(error) => stats.defer_file(&hash, "下载", error),
                 }
             }
         }

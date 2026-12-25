@@ -56,6 +56,7 @@ export function Inspector({
   detail,
   cite,
   attach,
+  repair,
   exportOne,
   archive,
   project,
@@ -73,12 +74,14 @@ export function Inspector({
   detail: (entry: Entry) => void;
   cite: () => void;
   attach: () => void;
+  repair: (source: string) => void;
   exportOne: () => void;
   archive: () => void;
   project: (s: string) => void;
 }) {
   const p = article.data;
   const [release, confirm] = useState<string>();
+  const [missing, chooseFile] = useState<{ source: string; name: string }>();
   const [working, setWorking] = useState(false);
   async function freeCopy() {
     if (!release || openHashes.includes(release) || working) return;
@@ -146,6 +149,30 @@ export function Inspector({
   const relatedDeleted = mine.filter((e) => e.data.deleted);
   return (
     <aside className="inspector">
+      {missing && (
+        <Modal title="补齐 Zotero 缺件" close={() => chooseFile(undefined)}>
+          <div className="formBody">
+            <p>{p.title}</p>
+            <p>
+              缺少的原文件为 {missing.name}。请选择同一版本的
+              PDF，原有批注按页码和坐标关联，内容不同可能导致位置偏移。
+            </p>
+            <p>新文件将复制到 Adatom。Zotero 目录保持原样。</p>
+            <div className="line">
+              <button onClick={() => chooseFile(undefined)}>取消</button>
+              <button
+                className="primary"
+                onClick={() => {
+                  repair(missing.source);
+                  chooseFile(undefined);
+                }}
+              >
+                选择对应的 PDF
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
       {release && (
         <Modal
           title="释放按需副本"
@@ -253,6 +280,11 @@ export function Inspector({
                   <FilePlus2 />
                 </button>
               </div>
+              {p.files.some((f) => f.previousHash) && (
+                <p className="hint">
+                  来源 PDF 有新版本。旧批注和阅读进度仍与原文件对应。
+                </p>
+              )}
               {p.files.map((f, i) => {
                 const ok = snap.available.includes(f.hash),
                   pinned = snap.pinned.includes(f.hash);
@@ -261,19 +293,33 @@ export function Inspector({
                   <div className="attachment" key={i}>
                     <button
                       className="file"
-                      title={f.name}
+                      title={f.localName || f.name}
                       onClick={() =>
-                        ok || (f.hash && snap.folder) ? open(f.hash) : attach()
+                        ok || (f.hash && snap.folder)
+                          ? open(f.hash)
+                          : !f.hash && f.source
+                            ? chooseFile({ source: f.source, name: f.name })
+                            : attach()
                       }
                     >
                       <FileText />
                       <div>
                         <b>
                           {ok
-                            ? "打开 PDF"
+                            ? f.relinked
+                              ? "打开补齐的 PDF"
+                              : f.previousHash
+                                ? "打开新版本"
+                                : p.files.some(
+                                      (other) => other.previousHash === f.hash,
+                                    )
+                                  ? "打开原版本"
+                                  : "打开 PDF"
                             : f.hash && snap.folder
                               ? "下载并打开"
-                              : "添加本地 PDF"}
+                              : !f.hash && f.source
+                                ? "补齐此附件"
+                                : "添加本地 PDF"}
                         </b>
                         <small>
                           {ok

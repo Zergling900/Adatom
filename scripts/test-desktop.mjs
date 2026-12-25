@@ -31,7 +31,9 @@ try {
     );
     if (r.status !== 0) throw Error(r.stderr);
   }
-  for (const phase of backup ? ["copy"] : ["first", "restart", "reopen"]) {
+  for (const phase of backup
+    ? [process.env.ADATOM_QA_ALL_PAGES === "1" ? "allpages" : "copy"]
+    : ["first", "restart", "reopen"]) {
     const p = spawnSync(exe, [], {
       env: { ...process.env, ADATOM_TEST_HOME: root, ADATOM_DIAGNOSTIC: phase },
       encoding: "utf8",
@@ -50,6 +52,8 @@ try {
         "ai",
         "notes",
         "discovery",
+        "evidence",
+        "health",
       ]) {
         const file = name + ".png";
         if (existsSync(join(root, file)))

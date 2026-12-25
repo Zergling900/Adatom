@@ -57,14 +57,18 @@ fn main() -> Result<()> {
         "approve" | "disable" => enable(&store, arg()?, cmd == "approve")?,
         "run" => {
             // Pull first; never query an unapproved revision from another machine.
-            store.sync_once()?;
+            store.check_archive_space()?;
+            let pulled = store.sync_once()?;
+            ensure!(pulled.deferred == 0, "远端尚缺父版本，下次运行将继续归档");
+            let bytes = store.check_archive_space()?;
+            println!("required attachment bytes {bytes}");
             store.pin_all()?;
             let report = discover(&mut store, false)?;
             println!("discovery {}", serde_json::to_string(&report)?);
             let published = store.sync_once()?;
             println!("publish {}", serde_json::to_string(&published)?);
             ensure!(
-                published.pending_files == 0,
+                published.pending_files == 0 && published.deferred == 0,
                 "部分归档文件未下载，下一次运行会重试"
             );
             ensure!(report.errors.is_empty(), "部分来源未更新");

@@ -17,6 +17,19 @@ impl Store {
     /// Backups have independent bytes, even if the original disk is later lost.
     pub fn backup(&self, parent: &Path) -> Result<Value> {
         fs::create_dir_all(parent)?;
+        let target = parent.canonicalize()?;
+        ensure!(
+            !target.starts_with(self.root.canonicalize()?),
+            "请选择活动库之外的备份目录"
+        );
+        if let Some(folder) = self.preference("folder")? {
+            let exchange = Path::new(&folder);
+            ensure!(
+                !target.starts_with(exchange),
+                "备份为明文，请勿写入加密交换目录"
+            );
+        }
+        self.check_backup_space(parent)?;
         let staging = tempfile::Builder::new()
             .prefix(".adatom-")
             .tempdir_in(parent)?;
@@ -26,6 +39,7 @@ impl Store {
         let db = Connection::open(&path)?;
         db.execute("DELETE FROM preferences", [])?;
         db.execute_batch("VACUUM")?;
+        audit::validate_records(&db)?;
         let snapshot = Store {
             db,
             root: self.root.clone(),
@@ -74,22 +88,20 @@ impl Store {
             16 * 1024 * 1024,
         )?)?;
         ensure!(manifest.version == 1, "不兼容的备份版本");
+        let need = manifest.objects.values().fold(
+            fs::symlink_metadata(source.join("library.sqlite3"))?
+                .len()
+                .saturating_mul(2),
+            |sum, n| sum.saturating_add(n.saturating_add(4096)),
+        );
+        capacity::check(parent, need)?;
         let db = checked_read(&source.join("library.sqlite3"), 2 * 1024 * 1024 * 1024)?;
         ensure!(digest(&db) == manifest.db_hash, "备份数据库校验失败");
         publish(&tmp.path().join("library.sqlite3"), &db)?;
         {
             let store = Store::open(tmp.path())?;
             ensure!(store.library_id()? == manifest.library, "库标识不一致");
-            let check: String = store
-                .db
-                .query_row("PRAGMA integrity_check", [], |r| r.get(0))?;
-            ensure!(
-                check == "ok" && !store.db.prepare("PRAGMA foreign_key_check")?.exists([])?,
-                "备份完整性检查失败"
-            );
-            for r in store.heads()? {
-                r.validate()?;
-            }
+            audit::validate_records(&store.db)?;
             let mut expected = store.hashes(true)?;
             for (hash, size) in &manifest.objects {
                 ensure!(valid_hash(hash) && expected.remove(hash), "备份清单异常");

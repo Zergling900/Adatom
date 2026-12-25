@@ -61,7 +61,7 @@ export function SyncControl({ snap, editor }: Props) {
           editor.notice(
             "元数据已同步，仍有 " +
               result.report.pendingFiles +
-              " 个固定附件等待补齐",
+              " 个附件等待传输",
             true,
           );
         else if (signal === "manual")
@@ -184,7 +184,7 @@ export function SyncControl({ snap, editor }: Props) {
                 {!!snap.lastSync?.pendingFiles && (
                   <p role="status" className="notice">
                     已导入元数据。还有 {snap.lastSync.pendingFiles}{" "}
-                    个固定附件未取回，下次同步会重试。{snap.lastSync.fileIssue}
+                    个附件未完成传输，下次同步会重试。{snap.lastSync.fileIssue}
                   </p>
                 )}
                 <div className="notice">

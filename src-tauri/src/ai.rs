@@ -26,7 +26,7 @@ impl Allowance {
 }
 
 #[cfg(target_os = "macos")]
-fn apple(payload: &Value) -> Result<Value> {
+pub(super) fn apple(payload: &Value) -> Result<Value> {
     use std::{
         io::{Seek, SeekFrom, Write},
         process::{Command, Stdio},

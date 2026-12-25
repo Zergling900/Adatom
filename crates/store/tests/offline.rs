@@ -211,3 +211,50 @@ fn backup_restore_changes_device_and_rejects_damage() {
     assert!(!bad.exists());
     assert_eq!(db.read_pdf(&digest(PDF)).unwrap(), PDF);
 }
+#[test]
+fn audit_identifies_untracked_damaged_and_missing_bytes_without_removing_any() {
+    let dir = tempdir().unwrap();
+    let mut db = Store::open(dir.path()).unwrap();
+    db.import_pdf(PDF, "file.pdf", json!({"title":"Sample"}), None)
+        .unwrap();
+    let hash = digest(PDF);
+    db.pin(&hash, true).unwrap();
+    db.index_text(&hash, &["text".into()]).unwrap();
+    let clean = db.audit().unwrap();
+    assert_eq!((clean.verified, clean.pages, clean.untracked), (1, 1, 0));
+    let bucket = dir.path().join("objects").join(&hash[..2]);
+    let path = bucket.join(format!("{hash}.pdf"));
+    let loose = bucket.join("loose.pdf");
+    fs::write(&loose, b"untracked").unwrap();
+    fs::write(&path, b"bad").unwrap();
+    let audit = db.audit().unwrap();
+    assert_eq!(audit.damaged.as_slice(), std::slice::from_ref(&hash));
+    assert_eq!((audit.untracked, audit.unavailable_pins), (1, 1));
+    assert!(db.backup(dir.path()).is_err());
+    assert_eq!(fs::read(&loose).unwrap(), b"untracked");
+    assert_eq!(fs::read(&path).unwrap(), b"bad");
+    fs::remove_file(path).unwrap();
+    assert_eq!(db.audit().unwrap().missing, [hash]);
+}
+#[test]
+fn earlier_revision_damage_blocks_audit_and_backup() {
+    let dir = tempdir().unwrap();
+    let mut db = Store::open(dir.path()).unwrap();
+    let v = db
+        .edit(vec![Edit::new(json!({"kind":"paper","title":"A"}))])
+        .unwrap()
+        .remove(0);
+    db.edit(vec![Edit {
+        doc: v.doc,
+        parents: vec![v.rev.clone()],
+        data: json!({"kind":"paper","title":"B"}),
+    }])
+    .unwrap();
+    assert_eq!(db.audit().unwrap().revisions, 2);
+    let conn = rusqlite::Connection::open(dir.path().join("library.sqlite3")).unwrap();
+    conn.execute("UPDATE revisions SET data='{}' WHERE rev=?", [v.rev])
+        .unwrap();
+    assert_eq!(db.heads().unwrap()[0].data["title"], "B");
+    assert!(db.audit().is_err());
+    assert!(db.backup(dir.path()).is_err());
+}

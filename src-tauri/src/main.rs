@@ -2,6 +2,7 @@
 
 mod agents;
 mod ai;
+mod ocr;
 mod profiles;
 #[cfg(all(debug_assertions, feature = "qa-views", target_os = "macos"))]
 mod qa;
@@ -45,6 +46,7 @@ impl Library {
 #[serde(tag = "op", rename_all = "camelCase", deny_unknown_fields)]
 enum Action {
     Snapshot,
+    Audit,
     Profiles,
     RenameLibrary {
         name: String,
@@ -84,6 +86,19 @@ enum Action {
     },
     Model {
         request: Value,
+    },
+    OcrQueue,
+    OcrResults {
+        hash: String,
+    },
+    RecognizePage {
+        hash: String,
+        page: u32,
+        image: String,
+    },
+    ResetOcr {
+        hash: String,
+        page: u32,
     },
     Pages {
         hash: String,
@@ -129,6 +144,7 @@ enum Action {
         pages: Vec<String>,
     },
     Zotero,
+    ZoteroFrom,
     Backup,
     BackupTo,
     Export {
@@ -213,6 +229,29 @@ impl Library {
                 }
                 ai::model(request)
             }
+            Action::OcrQueue => {
+                Ok(json!({"engine":ocr::engine(), "pages":self.lock()?.ocr_queue()?}))
+            }
+            Action::OcrResults { hash } => Ok(json!(self.lock()?.ocr_results(&hash)?)),
+            Action::RecognizePage { hash, page, image } => {
+                let output = ocr::recognize(&image)?;
+                let result = adatom_store::Recognition {
+                    hash,
+                    page,
+                    text: output["text"]
+                        .as_str()
+                        .context("无识别结果")?
+                        .trim()
+                        .to_owned(),
+                    engine: ocr::engine().context("本机识别暂不可用")?.to_string(),
+                };
+                self.lock()?.save_recognition(&result)?;
+                Ok(json!(result.text.chars().count()))
+            }
+            Action::ResetOcr { hash, page } => {
+                self.lock()?.reset_ocr(&hash, page)?;
+                Ok(Value::Null)
+            }
             Action::Pages { hash } => Ok(json!(self.lock()?.pages(&hash)?)),
             Action::Enabled => Ok(json!(adatom_station::enabled(&*self.lock()?)?)),
             Action::Enable { rev, on } => {
@@ -276,6 +315,7 @@ impl Library {
                 )?))
             }
             Action::Snapshot => self.lock()?.snapshot(),
+            Action::Audit => Ok(json!(Store::open(&self.root)?.audit()?)),
             Action::Save { edits } => Ok(json!(self.lock()?.edit(edits)?)),
             Action::History { doc } => Ok(json!(self.lock()?.history(&doc)?)),
             Action::Progress {
@@ -296,9 +336,20 @@ impl Library {
                 self.lock()?.index_text(&hash, &pages)?;
                 Ok(Value::Null)
             }
-            Action::Zotero => Ok(json!(
-                self.lock()?.import_zotero(&self.home.join("Zotero"))?
-            )),
+            Action::Zotero | Action::ZoteroFrom => {
+                let path = if matches!(action, Action::ZoteroFrom) {
+                    let Some(folder) = rfd::FileDialog::new()
+                        .set_title("选择包含 zotero.sqlite 的数据目录")
+                        .pick_folder()
+                    else {
+                        return Ok(Value::Null);
+                    };
+                    folder
+                } else {
+                    self.home.join("Zotero")
+                };
+                Ok(json!(Store::open(&self.root)?.import_zotero(&path)?))
+            }
             Action::Backup => self.lock()?.backup(&self.base.join("backups")),
             Action::BackupTo => {
                 let Some(parent) = rfd::FileDialog::new()
@@ -402,6 +453,12 @@ struct Upload {
     name: String,
     metadata: Value,
     target: Option<String>,
+    repair: Option<Repair>,
+}
+#[derive(Deserialize)]
+struct Repair {
+    rev: String,
+    source: String,
 }
 
 #[tauri::command]
@@ -420,8 +477,18 @@ async fn import_pdf(state: State<'_, Library>, request: Request<'_>) -> Reply<Va
     let meta: Upload = serde_json::from_slice(&bytes[4..4 + n]).map_err(|e| e.to_string())?;
     let data = bytes[4 + n..].to_vec();
     background(move || {
-        lib.lock()?
-            .import_pdf(&data, &meta.name, meta.metadata, meta.target.as_deref())
+        if let Some(repair) = meta.repair {
+            lib.lock()?.repair_source(
+                meta.target.as_deref().context("缺少文献")?,
+                &repair.rev,
+                &repair.source,
+                &meta.name,
+                &data,
+            )
+        } else {
+            lib.lock()?
+                .import_pdf(&data, &meta.name, meta.metadata, meta.target.as_deref())
+        }
     })
     .await
 }

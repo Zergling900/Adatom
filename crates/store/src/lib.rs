@@ -1,8 +1,13 @@
 //! Offline library. Files are immutable and revisions use optimistic concurrency.
+mod audit;
+pub use audit::Audit;
 mod backup;
+mod capacity;
 mod folder;
 pub use folder::SyncReport;
 mod objects;
+mod ocr;
+pub use ocr::Recognition;
 mod zotero;
 
 pub use objects::{MAX_PDF, digest};
@@ -105,6 +110,12 @@ impl Revision {
         ensure!(
             self.created >= 0
                 && self.parents.len() < 256
+                && self
+                    .parents
+                    .iter()
+                    .collect::<std::collections::HashSet<_>>()
+                    .len()
+                    == self.parents.len()
                 && self.parents.iter().all(|p| valid_id(p) && p != &self.rev),
             "无效版本关系"
         );
@@ -249,6 +260,15 @@ fn load_rev(db: &Connection, rev: &str) -> Result<Option<Revision>> {
 // parents. Other heads survive until the user explicitly resolves the conflict.
 fn apply(db: &Connection, r: &Revision, local: bool) -> Result<()> {
     r.validate()?;
+    if r.parents.is_empty()
+        && let Some(id) = head_ids(db, &r.doc)?.first()
+    {
+        let prev = load_rev(db, id)?.context("活动记录缺失")?;
+        ensure!(
+            prev.data["kind"] == r.data["kind"] && prev.data["paper"] == r.data["paper"],
+            "同一记录类型或归属不一致"
+        );
+    }
     for p in &r.parents {
         let prev = load_rev(db, p)?.context("缺少父版本")?;
         ensure!(
@@ -373,8 +393,11 @@ impl Store {
                     tx.execute("INSERT INTO settings VALUES(?,?)", params![name, uid()])?;
                 }
             }
-            1 => {}
+            1 | 2 => {}
             _ => bail!("库版本 {version} 超出当前支持范围。已停止写入。"),
+        }
+        if version < 2 {
+            tx.execute_batch(include_str!("v2.sql"))?;
         }
         for name in ["library", "device"] {
             ensure!(valid_id(&setting(&tx, name)?), "库标识异常");

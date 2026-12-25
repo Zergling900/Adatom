@@ -638,6 +638,46 @@ export function ImportDialog({
     [busy, wait] = useState(false);
   const [skip, skipCount] = useState(0);
   const [report, reportText] = useState("");
+  async function importZotero(choose: boolean) {
+    wait(true);
+    tell("");
+    reportText(
+      choose
+        ? "请选择包含 zotero.sqlite 的数据目录"
+        : "正在读取本机 Zotero 副本…",
+    );
+    set([]);
+    try {
+      const r = await api<Record<string, number> | null>(
+        choose ? "zoteroFrom" : "zotero",
+      );
+      if (!r) {
+        reportText("");
+        return;
+      }
+      await editor.refresh();
+      const parts = [
+        "新增 " + r.papers + " 篇",
+        "笔记 " + r.notes + " 条",
+        "批注 " + r.marks + " 条",
+        "找到 PDF " + r.attachments + " 份",
+        "补齐 " + r.repaired + " 份",
+        "来源缺件 " + r.missing + " 份",
+        "无效 " + r.invalid + " 份",
+        "不支持 " + r.unsupported + " 项",
+      ];
+      if (r.changedFiles)
+        parts.push("保留原版并另存新版 " + r.changedFiles + " 份");
+      if (r.duplicateDoi)
+        parts.push("保留疑似重复 DOI " + r.duplicateDoi + " 篇");
+      reportText(parts.join(" · ") + "。可在文献库设置补建全文索引。");
+    } catch (e) {
+      tell(err(e));
+      reportText("");
+    } finally {
+      wait(false);
+    }
+  }
   return (
     <Modal title="添加文献" close={close}>
       <div className="formBody addMenu">
@@ -706,51 +746,21 @@ export function ImportDialog({
             }}
           />
         </label>
-        <button
-          disabled={busy}
-          onClick={async () => {
-            wait(true);
-            tell("");
-            reportText("正在读取本机 Zotero 副本…");
-            set([]);
-            try {
-              const r = await api<Record<string, number>>("zotero");
-              await editor.refresh();
-              reportText(
-                "新增 " +
-                  r.papers +
-                  " 篇 · 笔记 " +
-                  r.notes +
-                  " 条 · 批注 " +
-                  r.marks +
-                  " 条。找到 " +
-                  r.attachments +
-                  " 份 PDF，补齐 " +
-                  r.repaired +
-                  " 份，缺件 " +
-                  r.missing +
-                  " 份，无效 " +
-                  r.invalid +
-                  " 份，其他未导入 " +
-                  r.unsupported +
-                  " 项。",
-              );
-            } catch (e) {
-              tell(err(e));
-              reportText("");
-            } finally {
-              wait(false);
-            }
-          }}
-        >
+        <button disabled={busy} onClick={() => importZotero(false)}>
           <BookOpen />
           <div>
             <b>从本机 Zotero 只读导入</b>
             <small>
-              请先退出 Zotero。复制 ~/Zotero 中的书目、笔记及
-              PDF，保留已有修改。
+              请先退出 Zotero。复制 ~/Zotero 的书目、笔记及 PDF，保留已有修改。
             </small>
           </div>
+        </button>
+        <button
+          className="plain"
+          disabled={busy}
+          onClick={() => importZotero(true)}
+        >
+          选择其他 Zotero 数据目录…
         </button>
         {items.length > 0 && (
           <div className="preview">

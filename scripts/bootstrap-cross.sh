@@ -32,7 +32,10 @@ linux)
     python3 -m pip --disable-pip-version-check install --no-input --only-binary=:all: --no-deps --target .tools/zig --cache-dir .tools/pip-cache ziglang==0.14.1
   fi
   ;;
-guest)
+guest|guest-x64)
+  if [[ "$1" == guest-x64 ]];then
+    verified_download 'https://deb.debian.org/debian/pool/main/q/qemu/qemu-user_10.0.13+ds-0+deb13u1_arm64.deb' .tools/guest/qemu-user.deb c73711af02b97cd5e2667e735d9c06890c57165517110ca4e646c95a7083158d
+  fi
   url=https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/aarch64
   for file in alpine-virt-3.25.1-aarch64.iso alpine-minirootfs-3.25.1-aarch64.tar.gz;do
     if [[ "$file" == *.iso ]];then digest=cf1d3e11b10a910f56c09f5c72209f895ad568cc1bf05518958c3d1675bd4ebd
@@ -41,5 +44,5 @@ guest)
     verified_download "$url/$file" ".tools/guest/$file" "$digest"
   done
   ;;
-*) echo 'usage: scripts/bootstrap-cross.sh windows|linux|guest'; exit 1;;
+*) echo 'usage: scripts/bootstrap-cross.sh windows|linux|guest|guest-x64'; exit 1;;
 esac

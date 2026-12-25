@@ -1085,6 +1085,39 @@ footer span {
     transform: rotate(360deg);
   }
 }
+.ocrSettings,
+.ocrResult {
+  padding: 10px 14px;
+  background: var(--quiet);
+  font-size: 13px;
+}
+.ocrSettings {
+  display: grid;
+  gap: 8px;
+  border-radius: 9px;
+}
+.ocrResult {
+  max-height: 36%;
+  overflow: auto;
+  border-bottom: 1px solid var(--line);
+  flex-shrink: 0;
+}
+.ocrResult summary {
+  cursor: pointer;
+  color: var(--brand);
+  font-weight: 600;
+}
+.ocrResult p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+  line-height: 1.65;
+  margin: 0.65em 0;
+}
+.ocrResult button {
+  font-size: 12px;
+  color: var(--brand);
+}
 .readerTools {
   padding: 8px 13px;
   gap: 4px;
@@ -1406,4 +1439,163 @@ footer span {
 }
 .notePreview {
   min-height: 305px;
+}
+.health {
+  font-size: 13px;
+  background: #f2f7f4;
+  padding: 14px;
+  border-radius: 10px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.health p {
+  margin: 5px 0;
+}
+.health .miniLine {
+  padding: 8px 0 4px;
+  justify-content: space-between;
+}
+.healthList {
+  max-height: 175px;
+  overflow: auto;
+}
+.healthList button {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  padding: 8px 4px;
+  border-top: 1px solid #dfe9e3;
+  border-radius: 0;
+}
+.healthList button span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.healthList small {
+  color: #965c26;
+}
+dialog.wide:has(.evidenceLayout) {
+  width: min(1100px, 95vw);
+  overflow: hidden;
+  max-height: 94vh;
+}
+.evidenceLayout {
+  padding: 14px 20px 0;
+  font-size: 13px;
+}
+.evidenceFilters {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.evidenceFilters .search {
+  flex: 1;
+  max-width: none;
+}
+.evidenceFilters select {
+  width: auto;
+  max-width: 200px;
+}
+.evidenceNotice {
+  font-size: 12px;
+  color: var(--muted);
+  padding: 10px 2px;
+}
+.evidenceScroll {
+  overflow: auto;
+  height: min(54vh, 570px);
+  border-top: 1px solid var(--line);
+}
+.evidenceScroll table {
+  width: 100%;
+  table-layout: fixed;
+  border-spacing: 0;
+}
+.evidenceScroll th,
+.evidenceScroll td {
+  vertical-align: top;
+  text-align: left;
+  padding: 12px 10px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.evidenceScroll th:first-child {
+  width: 36px;
+}
+.evidenceScroll th:nth-child(2) {
+  width: 29%;
+}
+.evidenceScroll th:last-child {
+  width: 19%;
+}
+.evidenceScroll th {
+  position: sticky;
+  top: 0;
+  background: #f4f7f6;
+  font-weight: 560;
+  z-index: 1;
+}
+.evidenceScroll tr:has(td input:checked) {
+  background: #f2f8f4;
+}
+.evidenceScroll p,
+.evidenceScroll summary {
+  white-space: pre-wrap;
+  line-height: 1.6;
+  margin: 6px 0;
+}
+.evidenceScroll summary {
+  cursor: pointer;
+}
+.evidenceScroll td .evidenceTitle {
+  font-size: 14px;
+  text-align: left;
+  justify-content: flex-start;
+  display: block;
+  padding: 0;
+  margin-bottom: 5px;
+  font-weight: 580;
+  white-space: normal;
+  line-height: 1.45;
+  color: #1f6555;
+}
+.evidenceScroll td small,
+.evidenceScroll td code {
+  display: block;
+  font-size: 12px;
+  margin: 5px 0;
+  color: #61756d;
+}
+.evidenceScroll td .line {
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.evidenceScroll td button {
+  font-size: 12px;
+  min-height: 22px;
+}
+.evidenceScroll td .accent {
+  margin: 2px;
+}
+.evidenceScroll .evidenceDetail {
+  color: #6f5236;
+}
+.evidenceActions span {
+  margin-right: auto;
+  font-size: 13px;
+  overflow: auto;
+  max-height: 56px;
+}
+@media (max-height: 700px) {
+  .evidenceScroll {
+    height: 45vh;
+  }
+  .evidenceLayout {
+    padding-top: 9px;
+  }
+  .evidenceActions {
+    padding: 12px 20px;
+  }
 }

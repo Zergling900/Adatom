@@ -17,7 +17,7 @@ cargo build --locked --offline -p adatom -p adatom-station -p adatom-store --rel
 file target/x86_64-pc-windows-gnullvm/release/*.exe
 test -s target/x86_64-pc-windows-gnullvm/release/WebView2Loader.dll
 ;;
-linux|guest)
+linux|guest|guest-x64)
 source scripts/env.sh
 export ZIG_GLOBAL_CACHE_DIR="$PWD/.tools/zig-cache"
 export ZIG_LOCAL_CACHE_DIR="$PWD/.tools/zig-local"
@@ -37,18 +37,20 @@ if [ "$1" = linux ];then
 cargo build --locked --offline --release -p adatom-station -p adatom-store --target x86_64-unknown-linux-musl --target aarch64-unknown-linux-musl > .tools/crosslinux.log 2>&1 || { tail -40 .tools/crosslinux.log;exit 1; }
 file target/*-unknown-linux-musl/release/adatom-station
 else
-cargo test --locked --offline --target aarch64-unknown-linux-musl -p adatom-core -p adatom-store -p adatom-station --no-run --release --message-format=json >.tools/guest/tests.jsonl 2>.tools/guest/build.log || { tail -23 .tools/guest/build.log; tail -4 .tools/guest/tests.jsonl | cut -c1-180;exit 1; }
+arch=aarch64
+if [ "$1" = guest-x64 ];then arch=x86_64;fi
+cargo test --locked --offline --target "$arch-unknown-linux-musl" -p adatom-core -p adatom-store -p adatom-station --no-run --release --message-format=json >.tools/guest/tests.jsonl 2>.tools/guest/build.log || { tail -23 .tools/guest/build.log; tail -4 .tools/guest/tests.jsonl | cut -c1-180;exit 1; }
 tail -3 .tools/guest/build.log
 set -e
 mkdir -p .tools/guest
 xcrun swiftc -module-cache-path "$PWD/.tools/guest/swift-cache" -parse-as-library scripts/linux/Guest.swift -o .tools/guest/run-guest
 codesign -s - --force --entitlements scripts/linux/Guest.entitlements .tools/guest/run-guest
 set -e
-python3 scripts/linux/initrd.py
-.tools/guest/run-guest >.tools/guest/serial.log 2>&1 || { tail -26 .tools/guest/serial.log; exit 1; }
-grep -E 'Linux|test result:|ADATOM_|failed|FAILED' .tools/guest/serial.log | tail -18
-grep -q ADATOM_LINUX_OK .tools/guest/serial.log
+python3 scripts/linux/initrd.py "$arch"
+.tools/guest/run-guest >".tools/guest/serial-$arch.log" 2>&1 || { tail -26 ".tools/guest/serial-$arch.log"; exit 1; }
+grep -E 'Linux|test result:|ADATOM_|failed|FAILED' ".tools/guest/serial-$arch.log" | tail -18
+grep -q ADATOM_LINUX_OK ".tools/guest/serial-$arch.log"
 fi
 ;;
-*) echo 'usage: scripts/cross-build.sh windows|linux|guest';exit 1;;
+*) echo 'usage: scripts/cross-build.sh windows|linux|guest|guest-x64';exit 1;;
 esac

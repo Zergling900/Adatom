@@ -7,6 +7,9 @@ export interface FileInfo {
   hash: string;
   size: number;
   source?: string;
+  previousHash?: string;
+  localName?: string;
+  relinked?: boolean;
 }
 type Base = { deleted?: boolean; source?: string };
 export interface Paper extends Base {
@@ -172,7 +175,7 @@ export interface Snapshot {
   pending: number;
   progress: Progress[];
 }
-export type Hit = { hash: string; page: number; text: string };
+export type Hit = { hash: string; page: number; text: string; ocr?: boolean };
 export type Notice = (text: string, error?: boolean) => void;
 export type Editor = {
   save: (edits: Edit[], message?: string) => Promise<Row[]>;
@@ -269,7 +272,7 @@ export const fileFor = (p: Paper, available: string[]) =>
   p.files.find((f) => available.includes(f.hash));
 export const hashOf = (p: Paper, m: Mark) =>
   m.hash ||
-  p.files.find((f) => m.attachment && f.source === m.attachment)?.hash ||
+  p.files.findLast((f) => m.attachment && f.source === m.attachment)?.hash ||
   "";
 export function collectionPaths(p: Paper) {
   const result = new Set<string>();

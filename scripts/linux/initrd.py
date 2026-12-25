@@ -7,6 +7,7 @@ import stat
 import struct
 import subprocess
 import tarfile
+import sys
 
 root = Path(".tools/guest")
 iso = root / "alpine-virt-3.25.1-aarch64.iso"
@@ -47,7 +48,22 @@ with tarfile.open(mini) as tar:
         add(entry,tar.extractfile("./"+entry).read())
 add("bin/sh",b"busybox",mode=stat.S_IFLNK | 0o777)
 
-release = Path("target/aarch64-unknown-linux-musl/release").resolve()
+arch = sys.argv[1] if len(sys.argv) > 1 else "aarch64"
+if arch not in ("aarch64", "x86_64"):
+    raise ValueError("unsupported machine type")
+if arch == "x86_64":
+    deb = root / "qemu-user.deb"
+    if hashlib.sha256(deb.read_bytes()).hexdigest() != "c73711af02b97cd5e2667e735d9c06890c57165517110ca4e646c95a7083158d":
+        raise ValueError("unexpected QEMU distribution")
+    with subprocess.Popen(["tar", "-xOf", deb, "data.tar.xz"],stdout=subprocess.PIPE) as ar:
+        with tarfile.open(fileobj=ar.stdout, mode="r|xz") as tar:
+            for member in tar:
+                if member.name=="./usr/bin/qemu-x86_64":
+                    add("bin/qemu-x86_64",tar.extractfile(member).read())
+        ar.stdout.read()
+        if ar.wait()!=0: raise ValueError("QEMU extraction failed")
+    add("bin/station-wrapper",b'#!/bin/sh\nexec /bin/qemu-x86_64 /bin/adatom-station "$@"\n')
+release = Path("target/"+arch+"-unknown-linux-musl/release").resolve()
 for tool in ["adatom-station","adatom-library"]:
     add("bin/"+tool,(release/tool).read_bytes())
 cases = []
@@ -70,6 +86,7 @@ export ADATOM_TEST_STATION=/bin/adatom-station
 busybox mount -t proc proc /proc
 busybox mount -t sysfs sysfs /sys
 busybox mount -t devtmpfs devtmpfs /dev
+busybox mount -t tmpfs -o size=192m tmpfs /tmp
 busybox uname -a
 bad=0
 for test in /tests/*; do
@@ -79,6 +96,10 @@ done
 if [ "$bad" -eq 0 ]; then echo ADATOM_LINUX_OK; else echo ADATOM_LINUX_FAILED; fi
 busybox poweroff -f
 """
+if arch=="x86_64":
+    script=script.replace(b"STATION=/bin/adatom-station",b"STATION=/bin/station-wrapper")
+    script=script.replace(b'  "$test" --test-',b'  /bin/qemu-x86_64 "$test" --test-')
+    script=script.replace(b"busybox uname -a",b"busybox uname -a\n/bin/qemu-x86_64 --version")
 add("init",script)
 add("TRAILER!!!",mode=0)
 archive.extend(b"\0" * (-len(archive) % 512))

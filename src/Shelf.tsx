@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, useRef } from "react";
 import {
   LibraryBig,
+  TableProperties,
   Star,
   Files,
   Trash2,
@@ -66,6 +67,7 @@ type Props = {
   open: (a: Article, hash: string, jump?: Jump) => void;
   editor: Editor;
   add: () => void;
+  evidence: () => void;
   exportRows: (rows: Article[]) => void;
   filter: Filter;
   setFilter: (f: Filter) => void;
@@ -83,6 +85,7 @@ export function Shelf({
   editor,
   add,
   exportRows,
+  evidence,
   filter,
   setFilter,
   query,
@@ -128,7 +131,11 @@ export function Shelf({
         flags.push("all");
         if (p.starred) flags.push("favorite");
         if (last) flags.push("recent");
-        if (!available) flags.push("missing");
+        if (
+          !available ||
+          p.files.some((f) => !f.hash || !snap.available.includes(f.hash))
+        )
+          flags.push("missing");
         if (dups.has(a.doc)) flags.push("duplicates");
         if (own.some((i) => i.data.cited)) flags.push("used");
         if (own.some((i) => !i.data.cited)) flags.push("todo");
@@ -351,6 +358,10 @@ export function Shelf({
                 <small>{cache.stats.get(s.key) || 0}</small>
               </button>
             ))}
+            <button className="navLink" onClick={evidence}>
+              <TableProperties />
+              <span>证据表</span>
+            </button>
             {facet("project", "研究项目", cache.projects, FolderOpen)}
             <div className="facetFilter">
               <Search />
@@ -545,7 +556,11 @@ export function Shelf({
                         {t}
                       </span>
                     ))}
-                    {!available && <small>无本地 PDF</small>}
+                    {p.files.some((f) => !f.hash) ? (
+                      <small>来源缺件</small>
+                    ) : (
+                      !available && <small>无本地 PDF</small>
+                    )}
                   </div>
                   {hits.length > 0 && (
                     <button
@@ -556,7 +571,9 @@ export function Shelf({
                         open(a, hits[0].hash, hits[0]);
                       }}
                     >
-                      <ChevronsRight />第 {hits[0].page} 页 · {hits[0].text}
+                      <ChevronsRight />第 {hits[0].page} 页 ·{" "}
+                      {hits[0].ocr ? "OCR · " : ""}
+                      {hits[0].text}
                     </button>
                   )}
                 </div>

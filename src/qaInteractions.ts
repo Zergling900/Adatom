@@ -146,6 +146,34 @@ export async function interact() {
     query(".listRow.selected .rowTitle")?.textContent?.includes("tungsten"),
   );
   await shot("shelf");
+  await click('button[aria-label="设置"]');
+  await button("检查文献库完整性", "dialog[open]");
+  await until("health report", () =>
+    query(".health")?.textContent?.includes("已逐份核对 1 份 PDF"),
+  );
+  await shot("health");
+  await click('dialog[open] button[aria-label="关闭对话框"]');
+  await button("证据表", ".sidebar");
+  await until(
+    "evidence records",
+    () => document.querySelectorAll(".evidenceScroll tbody tr").length === 3,
+  );
+  await shot("evidence");
+  const project = await until("evidence projects", () =>
+    document.querySelector<HTMLSelectElement>('select[aria-label="引用项目"]'),
+  );
+  project.value = "Lab demo";
+  project.dispatchEvent(new Event("change", { bubbles: true }));
+  await until(
+    "project rows",
+    () => document.querySelectorAll(".evidenceScroll tbody tr").length === 1,
+  );
+  await button("第 2 页", ".evidenceScroll");
+  await until("evidence source page", () =>
+    query(".paper .textLayer span")?.textContent?.includes("page 2"),
+  );
+  await button("文献库", ".tabs");
+  await trace("library audit and evidence project jump");
   await shot("small");
   await shot("narrow");
   await shot("normal");

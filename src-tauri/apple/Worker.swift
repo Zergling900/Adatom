@@ -1,5 +1,7 @@
 import Foundation
 import NaturalLanguage
+import ImageIO
+import Vision
 #if canImport(FoundationModels)
 import FoundationModels
 #endif
@@ -10,6 +12,7 @@ struct Request: Decodable {
     let instructions: String?
     let text: String?
     let inputs: [String]?
+    let image: String?
 }
 
 struct Problem: LocalizedError {
@@ -49,9 +52,39 @@ struct Problem: LocalizedError {
                     "version":"\(model.revision).mean1","dtype":"float32","normalization":"l2"])
     }
 
+    // Vision operates entirely on the rendered page. No PDF, file name,
+    // application data path or external tool is given to the OCR service.
+    static func recognize(_ r: Request) throws {
+        guard let image = r.image, image.utf8.count <= 6 * 1024 * 1024,
+              let data = Data(base64Encoded:image),
+              let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString:Any],
+              let w = properties[kCGImagePropertyPixelWidth] as? Int,
+              let h = properties[kCGImagePropertyPixelHeight] as? Int,
+              (1...2600).contains(w), (1...2600).contains(h),
+              let page = CGImageSourceCreateImageAtIndex(source, 0, nil)
+        else {throw Problem("识别图像过大或无法读取")}
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.usesLanguageCorrection = false
+        request.minimumTextHeight = 0.004
+        let available = try request.supportedRecognitionLanguages()
+        let preferred = ["en-US","zh-Hans","zh-Hant","ja-JP"].filter(available.contains)
+        if !preferred.isEmpty {request.recognitionLanguages = preferred}
+        request.automaticallyDetectsLanguage = true
+        try VNImageRequestHandler(cgImage: page, options: [:]).perform([request])
+        let lines = (request.results ?? []).compactMap { observation -> String? in
+            guard let candidate = observation.topCandidates(1).first,
+                  candidate.confidence >= 0.35 else {return nil}
+            return candidate.string
+        }
+        try encode(["engine":"Apple Vision", "text":lines.joined(separator:"\n")])
+    }
+
     static func main() async {
         do {
             let r=try JSONDecoder().decode(Request.self,from:FileHandle.standardInput.readDataToEndOfFile())
+            if r.op=="recognize" {try recognize(r);return}
             if r.op=="embed" {try embeddings(r); return}
             #if canImport(FoundationModels)
             if #available(macOS 26.0, *) {

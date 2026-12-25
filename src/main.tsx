@@ -1,5 +1,6 @@
 import { bindDevice } from "./localKeys";
 import { Profiles } from "./Profiles";
+import { LibraryHealth } from "./LibraryHealth";
 import { Discovery } from "./Discovery";
 import {
   useResearch,
@@ -44,7 +45,8 @@ import {
   ImportDialog,
   ExportDialog,
 } from "./Forms";
-import { importPDF, indexPDF } from "./pdf";
+import { importPDF, indexPDF, type Repair } from "./pdf";
+import { RecognitionSettings } from "./Recognition";
 import {
   api,
   blank,
@@ -64,11 +66,13 @@ import {
   type Row,
   type Snapshot,
 } from "./model";
+const EvidenceTable = lazy(() => import("./EvidenceTable"));
 const Writer = lazy(() => import("./Writer"));
 
 type Tab = { doc: string; hash: string; jump?: Jump };
 type Dialog =
   | { type: "add" }
+  | { type: "evidence" }
   | { type: "semantic" }
   | { type: "model" }
   | { type: "settings" }
@@ -94,7 +98,7 @@ function App() {
   const [drag, drop] = useState(false);
   const [clip, setSelection] = useState<Clip>();
   const picker = useRef<HTMLInputElement>(null);
-  const target = useRef<string | undefined>(undefined);
+  const target = useRef<{ id?: string; repair?: Repair }>({});
   const timer = useRef(0);
   const notice = useCallback((text: string, error = false) => {
     window.clearTimeout(timer.current);
@@ -237,8 +241,9 @@ function App() {
         },
     );
   }
-  function pick(id?: string) {
-    target.current = id;
+  function pick(id?: string, repair?: Repair) {
+    target.current = { id, repair };
+    if (picker.current) picker.current.multiple = !repair;
     show(undefined);
     picker.current?.click();
   }
@@ -250,7 +255,7 @@ function App() {
     tab("info");
     showSide(true);
   }
-  async function upload(files: File[], id?: string) {
+  async function upload(files: File[], id?: string, repair?: Repair) {
     if (busy || !files.length) return;
     let added = 0,
       dup = 0,
@@ -260,7 +265,7 @@ function App() {
       for (const [i, f] of files.entries()) {
         work("正在导入与建立索引 · " + (i + 1) + " / " + files.length);
         try {
-          const r = await importPDF(f, id, collection);
+          const r = await importPDF(f, id, collection, repair);
           if (r.duplicate) dup++;
           else added++;
           if (!r.indexed) errors.push(f.name + "（已导入，未建索引）");
@@ -275,17 +280,19 @@ function App() {
         if (collection && !dup) setFilter(filter);
       }
       notice(
-        "新增 " +
-          added +
-          " 份，重复 " +
-          dup +
-          " 份" +
-          (errors.length
-            ? "，异常 " +
-              errors.length +
-              " 份 · " +
-              errors.slice(0, 2).join(" · ")
-            : ""),
+        repair && !errors.length
+          ? "已关联本地副本，请核对原批注和页码"
+          : "新增 " +
+              added +
+              " 份，重复 " +
+              dup +
+              " 份" +
+              (errors.length
+                ? "，异常 " +
+                  errors.length +
+                  " 份 · " +
+                  errors.slice(0, 2).join(" · ")
+                : ""),
         errors.length > 0,
       );
     } catch (e) {
@@ -370,7 +377,9 @@ function App() {
         onChange={(e) => {
           const files = Array.from(e.target.files || []);
           e.target.value = "";
-          void upload(files, target.current);
+          const { id, repair } = target.current;
+          target.current = {};
+          void upload(files, id, repair);
         }}
       />
       <header className="appHeader">
@@ -484,6 +493,7 @@ function App() {
             open={open}
             editor={editor}
             add={() => show({ type: "add" })}
+            evidence={() => show({ type: "evidence" })}
             exportRows={(list) =>
               show({ type: "export", papers: list.map((a) => a.data) })
             }
@@ -533,6 +543,7 @@ function App() {
               )
             }
             attach={() => pick(active.doc)}
+            repair={(source) => pick(active.doc, { source, rev: active.rev })}
             exportOne={() => show({ type: "export", papers: [active.data] })}
             archive={archive}
             project={(s) => {
@@ -548,6 +559,20 @@ function App() {
           <Upload />
           松开鼠标，复制 PDF 到本地文献库
         </div>
+      )}
+      {dialog?.type === "evidence" && (
+        <Suspense fallback={<div className="toast">正在整理证据…</div>}>
+          <EvidenceTable
+            rows={rows}
+            editor={editor}
+            snap={snap}
+            project={filter.key === "project" ? filter.value || "" : ""}
+            close={close}
+            open={open}
+            locate={(paper) => fromLibrary(paper.doc)}
+            edit={(entry) => show({ type: "detail", entry })}
+          />
+        </Suspense>
       )}
       {dialog?.type === "add" && (
         <ImportDialog
@@ -610,6 +635,10 @@ function App() {
       )}
       {dialog?.type === "settings" && (
         <Settings
+          locate={(id) => {
+            fromLibrary(id);
+            close();
+          }}
           models={() => show({ type: "model" })}
           snap={snap}
           editor={editor}
@@ -641,11 +670,13 @@ function App() {
 }
 
 function Settings({
+  locate,
   models,
   snap,
   editor,
   close,
 }: {
+  locate: (id: string) => void;
   models: () => void;
   snap: Snapshot;
   editor: Editor;
@@ -721,7 +752,13 @@ function Settings({
           <FileSearch />
           补建全文索引（{remaining.length}）
         </button>
-        <button className="plain" onClick={models}>
+        <RecognitionSettings
+          version={snap.indexed.length + "/" + snap.available.length}
+          busy={busy}
+          work={work}
+        />
+        <LibraryHealth snap={snap} busy={busy} work={work} locate={locate} />
+        <button className="plain" disabled={busy} onClick={models}>
           AI 模型、术语表与自动摘要
         </button>
         <h3>独立备份</h3>

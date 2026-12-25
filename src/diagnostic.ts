@@ -8,7 +8,7 @@ import {
   type Snapshot,
   type Hit,
 } from "./model";
-import { importPDF, openPDF, readPDF, pageText } from "./pdf";
+import { importPDF, openPDF, readPDF, pageText, recognizePage } from "./pdf";
 import { sample } from "./sample";
 import { addSamples, templatesCheck, interact } from "./qaInteractions";
 import { defaultConfig, encoder, translation, summarize } from "./semantic";
@@ -36,7 +36,8 @@ export async function diagnose() {
       await check("QA OK reopen");
       return;
     }
-    if (phase === "copy") {
+    if (phase === "copy" || phase === "allpages") {
+      const all = phase === "allpages";
       const papers = selectRows(snap.revisions, "paper");
       await check(
         "real counts " + papers.length + " / " + snap.available.length,
@@ -62,20 +63,31 @@ export async function diagnose() {
         try {
           const pdf = await task.promise;
           pages += pdf.numPages;
-          const page = await pdf.getPage(1);
-          const natural = page.getViewport({ scale: 1 });
-          const viewport = page.getViewport({
-            scale: Math.min(1, 1600 / Math.max(natural.width, natural.height)),
-          });
-          canvas.width = Math.ceil(viewport.width);
-          canvas.height = Math.ceil(viewport.height);
-          await page.render({ canvas, viewport }).promise;
-          rendered++;
-          const first = await pageText(pdf, 1);
-          if (first.trim()) textPages++;
-          if (!term && snap.indexed.includes(hash))
-            term = first.match(/[a-zA-Z]{5,}/)?.[0] || "";
-          page.cleanup();
+          for (let n = 1; n <= (all ? pdf.numPages : 1); n++) {
+            try {
+              const page = await pdf.getPage(n);
+              const natural = page.getViewport({ scale: 1 });
+              const viewport = page.getViewport({
+                scale: Math.min(
+                  1,
+                  1600 / Math.max(natural.width, natural.height),
+                ),
+              });
+              canvas.width = Math.ceil(viewport.width);
+              canvas.height = Math.ceil(viewport.height);
+              await page.render({ canvas, viewport }).promise;
+              rendered++;
+              const first = await pageText(pdf, n);
+              if (first.trim()) textPages++;
+              if (!term && snap.indexed.includes(hash))
+                term = first.match(/[a-zA-Z]{5,}/)?.[0] || "";
+              page.cleanup();
+            } catch {
+              errors++;
+            }
+            if ((rendered + errors) % 250 === 0)
+              await check("real pages visited " + (rendered + errors));
+          }
         } catch {
           errors++;
         } finally {
@@ -96,14 +108,14 @@ export async function diagnose() {
           Math.round((performance.now() - start) / 1000),
       );
       await check(
-        "all first pages",
-        rendered === snap.available.length && errors === 0,
+        all ? "every page" : "all first pages",
+        rendered === (all ? pages : snap.available.length) && errors === 0,
       );
       if (term) {
         const text = await api<Hit[]>("search", { query: term });
         await check("real FTS", text.length > 0);
       }
-      await check("QA OK copy");
+      await check("QA OK " + phase);
       return;
     }
     if (phase === "first") {
@@ -167,6 +179,23 @@ export async function diagnose() {
       "canvas",
       pixels.data.some((v, i) => i % 4 === 0 && v < 100),
     );
+    if (phase === "first" && import.meta.env.VITE_ADATOM_PORTABLE_QA !== "1") {
+      const hash = snap.available[0];
+      const source = await api<string[]>("pages", { hash });
+      // Replace only the synthetic fixture's text layer to exercise the full scan pipeline.
+      await api("index", { hash, pages: [source[0], ""] });
+      const length = await recognizePage(pdf, hash, 2);
+      const found = await api<Hit[]>("search", { query: "sample" });
+      const original = await api<string[]>("pages", { hash });
+      await check(
+        "local OCR with isolated provenance",
+        length > 6 &&
+          found.some((r) => r.page === 2 && r.ocr) &&
+          original[1] === "",
+      );
+      await api("resetOcr", { hash, page: 2 });
+      await api("index", { hash, pages: source });
+    }
     await task.destroy();
     const { formatPapers } = await import("./citations");
     const papers = selectRows(snap.revisions, "paper").map((p) => p.data);
@@ -218,7 +247,7 @@ export async function diagnose() {
   } catch (error) {
     await check(
       "QA ERROR " +
-        (phase === "copy"
+        (phase === "copy" || phase === "allpages"
           ? "copy diagnostic failed, see last completed check"
           : err(error)),
     );

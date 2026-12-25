@@ -23,6 +23,7 @@ import type {
 } from "pdfjs-dist";
 import { TextLayer } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { openPDF, readPDF, pageText } from "./pdf";
+import { OcrPage, useRecognition } from "./Recognition";
 import { pdfTerm, highlightText } from "./textMatch";
 import {
   api,
@@ -103,6 +104,8 @@ export function Reader({
   const [results, hits] = useState<number[]>([]);
   const [finding, busy] = useState(false);
   const [looked, look] = useState(false);
+  const ocr = useRecognition(hash);
+  const recognized = ocr.find((row) => row.hash === hash && row.page === page);
   const surface = useRef<HTMLDivElement>(null),
     scroll = useRef<HTMLDivElement>(null);
   const position = useRef(jump ? 0 : progress?.position || 0);
@@ -341,7 +344,9 @@ export function Reader({
         const numbers = [];
         for (let n = 1; n <= pdf.numPages; n++) {
           if (stopped) return;
-          const text = await pageText(pdf, n);
+          const text =
+            ocr.find((row) => row.hash === hash && row.page === n)?.text ||
+            (await pageText(pdf, n));
           if (pdfTerm(text).includes(needle)) numbers.push(n);
         }
         if (!stopped) {
@@ -359,7 +364,7 @@ export function Reader({
       stopped = true;
       clearTimeout(timer);
     };
-  }, [pdf, find, term, editor.notice]);
+  }, [pdf, hash, ocr, find, term, editor.notice]);
   useEffect(() => {
     if (!view || !surface.current) return;
     const queries = find
@@ -488,6 +493,9 @@ export function Reader({
             <X />
           </button>
         </div>
+      )}
+      {recognized && (
+        <OcrPage key={hash + page} row={recognized} notice={editor.notice} />
       )}
       {clip && (
         <div className="clipBar" onMouseDown={(e) => e.preventDefault()}>

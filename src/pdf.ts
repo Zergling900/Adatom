@@ -43,6 +43,28 @@ export async function extract(pdf: PDFDocumentProxy, cancel?: () => boolean) {
   }
   return out;
 }
+export async function recognizePage(
+  pdf: PDFDocumentProxy,
+  hash: string,
+  page: number,
+) {
+  const sheet = await pdf.getPage(page);
+  const natural = sheet.getViewport({ scale: 1 });
+  const side = Math.max(natural.width, natural.height);
+  if (!Number.isFinite(side) || side <= 0) throw Error("PDF 页尺寸无效");
+  const viewport = sheet.getViewport({ scale: Math.min(4, 2400 / side) });
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.ceil(viewport.width));
+  canvas.height = Math.max(1, Math.ceil(viewport.height));
+  try {
+    await sheet.render({ viewport, canvas }).promise;
+    const image = canvas.toDataURL("image/jpeg", 0.92).split(",")[1];
+    return await api<number>("recognizePage", { hash, page, image });
+  } finally {
+    canvas.width = canvas.height = 1;
+    sheet.cleanup();
+  }
+}
 export async function indexPDF(hash: string) {
   const task = openPDF(await readPDF(hash));
   try {
@@ -52,10 +74,15 @@ export async function indexPDF(hash: string) {
     await task.destroy();
   }
 }
+export interface Repair {
+  rev: string;
+  source: string;
+}
 export async function importPDF(
   file: File,
   target?: string,
   collection?: string,
+  repair?: Repair,
 ) {
   if (!file.size || file.size > 256 * 1024 * 1024)
     throw Error("PDF 为空或超过 256 MiB");
@@ -82,7 +109,7 @@ export async function importPDF(
       .match(/\b10\.\d{4,9}\/[-._;()/:a-zA-Z0-9]+/i);
     if (detected) metadata.doi = doi(detected[0].replace(/[.,;]+$/, ""));
     const meta = new TextEncoder().encode(
-      JSON.stringify({ name: file.name, metadata, target }),
+      JSON.stringify({ name: file.name, metadata, target, repair }),
     );
     const packet = new Uint8Array(4 + meta.length + bytes.byteLength);
     new DataView(packet.buffer).setUint32(0, meta.length, true);

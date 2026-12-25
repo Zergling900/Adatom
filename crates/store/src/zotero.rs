@@ -22,6 +22,7 @@ pub struct ImportReport {
     pub marks: usize,
     pub skipped: usize,
     pub repaired: usize,
+    pub changed_files: usize,
     pub unsupported: usize,
     pub duplicate_doi: usize,
 }
@@ -274,9 +275,17 @@ impl Store {
             if let Some(i) = prior {
                 if list[i]["hash"] == "" && !hash.is_empty() {
                     list[i] = info;
+                    objects::anchor_missing_marks(&mut edits, &original, &edit.doc, &src, &hash);
                     report.repaired += 1;
-                } else if list[i]["hash"] != hash && !hash.is_empty() {
-                    report.unsupported += 1;
+                } else if !hash.is_empty()
+                    && !list.iter().any(|f| f["source"] == src && f["hash"] == hash)
+                {
+                    // New bytes at a known Zotero key are a new version.
+                    // Keep every previous file and every existing hash anchor.
+                    let mut version = info;
+                    version["previousHash"] = list[i]["hash"].clone();
+                    list.insert(i, version);
+                    report.changed_files += 1;
                 }
             } else {
                 list.push(info);

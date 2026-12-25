@@ -70,6 +70,31 @@ pub(crate) fn publish(path: &Path, data: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// Missing Zotero attachments have no hash at first. Bind those annotations
+/// once, in the very transaction that supplies the first verified bytes.
+pub(crate) fn anchor_missing_marks(
+    edits: &mut Vec<Edit>,
+    rows: &[Revision],
+    doc: &str,
+    source: &str,
+    hash: &str,
+) {
+    for r in rows.iter().filter(|r| {
+        r.data["kind"] == "mark"
+            && r.data["paper"] == doc
+            && r.data["attachment"] == source
+            && r.data["hash"] == ""
+    }) {
+        let mut data = r.data.clone();
+        data["hash"] = json!(hash);
+        edits.push(Edit {
+            doc: r.doc.clone(),
+            parents: vec![r.rev.clone()],
+            data,
+        });
+    }
+}
+
 impl Store {
     pub(crate) fn object(&self, hash: &str) -> PathBuf {
         assert!(valid_hash(hash));
@@ -111,6 +136,49 @@ impl Store {
             [format!("cache/{hash}")],
         )?;
         Ok(hash)
+    }
+
+    /// Attach an explicitly chosen local copy to one missing source reference.
+    /// Require the original document revision. Never replace existing bytes.
+    pub fn repair_source(
+        &mut self,
+        doc: &str,
+        rev: &str,
+        source: &str,
+        name: &str,
+        bytes: &[u8],
+    ) -> Result<Value> {
+        ensure!(
+            source.starts_with("zotero:") && !source[7..].is_empty(),
+            "无效来源"
+        );
+        let mut r = load_rev(&self.db, rev)?.context("原记录不可用")?;
+        ensure!(
+            r.doc == doc
+                && self.current_revision(doc, rev)?
+                && r.data["kind"] == "paper"
+                && r.data["deleted"] != true,
+            "文献信息已改变，请刷新后重新选择"
+        );
+        let f = r.data["files"]
+            .as_array_mut()
+            .context("附件列表不可用")?
+            .iter_mut()
+            .find(|v| v["source"] == source && v["hash"] == "")
+            .context("此缺件已被补齐")?;
+        let hash = self.store_pdf(bytes)?;
+        f["hash"] = json!(hash);
+        f["size"] = json!(bytes.len());
+        f["localName"] = json!(name);
+        f["relinked"] = json!(true);
+        let mut edits = vec![Edit {
+            doc: r.doc,
+            parents: vec![r.rev],
+            data: r.data,
+        }];
+        anchor_missing_marks(&mut edits, &self.heads()?, doc, source, &hash);
+        self.edit(edits)?;
+        Ok(json!({"doc":doc,"hash":hash,"duplicate":false}))
     }
 
     /// A direct import deduplicates by content, never by title or DOI.
@@ -190,12 +258,29 @@ impl Store {
                 && pages.iter().map(String::len).sum::<usize>() < 32 * 1024 * 1024,
             "文本索引超出限制"
         );
+        let previous = self.ocr_results(hash)?;
         let tx = self.db.transaction()?;
         tx.execute("DELETE FROM fulltext WHERE hash=?", [hash])?;
         {
             let mut insert = tx.prepare("INSERT INTO fulltext(hash,page,content) VALUES(?,?,?)")?;
             for (i, page) in pages.iter().enumerate() {
                 insert.execute(params![hash, i as i64 + 1, page])?;
+            }
+        }
+        for old in previous {
+            if pages
+                .get(old.page as usize - 1)
+                .is_some_and(String::is_empty)
+            {
+                tx.execute(
+                    "UPDATE fulltext SET content=? WHERE hash=? AND page=?",
+                    params![old.text, hash, old.page],
+                )?;
+            } else {
+                tx.execute(
+                    "DELETE FROM page_ocr WHERE hash=? AND page=?",
+                    params![hash, old.page],
+                )?;
             }
         }
         tx.execute(
@@ -210,7 +295,7 @@ impl Store {
         ensure!(valid_hash(hash), "无效附件");
         Ok(self
             .db
-            .prepare("SELECT content FROM fulltext WHERE hash=? ORDER BY page")?
+            .prepare("SELECT CASE WHEN EXISTS(SELECT 1 FROM page_ocr o WHERE o.hash=f.hash AND o.page=f.page) THEN '' ELSE f.content END FROM fulltext f WHERE f.hash=? ORDER BY f.page")?
             .query_map([hash], |r| r.get(0))?
             .collect::<rusqlite::Result<_>>()?)
     }
@@ -230,7 +315,7 @@ impl Store {
             .context("缺少查询词")?;
         let mut stmt = self
             .db
-            .prepare("SELECT hash,page,content FROM fulltext WHERE instr(content,?)>0")?;
+            .prepare("SELECT hash,page,content,EXISTS(SELECT 1 FROM page_ocr o WHERE o.hash=f.hash AND o.page=f.page) FROM fulltext f WHERE instr(content,?)>0")?;
         let mut rows = stmt.query([anchor.to_string()])?;
         let mut hits = Vec::new();
         while let Some(row) = rows.next()? {
@@ -254,7 +339,7 @@ impl Store {
                 folded[end..].chars().take(42).collect::<String>()
             );
             hits.push(
-                json!({"hash":row.get::<_,String>(0)?,"page":row.get::<_,u32>(1)?,"text":shown}),
+                json!({"hash":row.get::<_,String>(0)?,"page":row.get::<_,u32>(1)?,"text":shown,"ocr":row.get::<_,bool>(3)?}),
             );
             if hits.len() == 250 {
                 break;
@@ -280,7 +365,7 @@ impl Store {
         if words.is_empty() {
             return Ok(vec![]);
         }
-        let mut stmt=self.db.prepare("SELECT hash,page,snippet(fulltext,2,'【','】','…',22) FROM fulltext WHERE fulltext MATCH ? ORDER BY rank LIMIT 250")?;
-        Ok(stmt.query_map([words.join(" AND ")],|r|Ok(json!({"hash":r.get::<_,String>(0)?,"page":r.get::<_,u32>(1)?,"text":r.get::<_,String>(2)?})))?.collect::<rusqlite::Result<_>>()?)
+        let mut stmt=self.db.prepare("SELECT hash,page,snippet(fulltext,2,'【','】','…',22),EXISTS(SELECT 1 FROM page_ocr o WHERE o.hash=fulltext.hash AND o.page=fulltext.page) FROM fulltext WHERE fulltext MATCH ? ORDER BY rank LIMIT 250")?;
+        Ok(stmt.query_map([words.join(" AND ")],|r|Ok(json!({"hash":r.get::<_,String>(0)?,"page":r.get::<_,u32>(1)?,"text":r.get::<_,String>(2)?,"ocr":r.get::<_,bool>(3)?})))?.collect::<rusqlite::Result<_>>()?)
     }
 }

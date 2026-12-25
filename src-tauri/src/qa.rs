@@ -23,7 +23,16 @@ pub async fn snapshot(app: &tauri::AppHandle, name: &str) -> Reply<()> {
     }
     if !matches!(
         name,
-        "shelf" | "editor" | "reader" | "narrow" | "intent" | "ai" | "notes" | "discovery"
+        "shelf"
+            | "editor"
+            | "reader"
+            | "narrow"
+            | "intent"
+            | "ai"
+            | "notes"
+            | "discovery"
+            | "evidence"
+            | "health"
     ) {
         return Err("invalid QA shot name".into());
     }
