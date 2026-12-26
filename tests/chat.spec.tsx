@@ -13,6 +13,13 @@ import { blank, type Article, type Edit, type Row } from "../src/model";
 import { saveThread, threads, removeThread } from "../src/chatHistory";
 import { readTerms, storeTerms } from "../src/personalTerms";
 import { bindDevice, localKey } from "../src/localKeys";
+import {
+  recentLinks,
+  rememberLink,
+  forgetLink,
+  readNative,
+  nativeTurn,
+} from "../src/nativeSessions";
 import type { ReadingHost } from "../src/readingContext";
 
 const invoke = vi.hoisted(() => vi.fn());
@@ -563,12 +570,15 @@ const remoteId = "10000000-1111-4111-8111-222222222222";
 function nativeFixture() {
   const app = fixture();
   const history: Record<string, unknown>[] = [];
+  const desktop = { revision: "a".repeat(64) };
   const calls: {
     kind: string;
     provider?: string;
     id?: string;
     text?: string;
     consent?: boolean;
+    revision?: string;
+    choice?: { model: string; effort: string };
   }[] = [];
   invoke.mockImplementation(async (_cmd, { action }) => {
     if (action.op === "writeTools") return { codex: true, agy: true };
@@ -585,12 +595,28 @@ function nativeFixture() {
           entries: [{ id: remoteId, title: "Project sample", updated: 1234 }],
         };
       case "read":
-        return { id: req.id, lines: history.slice() };
+        return {
+          id: req.id,
+          lines: history.slice(),
+          revision:
+            req.provider === "agyDesktop" ? desktop.revision : undefined,
+        };
       case "openCodex":
         return null;
       case "turn":
+        if (req.provider === "agyDesktop") {
+          if (req.id && req.revision !== desktop.revision)
+            throw Error(
+              "桌面会话已更新，请刷新原生记录，核对后再发送。本次未发送",
+            );
+          desktop.revision = (
+            desktop.revision === "b".repeat(64) ? "c" : "b"
+          ).repeat(64);
+        }
         return {
           id: remoteId,
+          revision:
+            req.provider === "agyDesktop" ? desktop.revision : undefined,
           answer:
             "Server reply " + calls.filter((x) => x.kind === "turn").length,
         };
@@ -598,8 +624,240 @@ function nativeFixture() {
         throw Error("unexpected request");
     }
   });
-  return { ...app, history, calls };
+  return { ...app, history, calls, desktop };
 }
+
+test("a desktop original shares the Gemini picker but never the CLI shortcut or temporary channel", async () => {
+  const { history, calls, click, send, messages } = nativeFixture();
+  const sample = "Earlier reply only on desktop";
+  history.push({ role: "assistant", text: sample });
+  await click("历史对话");
+  await click("Antigravity 桌面版");
+  await screen.findByText("Project sample");
+  fireEvent.change(screen.getByLabelText("搜索原生会话"), {
+    target: { value: remoteId.slice(0, 10) },
+  });
+  fireEvent.click(screen.getByText("Project sample"));
+  await screen.findByText(sample);
+  expect(calls.map((x) => [x.kind, x.provider])).toEqual([
+    ["list", "agyDesktop"],
+    ["read", "agyDesktop"],
+  ]);
+  expect((screen.getByLabelText("写作助手") as HTMLSelectElement).value).toBe(
+    "agy",
+  );
+  expect(screen.queryByText("复制续聊命令")).toBeNull();
+  expect(screen.getByText("复制标题")).toBeDefined();
+  expect(screen.queryByText("在 Codex 中继续")).toBeNull();
+  fireEvent.change(screen.getByLabelText("写作助手"), {
+    target: { value: "agy:gemini-4-neon" },
+  });
+  fireEvent.change(screen.getByLabelText("写作助手思考强度"), {
+    target: { value: "high" },
+  });
+  await send("Discuss the sample");
+  await screen.findByText("仅发送本轮");
+  expect(document.querySelector(".nativeNotice")?.textContent).toContain(
+    "Antigravity 桌面版",
+  );
+  expect(document.querySelector(".outgoingRequest")?.textContent).not.toContain(
+    sample,
+  );
+  expect(calls).toHaveLength(2);
+  await click("仅发送本轮");
+  await screen.findByText("Server reply 1");
+  expect(calls[2].choice).toEqual({ model: "gemini-4-neon", effort: "high" });
+  expect(calls[2]).toMatchObject({
+    kind: "turn",
+    provider: "agyDesktop",
+    id: remoteId,
+    revision: "a".repeat(64),
+    consent: true,
+  });
+  await send("Continue the isolated native desktop example");
+  await click("仅发送本轮");
+  await screen.findByText("Server reply 2");
+  expect(calls[3].revision).toBe("b".repeat(64));
+  expect(calls[3].text).not.toContain("Server reply 1");
+  await click("刷新原生记录");
+  await waitFor(() => expect(calls.at(-1)?.kind).toBe("read"));
+  expect(screen.queryByText("Server reply 2")).not.toBeNull();
+  expect(threads()).toEqual([]);
+  expect(localStorage.getItem(localKey("nativeLinks"))).toBeNull();
+  const stored = localStorage.getItem(localKey("nativeDesktopLinks"))!;
+  expect(stored).not.toContain(sample);
+  expect(stored).not.toContain("revision");
+  expect(stored).not.toContain("Discuss the sample");
+  await click("新建对话");
+  await click("临时对话");
+  await send("Separate temporary task");
+  await click("仅发送本轮");
+  await screen.findByText("Temporary answer");
+  expect(messages).toHaveLength(1);
+  expect(messages[0]).not.toContain(sample);
+  expect(messages[0]).not.toContain(
+    "Continue the isolated native desktop example",
+  );
+  expect(calls).toHaveLength(5);
+});
+
+test("focus reloads only a linked idle desktop history, preserving drafts and never resubmitting on conflict", async () => {
+  const { history, calls, click, send, desktop } = nativeFixture();
+  history.push({ role: "assistant", text: "First reply" });
+  await click("历史对话");
+  await click("Antigravity 桌面版");
+  fireEvent.click(await screen.findByText("Project sample"));
+  await screen.findByText("First reply");
+  const input = screen.getByLabelText("向助手提问") as HTMLTextAreaElement;
+  await click("历史对话");
+  await click("移除关联 Project sample");
+  fireEvent.focus(window);
+  await new Promise((r) => setTimeout(r, 530));
+  expect(calls).toHaveLength(2);
+  await click("关闭");
+  fireEvent.change(input, { target: { value: "Unsent draft" } });
+  history.push({ role: "assistant", text: "Another reply" });
+  desktop.revision = "b".repeat(64);
+  fireEvent.focus(window);
+  fireEvent.focus(window);
+  await screen.findByText("Another reply", {}, { timeout: 2400 });
+  expect(input.value).toBe("Unsent draft");
+  expect(recentLinks()).toEqual([]);
+  expect(calls.map((c) => c.kind)).toEqual(["list", "read", "read"]);
+  await send("Keep this question");
+  await screen.findByText("仅发送本轮");
+  desktop.revision = "c".repeat(64);
+  history.push({ role: "assistant", text: "Reply during preview" });
+  fireEvent.focus(window);
+  await new Promise((r) => setTimeout(r, 530));
+  expect(calls).toHaveLength(3);
+  await click("仅发送本轮");
+  await screen.findByText(/桌面会话已更新/);
+  expect(input.value).toBe("Keep this question");
+  expect(calls.at(-1)).toMatchObject({
+    kind: "turn",
+    revision: "b".repeat(64),
+  });
+  await click("刷新原生记录");
+  await screen.findByText("Reply during preview");
+  expect(input.value).toBe("Keep this question");
+  expect(calls.filter((c) => c.kind === "turn")).toHaveLength(1);
+  await click("发送给助手");
+  await click("仅发送本轮");
+  await screen.findByText("Server reply 2");
+  expect(calls.at(-1)).toMatchObject({
+    kind: "turn",
+    revision: "c".repeat(64),
+  });
+});
+test("a hidden assistant does not load desktop records on focus", async () => {
+  const { history, click, calls } = nativeFixture();
+  history.push({ role: "user", text: "Linked question" });
+  await click("历史对话");
+  await click("Antigravity 桌面版");
+  fireEvent.click(await screen.findByText("Project sample"));
+  await screen.findByText("Linked question");
+  await click("隐藏聊天栏");
+  fireEvent.focus(window);
+  await new Promise((r) => setTimeout(r, 530));
+  expect(calls.map((x) => x.kind)).toEqual(["list", "read"]);
+});
+
+test("an ordinary Gemini discussion may explicitly start a desktop history on its next approved turn", async () => {
+  const { click, calls, send } = nativeFixture();
+  fireEvent.change(screen.getByLabelText("写作助手"), {
+    target: { value: "agy" },
+  });
+  await send("Local conversation marker");
+  await click("仅发送本轮");
+  await screen.findByText("Temporary answer");
+  const before = threads();
+  await click("聊天设置与权限");
+  await click("从下一轮保留到 Antigravity 桌面版");
+  expect(calls).toEqual([]);
+  await send("Next question");
+  await screen.findByText("仅发送本轮");
+  expect(document.querySelector(".outgoingRequest")?.textContent).toContain(
+    "Local conversation marker",
+  );
+  await click("仅发送本轮");
+  await screen.findByText("Server reply 1");
+  expect(calls[0]).toMatchObject({
+    provider: "agyDesktop",
+    id: null,
+    kind: "turn",
+    consent: true,
+  });
+  expect(threads()).toEqual(before);
+});
+
+test("desktop chats are created on confirmed first send only", async () => {
+  const { click, send, calls } = nativeFixture();
+  await click("新建对话");
+  await click("新建 Antigravity 桌面会话");
+  await send("New desktop question");
+  await click("取消");
+  expect(calls).toHaveLength(0);
+  await send("First approved question");
+  await click("仅发送本轮");
+  await screen.findByText("Server reply 1");
+  expect(calls[0]).toMatchObject({
+    kind: "turn",
+    provider: "agyDesktop",
+    id: null,
+    title: "First approved question",
+    consent: true,
+  });
+  expect(calls[0]).not.toHaveProperty("revision");
+  expect(recentLinks()[0]).toMatchObject({
+    provider: "agyDesktop",
+    id: remoteId,
+  });
+  expect(threads()).toEqual([]);
+});
+test("desktop and CLI shortcuts with identical IDs remain isolated, including on rollback", () => {
+  const chat = { title: "Example", id: remoteId, lines: [] };
+  rememberLink({ ...chat, provider: "agy" });
+  const legacy = localStorage.getItem(localKey("nativeLinks"));
+  rememberLink({ ...chat, provider: "agyDesktop", revision: "a".repeat(64) });
+  expect(localStorage.getItem(localKey("nativeLinks"))).toBe(legacy);
+  expect(recentLinks()).toHaveLength(2);
+  forgetLink({ ...chat, provider: "agyDesktop", updated: 0 });
+  expect(recentLinks().map((v) => v.provider)).toEqual(["agy"]);
+  bindDevice("elsewhere");
+  expect(recentLinks()).toEqual([]);
+});
+test("missing desktop revisions and different session IDs fail closed", async () => {
+  const chat = {
+    id: remoteId,
+    provider: "agyDesktop" as const,
+    title: "Sample",
+    lines: [],
+  };
+  const input = { request: "test", sources: [] } as Parameters<
+    typeof nativeTurn
+  >[2];
+  const choice = { model: "", effort: "" };
+  await expect(nativeTurn(chat, "test", input, choice)).rejects.toThrow(/核对/);
+  expect(invoke).not.toHaveBeenCalled();
+  invoke.mockResolvedValueOnce({ id: remoteId, lines: [] });
+  await expect(readNative("agyDesktop", remoteId)).rejects.toThrow(/核对/);
+  invoke.mockResolvedValueOnce({
+    id: "other",
+    lines: [],
+    revision: "a".repeat(64),
+  });
+  await expect(readNative("agyDesktop", remoteId)).rejects.toThrow(/编号/);
+  invoke.mockResolvedValueOnce({
+    id: remoteId.replace("1000", "2000"),
+    answer: "No",
+    revision: "b".repeat(64),
+  });
+  await expect(
+    nativeTurn({ ...chat, revision: "a".repeat(64) }, "test", input, choice),
+  ).rejects.toThrow(/编号/);
+  expect(invoke).toHaveBeenCalledTimes(3);
+});
 
 test("an existing ACP thread reopens with only a local shortcut, no replay, implicit send or cross-provider retry", async () => {
   const { history, calls, click, send, messages, saves } = nativeFixture();

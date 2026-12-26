@@ -971,7 +971,41 @@ export async function interact() {
   await button("取消", "dialog[open]");
   await click('.chatHeader button[title="历史对话"]');
   await until("local shortcut", () => query(".nativeRecent .nativeRow"));
+  await button("Antigravity 桌面版", "dialog[open]");
+  await until("desktop history source", () =>
+    query("dialog[open] .nativeRow b")?.textContent?.includes("引言与证据"),
+  );
+  await shot("desktop-list");
+  await click("dialog[open] .nativeRow button");
+  await until("desktop linked", () =>
+    query(".nativeBar")?.textContent?.includes("Antigravity · 桌面版"),
+  );
+  if (
+    !query(".nativeArchive")?.textContent?.includes("对照实验") ||
+    query(".nativeBar")?.textContent?.includes("复制续聊命令")
+  )
+    throw Error("desktop origin or history mismatch");
+  await shot("desktop-chat");
+  await click('.nativeBar button[aria-label="刷新原生记录"]');
+  await until("desktop refreshed", () =>
+    query('.nativeBar button[aria-label="刷新原生记录"]:enabled'),
+  );
+  await click('.chatHeader button[title="历史对话"]');
+  await until(
+    "separate shortcuts",
+    () => document.querySelectorAll(".nativeRecent .nativeRow").length === 2,
+  );
+  if (
+    document.querySelectorAll(".nativeRecent .nativeRow [aria-current=true]")
+      .length !== 1
+  )
+    throw Error("ambiguous active shortcut");
   await shot("native-recent");
+  await click(".nativeRecent .nativeRow button:last-child");
+  await until(
+    "one remaining shortcut",
+    () => document.querySelectorAll(".nativeRecent .nativeRow").length === 1,
+  );
   await click(".nativeRecent .nativeRow button:last-child");
   await button("关闭", "dialog[open]");
   await click('.chatHeader button[title="新建对话"]');

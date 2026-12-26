@@ -55,6 +55,8 @@ pub async fn snapshot(app: &tauri::AppHandle, name: &str) -> Reply<()> {
             | "native-list"
             | "native-chat"
             | "native-recent"
+            | "desktop-list"
+            | "desktop-chat"
             | "personal-sync"
             | "temporary-chat"
             | "notes"

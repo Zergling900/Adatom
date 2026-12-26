@@ -713,6 +713,15 @@ export function WritingAssistant(host: AssistantProps) {
                 <button
                   disabled={ui.busy || !!ui.pending || ui.hasReview}
                   onClick={() => {
+                    ui.newNative("agyDesktop");
+                    close();
+                  }}
+                >
+                  新建 Antigravity 桌面会话
+                </button>
+                <button
+                  disabled={ui.busy || !!ui.pending || ui.hasReview}
+                  onClick={() => {
                     ui.newNative("agy");
                     close();
                   }}
@@ -855,6 +864,18 @@ export function WritingAssistant(host: AssistantProps) {
               ui.remember &&
               ui.provider !== "claude" && (
                 <div className="nativeStart">
+                  {ui.provider === "agy" && (
+                    <button
+                      className="plain"
+                      disabled={ui.busy || !!ui.pending || ui.hasReview}
+                      onClick={() => {
+                        ui.newNative("agyDesktop", true);
+                        close();
+                      }}
+                    >
+                      从下一轮保留到 Antigravity 桌面版
+                    </button>
+                  )}
                   <button
                     className="plain"
                     disabled={ui.busy || !!ui.pending || ui.hasReview}
@@ -1015,6 +1036,8 @@ export function WritingAssistant(host: AssistantProps) {
                 {ui.native.title || "新原生会话"}
                 。本轮会保留在客户端，可能使用该会话的全部历史，包括其他客户端加入的内容。下方仅展示
                 Adatom 本次提交的内容。请确认正在使用正确的项目。
+                {ui.native.provider === "agyDesktop" &&
+                  "发送后桌面版也能看到本轮内容，请勿在两端同时发送。"}
               </p>
             )}
             <b>

@@ -1,5 +1,13 @@
 # 任务与验证对应表
 
+## 0.7 桌面原会话
+
+| 目标 | 实现与验证 |
+| --- | --- |
+| 保留阅读和写作聊天栏，接续本机 Antigravity 原件 | `NativeChats.tsx` 和 `WritingAssistant.tsx` 提供三个原生来源。合成桌面验收覆盖同题名、同编号的 CLI 与桌面入口 |
+| 同一模型服务，分离会话与来源授权 | `agents.rs` 和 `agents/native.rs` 限定桌面配置参数及作用范围。验证默认临时任务与模型目录无此参数 |
+| 另一端回复后更新界面，发送前核对 | `useAssistant.ts`、`nativeSessions.ts` 和 `chat.spec.tsx` 覆盖焦点、草稿、审批、来源与编号不符。Rust 测试确认旧历史不触发发送。见[测试策略](TEST_STRATEGY.md) |
+
 ## 0.6 原生会话
 
 | 目标 | 实现与验证 |

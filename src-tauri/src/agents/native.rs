@@ -12,16 +12,43 @@ use std::{
     sync::Mutex,
 };
 
+/// Separate native stores. Engine selection, temporary jobs and the renderer
+/// cannot supply arbitrary directories or turn on desktop storage implicitly.
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Origin {
+    Codex,
+    Agy,
+    AgyDesktop,
+}
+
+impl Origin {
+    fn engine(self) -> Provider {
+        match self {
+            Self::Codex => Provider::Codex,
+            Self::Agy | Self::AgyDesktop => Provider::Agy,
+        }
+    }
+
+    fn namespace(self) -> &'static str {
+        match self {
+            Self::Codex => "codex",
+            Self::Agy => "agy",
+            Self::AgyDesktop => "agy-desktop",
+        }
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Request {
     List {
-        provider: Provider,
+        provider: Origin,
         cursor: Option<String>,
         query: Option<String>,
     },
     Read {
-        provider: Provider,
+        provider: Origin,
         id: String,
         cursor: Option<String>,
     },
@@ -32,8 +59,9 @@ pub enum Request {
         id: String,
     },
     Turn {
-        provider: Provider,
+        provider: Origin,
         id: Option<String>,
+        revision: Option<String>,
         title: String,
         choice: Choice,
         sources: Vec<Source>,
@@ -49,22 +77,47 @@ pub(super) enum Mode {
     Paper,
     Models,
     List {
+        origin: Origin,
         cursor: Option<String>,
         query: Option<String>,
     },
     Read {
+        origin: Origin,
         id: String,
         cursor: Option<String>,
         base: PathBuf,
     },
     Turn {
         id: Option<String>,
+        revision: Option<String>,
         title: String,
         guard: Guards,
     },
 }
 
 impl Mode {
+    pub(super) fn desktop(&self) -> bool {
+        match self {
+            Self::Read { origin, .. } | Self::List { origin, .. } => *origin == Origin::AgyDesktop,
+            Self::Turn { guard, .. } => guard.origin == Origin::AgyDesktop,
+            Self::Temporary | Self::Paper | Self::Models => false,
+        }
+    }
+    pub(super) fn check_revision(&self, transcript: &Transcript) -> Result<()> {
+        if self.desktop()
+            && let Self::Turn {
+                id: Some(_),
+                revision,
+                ..
+            } = self
+        {
+            ensure!(
+                revision.as_deref() == Some(&transcript.revision()?),
+                "桌面会话已更新，请刷新原生记录，核对后再发送。本次未发送"
+            );
+        }
+        Ok(())
+    }
     pub(super) fn browsing(&self) -> bool {
         matches!(self, Self::List { .. } | Self::Read { .. })
     }
@@ -97,6 +150,23 @@ impl Mode {
     }
 }
 
+pub(super) fn check_desktop_profile() -> Result<()> {
+    let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" })
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .context("无法定位本机 Antigravity 桌面版")?;
+    let root = home.join(".gemini");
+    ensure!(
+        root.symlink_metadata().is_ok_and(|m| m.is_dir())
+            && root
+                .join("antigravity")
+                .symlink_metadata()
+                .is_ok_and(|m| m.is_dir()),
+        "未找到本机 Antigravity 桌面会话目录。请先打开桌面版并登录，再刷新列表"
+    );
+    Ok(())
+}
+
 pub(super) fn check_id(id: &str) -> Result<()> {
     ensure!(
         id.len() == 36
@@ -123,27 +193,15 @@ fn page(cursor: &Option<String>) -> Result<()> {
     Ok(())
 }
 
-fn restrict(p: Provider) -> Result<()> {
-    ensure!(
-        p != Provider::Claude,
-        "原生会话仅支持 Codex 和 Antigravity CLI"
-    );
-    Ok(())
-}
-
 pub(super) struct Guards {
     base: PathBuf,
-    provider: Provider,
+    origin: Origin,
     sources: Vec<Source>,
 }
 impl Guards {
     fn path(&self, id: &str) -> Result<PathBuf> {
         check_id(id)?;
-        let namespace = if self.provider == Provider::Codex {
-            "codex"
-        } else {
-            "agy"
-        };
+        let namespace = self.origin.namespace();
         Ok(self
             .base
             .join(format!("{namespace}-{}.json", id.to_ascii_lowercase())))
@@ -229,7 +287,14 @@ pub fn handle(lib: &crate::Library, request: Request) -> Result<Value> {
                 query.as_deref().unwrap_or_default().len() <= 512,
                 "搜索词太长"
             );
-            (provider, Mode::List { cursor, query })
+            (
+                provider,
+                Mode::List {
+                    origin: provider,
+                    cursor,
+                    query,
+                },
+            )
         }
         Request::Read {
             provider,
@@ -241,6 +306,7 @@ pub fn handle(lib: &crate::Library, request: Request) -> Result<Value> {
             (
                 provider,
                 Mode::Read {
+                    origin: provider,
                     id,
                     cursor,
                     base: lib.base.join("native-sessions"),
@@ -250,14 +316,24 @@ pub fn handle(lib: &crate::Library, request: Request) -> Result<Value> {
         Request::Turn {
             provider,
             id,
+            revision,
             title,
             choice,
             sources,
             text,
             consent,
         } => {
-            restrict(provider)?;
             ensure!(consent, "未确认向原生会话发送");
+            if provider == Origin::AgyDesktop && id.is_some() {
+                ensure!(
+                    revision
+                        .as_ref()
+                        .is_some_and(|s| s.len() == 64 && s.bytes().all(|c| c.is_ascii_hexdigit())),
+                    "请刷新桌面原生记录再发送"
+                );
+            } else {
+                ensure!(revision.is_none(), "会话类型与记录不符，请重新打开");
+            }
             // Never race a stopped request still draining in the background.
             static ACTIVE: Mutex<()> = Mutex::new(());
             let _lock = ACTIVE
@@ -268,7 +344,7 @@ pub fn handle(lib: &crate::Library, request: Request) -> Result<Value> {
             ensure!(base.symlink_metadata()?.is_dir(), "原生会话目录不可用");
             let mut guard = Guards {
                 base,
-                provider,
+                origin: provider,
                 sources,
             };
             if let Some(ref id) = id {
@@ -277,9 +353,14 @@ pub fn handle(lib: &crate::Library, request: Request) -> Result<Value> {
             check_sources(&*lib.lock()?, &guard.sources)
                 .context("原生历史关联的文献已更新、撤回或不可用。请新建对话")?;
             let title = caption(&title);
-            let mode = Mode::Turn { id, title, guard };
+            let mode = Mode::Turn {
+                id,
+                revision,
+                title,
+                guard,
+            };
             return Ok(serde_json::from_str(&run(
-                provider,
+                provider.engine(),
                 Some(text),
                 true,
                 choice,
@@ -287,9 +368,8 @@ pub fn handle(lib: &crate::Library, request: Request) -> Result<Value> {
             )?)?);
         }
     };
-    restrict(provider)?;
     Ok(serde_json::from_str(&run(
-        provider,
+        provider.engine(),
         None,
         false,
         Choice::default(),
@@ -297,7 +377,21 @@ pub fn handle(lib: &crate::Library, request: Request) -> Result<Value> {
     )?)?)
 }
 
+// A desktop client may derive the list title from the first line. Use only
+// the already-approved task, never the imported title or document contents.
+pub(super) fn heading(request: &str) -> String {
+    if let Some(task) = task_text(request) {
+        return format!("Adatom · {}\n", caption(&task));
+    }
+    String::new()
+}
+
 fn caption(s: &str) -> String {
+    let title = s.trim().strip_prefix("/plan ").unwrap_or(s).trim();
+    let s = title
+        .strip_prefix("Adatom · ")
+        .and_then(|t| t.lines().next())
+        .unwrap_or(s);
     s.split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
@@ -314,7 +408,7 @@ pub(super) fn request(
     cap: &Value,
 ) -> Result<(&'static str, Value)> {
     Ok(match mode {
-        Mode::List { cursor, query } if !acp => {
+        Mode::List { cursor, query, .. } if !acp => {
             let mut p = json!({"limit":40,"cursor":cursor,"sortKey":"updated_at","sourceKinds":["cli","vscode","appServer"],"modelProviders":["openai"],"useStateDbOnly":true});
             if let Some(q) = query.as_deref().filter(|q| !q.trim().is_empty()) {
                 p["searchTerm"] = json!(q);
@@ -388,7 +482,23 @@ pub(super) struct Transcript {
 }
 
 impl Transcript {
-    fn push(&mut self, role: &str, text: &str) {
+    // A view-specific revision, never stored in the conversation or local shortcuts.
+    // The ACP replay may include extra leading/trailing spaces around a text block.
+    pub(super) fn revision(&self) -> Result<String> {
+        let visible: Vec<_> = self
+            .lines
+            .iter()
+            .map(|v| {
+                (
+                    v["role"].as_str().unwrap_or_default(),
+                    v["text"].as_str().unwrap_or_default().trim(),
+                )
+            })
+            .collect();
+        Ok(adatom_store::digest(&serde_json::to_vec(&visible)?))
+    }
+
+    pub(super) fn push(&mut self, role: &str, text: &str) {
         if text.is_empty() {
             return;
         }
@@ -411,7 +521,11 @@ impl Transcript {
     }
 
     pub(super) fn update(&mut self, mode: &Mode, p: &Value) {
-        let Mode::Read { id, .. } = mode else { return };
+        let id = match mode {
+            Mode::Read { id, .. } => id,
+            Mode::Turn { id: Some(id), .. } if mode.desktop() => id,
+            _ => return,
+        };
         if p["sessionId"] != *id {
             return;
         }
@@ -439,7 +553,7 @@ impl Transcript {
         };
         if acp {
             ensure!(
-                v.get("sessionId").is_none_or(|s| s == id),
+                v.get("sessionId").map_or(!mode.desktop(), |s| s == id),
                 "返回了不同的会话"
             );
         } else {
@@ -466,23 +580,34 @@ impl Transcript {
                 }
             }
         }
-        Ok(serde_json::to_string(
-            &json!({"id":id,"lines":self.lines,"clipped":self.clipped,"cursor":v["nextCursor"]}),
-        )?)
+        let mut page =
+            json!({"id":id,"lines":self.lines,"clipped":self.clipped,"cursor":v["nextCursor"]});
+        if mode.desktop() {
+            page["revision"] = json!(self.revision()?);
+        }
+        Ok(serde_json::to_string(&page)?)
     }
 }
 
 // Only decode known display fields. Never replay instructions, attachments,
 // patches, client requests or structured actions from the provider's archive.
-fn display(role: &str, text: &str) -> String {
-    if role == "user"
-        && text.contains("Reply as JSON")
+fn task_text(text: &str) -> Option<String> {
+    if text.contains("Reply as JSON")
         && let Some((_, payload)) = text.rsplit_once("\n\n")
         && let Ok(data) = serde_json::from_str::<Value>(payload)
         && data["evidence"].is_array()
         && let Some(t) = data["task"].as_str()
     {
-        return t.to_owned();
+        return Some(t.to_owned());
+    }
+    None
+}
+
+fn display(role: &str, text: &str) -> String {
+    if role == "user"
+        && let Some(task) = task_text(text)
+    {
+        return task;
     }
     if role == "assistant"
         && let Ok(data) = serde_json::from_str::<Value>(
@@ -510,7 +635,11 @@ mod tests {
     fn guard(path: &Path, provider: Provider) -> Guards {
         Guards {
             base: path.to_owned(),
-            provider,
+            origin: if provider == Provider::Codex {
+                Origin::Codex
+            } else {
+                Origin::Agy
+            },
             sources: vec![],
         }
     }
@@ -574,6 +703,7 @@ mod tests {
                     p,
                     Mode::Turn {
                         id: id.map(str::to_owned),
+                        revision: None,
                         title: "Example".into(),
                         guard: guard(dir.path(), p),
                     },
@@ -612,6 +742,161 @@ mod tests {
         }
         Ok(())
     }
+    fn desktop_turn(id: Option<&str>, revision: Option<String>) -> Mode {
+        Mode::Turn {
+            id: id.map(str::to_owned),
+            revision,
+            title: "Example".into(),
+            guard: Guards {
+                origin: Origin::AgyDesktop,
+                ..guard(&std::env::temp_dir(), Provider::Agy)
+            },
+        }
+    }
+
+    #[test]
+    fn only_explicit_desktop_modes_select_the_shared_store() -> Result<()> {
+        let list = |origin| Mode::List {
+            origin,
+            cursor: None,
+            query: None,
+        };
+        let read = |origin| Mode::Read {
+            origin,
+            id: ID.into(),
+            base: std::env::temp_dir(),
+            cursor: None,
+        };
+        for (mode, want) in [
+            (Mode::Temporary, false),
+            (Mode::Paper, false),
+            (Mode::Models, false),
+            (list(Origin::Agy), false),
+            (read(Origin::Agy), false),
+            (list(Origin::AgyDesktop), true),
+            (read(Origin::AgyDesktop), true),
+            (desktop_turn(None, None), true),
+            (desktop_turn(Some(ID), None), true),
+            (
+                Mode::Turn {
+                    id: Some(ID.into()),
+                    revision: None,
+                    title: "CLI".into(),
+                    guard: guard(&std::env::temp_dir(), Provider::Agy),
+                },
+                false,
+            ),
+        ] {
+            let mut cmd = Command::new("agy");
+            super::super::agy_args(&mut cmd, &mode);
+            let args = cmd.get_args().collect::<Vec<_>>();
+            assert!(args.iter().any(|x| *x == "--sandbox"));
+            assert_eq!(
+                args.iter().any(|x| *x == "--app-data-dir=antigravity"),
+                want
+            );
+            assert_eq!(args.len(), 5 + usize::from(want));
+        }
+        let valid = json!({"kind":"list","provider":"agyDesktop"});
+        assert!(serde_json::from_value::<Request>(valid).is_ok());
+        for bad in [
+            json!({"kind":"list","provider":"agyDesktop","appDataDir":"other"}),
+            json!({"kind":"list","provider":"claude"}),
+            json!({"kind":"list","provider":"other"}),
+            json!({"kind":"read","provider":"agyDesktop","id":ID,"cwd":"/other"}),
+        ] {
+            assert!(serde_json::from_value::<Request>(bad).is_err())
+        }
+        assert!(serde_json::from_value::<Provider>(json!("agyDesktop")).is_err());
+        let mut guards = guard(&std::env::temp_dir(), Provider::Agy);
+        let cli = guards.path(ID)?;
+        guards.origin = Origin::AgyDesktop;
+        assert_ne!(cli, guards.path(ID)?);
+        Ok(())
+    }
+
+    #[test]
+    fn desktop_loads_same_history_before_send_and_rejects_stale_views() -> Result<()> {
+        let read = || Mode::Read {
+            origin: Origin::AgyDesktop,
+            id: ID.into(),
+            base: std::env::temp_dir(),
+            cursor: None,
+        };
+        let frame = |kind: &str, body: &str| json!({"method":"session/update","params":{"sessionId":ID,"update":{"sessionUpdate":kind,"content":{"type":"text","text":body}}}});
+        let mut replay = agy();
+        replay.splice(
+            1..1,
+            [
+                frame("user_message_chunk", "Earlier"),
+                frame("agent_thought_chunk", "private"),
+                frame("tool_call", "not executed"),
+                frame("agent_message_chunk", "Earlier answer"),
+            ],
+        );
+        let (page, sent, tmp) = transact(Provider::Agy, read(), &replay);
+        assert!(tmp.is_none() && sent.len() == 2 && sent[1]["method"] == "session/load");
+        let page: Value = serde_json::from_str(&page?)?;
+        assert_eq!(page["lines"].as_array().unwrap().len(), 2);
+        let rev = page["revision"].as_str().unwrap();
+        assert_eq!(rev.len(), 64);
+        let turn = || desktop_turn(Some(ID), Some(rev.to_owned()));
+        let (result, sent, tmp) = transact(Provider::Agy, turn(), &replay);
+        let reply: Value = serde_json::from_str(&result?)?;
+        assert!(tmp.is_none() && sent[1]["method"] == "session/load");
+        assert_eq!(reply["answer"], "response");
+        assert_ne!(reply["revision"], rev);
+        let prompt = &sent.last().unwrap()["params"]["prompt"][0]["text"];
+        assert!(!prompt.as_str().unwrap().contains("Earlier"));
+        let mut newer = replay.clone();
+        newer.splice(
+            5..5,
+            [
+                frame("user_message_chunk", "/plan"),
+                frame(
+                    "user_message_chunk",
+                    &format!(" {} ", prompt.as_str().unwrap()),
+                ),
+                frame("agent_message_chunk", "response\n"),
+            ],
+        );
+        let (page, _, _) = transact(Provider::Agy, read(), &newer);
+        let page: Value = serde_json::from_str(&page?)?;
+        assert_eq!(reply["revision"], page["revision"]);
+        for mode in [turn(), desktop_turn(Some(ID), None)] {
+            let (err, sent, tmp) = transact(Provider::Agy, mode, &newer);
+            assert!(err.unwrap_err().to_string().contains("未发送"));
+            assert!(sent.len() == 2 && tmp.is_none());
+        }
+        let mut mismatch = replay.clone();
+        mismatch[5]["result"]["sessionId"] = json!(OTHER);
+        for mode in [read(), turn()] {
+            let (err, sent, tmp) = transact(Provider::Agy, mode, &mismatch);
+            assert!(err.is_err() && sent.len() == 2 && tmp.is_none());
+        }
+        let mut unsupported = replay;
+        unsupported[0]["result"]["agentCapabilities"]["loadSession"] = json!(false);
+        let (err, sent, tmp) = transact(Provider::Agy, turn(), &unsupported);
+        assert!(err.is_err() && sent.len() == 1 && tmp.is_none());
+        let (result, sent, tmp) = transact(Provider::Agy, desktop_turn(None, None), &agy());
+        assert!(result.is_ok() && sent[1]["method"] == "session/new" && tmp.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn desktop_list_caption_comes_only_from_the_approved_task() {
+        let request = format!(
+            "Reply as JSON\n\n{}",
+            json!({"task":"A question\nin two lines","evidence":["private"]})
+        );
+        assert_eq!(heading(&request), "Adatom · A question in two lines\n");
+        assert_eq!(
+            caption(&format!("/plan {}{}", heading(&request), request)),
+            "A question in two lines"
+        );
+        assert!(heading("no task").is_empty());
+    }
+
     #[test]
     fn background_has_no_route_into_existing_chats() {
         for mode in [Mode::Temporary, Mode::Paper] {
@@ -633,6 +918,7 @@ mod tests {
     #[test]
     fn inspection_filters_protocol_frames_and_never_sends_or_cleans() -> Result<()> {
         let read = || Mode::Read {
+            origin: Origin::Agy,
             id: ID.into(),
             cursor: None,
             base: std::env::temp_dir(),

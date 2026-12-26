@@ -97,6 +97,8 @@ try {
         "native-list",
         "native-chat",
         "native-recent",
+        "desktop-list",
+        "desktop-chat",
         "personal-sync",
         "temporary-chat",
         "notes",

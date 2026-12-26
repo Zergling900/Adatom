@@ -59,6 +59,7 @@ import {
 } from "./chatHistory";
 
 import {
+  nativeEngine,
   nativeTurn,
   readNative,
   rememberLink,
@@ -68,6 +69,7 @@ import {
 
 export type AssistantProps = {
   workspace: ProjectState;
+  visible: boolean;
   reading?: ReadingHost;
   activity?: (value: boolean) => void;
   dictionary?: {
@@ -172,7 +174,8 @@ export function useAssistant(props: AssistantProps) {
     if (
       busy ||
       pending ||
-      (activeNative.current && v.provider !== activeNative.current.provider)
+      (activeNative.current &&
+        v.provider !== nativeEngine(activeNative.current.provider))
     )
       return;
     if (v.provider !== provider) select(v.provider);
@@ -351,30 +354,78 @@ export function useAssistant(props: AssistantProps) {
   function connect(chat: NativeChat, carry = false) {
     if (busy || pending || hasReview) throw Error("请先处理当前请求或待审修改");
     if (carry) {
-      if (temporary || !remember || native || provider !== chat.provider)
+      if (
+        temporary ||
+        !remember ||
+        native ||
+        provider !== nativeEngine(chat.provider)
+      )
         throw Error("不能沿用当前对话，请新建原生会话");
       changeThread(crypto.randomUUID());
       revoke();
       fail("");
     } else {
       clear();
-      pick(chat.provider);
-      setChoice(savedChoice("writing", chat.provider));
+      const engine = nativeEngine(chat.provider);
+      pick(engine);
+      setChoice(savedChoice("writing", engine));
     }
     bindNative(chat);
   }
   function newNative(service: NativeProvider, carry = false) {
     connect({ id: "", provider: service, title: "", lines: [] }, carry);
   }
-  async function refreshNative() {
+  // Only a foreground, explicitly linked desktop thread may be refreshed.
+  // Debounce window switches, with no polling and no refresh during approvals.
+  useEffect(() => {
+    if (
+      !props.visible ||
+      !native?.id ||
+      native.provider !== "agyDesktop" ||
+      busy ||
+      pending ||
+      hasReview
+    )
+      return;
+    let timer: number | undefined;
+    const focus = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        if (
+          activeNative.current === native &&
+          !document.hidden &&
+          !document.querySelector("dialog[open]")
+        )
+          void refreshNative(true);
+      }, 450);
+    };
+    const blur = () => window.clearTimeout(timer);
+    window.addEventListener("focus", focus);
+    window.addEventListener("blur", blur);
+    return () => {
+      blur();
+      window.removeEventListener("focus", focus);
+      window.removeEventListener("blur", blur);
+    };
+  }, [props.visible, native, busy, pending, hasReview, remember]);
+  async function refreshNative(automatic = false) {
     const linked = activeNative.current;
     if (!linked?.id || busy || pending || hasReview) return;
     setRefreshing(true);
-    fail("");
+    if (!automatic) fail("");
     try {
       const page = await readNative(linked.provider, linked.id);
-      if (linked !== activeNative.current) return;
-      bindNative({ ...linked, ...page });
+      if (
+        linked !== activeNative.current ||
+        app.current.workspace.currentKey() !== p.key
+      )
+        return;
+      if (linked.provider === "agyDesktop" && page.revision === linked.revision)
+        return;
+      // Refreshing an open thread must not recreate a removed shortcut.
+      const updated = { ...linked, ...page };
+      activeNative.current = updated;
+      setNative(updated);
       setItems([]);
       revoke();
     } catch (e) {
@@ -753,7 +804,7 @@ export function useAssistant(props: AssistantProps) {
     if (import.meta.env.VITE_ADATOM_QA === "1") {
       answer = (await import("./qaInteractions")).fixtureReply();
     } else if (linked) {
-      if (linked.provider !== state.provider || temporary)
+      if (nativeEngine(linked.provider) !== state.provider || temporary)
         throw Error("当前会话来源已变化，未发送");
       const reply = await nativeTurn(linked, state.prompt, input, choice);
       if (!current(id) || linked !== activeNative.current) return;
@@ -851,6 +902,13 @@ export function useAssistant(props: AssistantProps) {
       report("正在提交…");
       await askModel(id, state, step, input);
     } catch (e) {
+      if (
+        current(id) &&
+        activeNative.current?.provider === "agyDesktop" &&
+        err(e).includes("桌面会话已更新")
+      ) {
+        write((draft) => draft || state.prompt);
+      }
       problemFor(id, e);
     } finally {
       if (confirming.current === id) confirming.current = undefined;

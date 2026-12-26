@@ -40,7 +40,10 @@ flowchart TD
 | `crates/core`、`src-tauri/src/scheduler.rs` | 单调计时的同步触发规则、忙时合并和完成时重算 |
 | `crates/station` | 桌面与后台主机共用的采集器。主机额外检查挂载、空间、权限和配对 |
 
-## 0.6 的原生会话
+## 原生会话
+
+- 0.7 按来源区分 `codex`、`agyDesktop` 和 `agy`。后两者共用 Gemini 模型选择，分别指向本机桌面记录和独立 CLI 记录。普通助手的服务枚举不接受桌面来源。后端固定目录参数，前端无法指定自定义目录。
+- `useAssistant.ts` 在可见、空闲、没有待确认或待审核内容时监听窗口焦点。仅对当前桌面会话重新读取，避免轮询。手动刷新始终可在空闲时使用。发送前通过同一进程的 `session/load` 重读可见历史，核对编号、内容摘要和来源版本，检查失败时不下发问题。详情见[AI 架构](docs/AI_ARCHITECTURE.md)。
 
 - `NativeChats.tsx` 按用户选择浏览历史。只读消息仅进入展示组件，不能作为待执行方案。原生上下文与 Adatom 普通问答分开，`nativeSessions.ts` 用设备键保存最近入口。
 - `agents/native.rs` 只接受限定操作、服务和会话编号。固定 URI 或程序路径由原生层生成。发送前合并先前版本引用，校验原生返回的编号和许可。操作隔离与客户端边界见[原生会话](docs/NATIVE_SESSIONS.md)。

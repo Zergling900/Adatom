@@ -669,6 +669,7 @@ export default function Writer({
       <WritingAssistant
         key={ws.key}
         workspace={ws}
+        visible={reading ? !!reading.target : active && showChat}
         reading={reading}
         activity={(engaged) => activity?.(engaged && showChat)}
         dictionary={dictionary}

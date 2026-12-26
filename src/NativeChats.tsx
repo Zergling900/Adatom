@@ -6,6 +6,8 @@ import {
   History,
   Link2,
   Link2Off,
+  Copy,
+  Monitor,
   RefreshCw,
   Search,
   Terminal,
@@ -113,7 +115,9 @@ export function RecentLinks({
             row={row}
             choose={choose}
             disabled={disabled}
-            active={ui.native?.id === row.id && ui.provider === row.provider}
+            active={
+              ui.native?.id === row.id && ui.native.provider === row.provider
+            }
             forget={() => {
               try {
                 update(forgetLink(row));
@@ -144,6 +148,7 @@ function Browser({
   const token = useRef(0);
   const q = query.trim().toLowerCase();
   const isCodex = provider === "codex";
+  const desktop = provider === "agyDesktop";
   const remote = isCodex ? q : "";
   async function load(after?: string) {
     const id = ++token.current;
@@ -190,7 +195,11 @@ function Browser({
             autoFocus
             aria-label="搜索原生会话"
             placeholder={
-              isCodex ? "搜索本机 Codex 标题" : "搜索 CLI 标题或编号"
+              isCodex
+                ? "搜索本机 Codex 标题"
+                : desktop
+                  ? "搜索桌面会话标题或编号"
+                  : "搜索 CLI 标题或编号"
             }
             value={query}
             onChange={(e) => search(e.target.value)}
@@ -208,19 +217,11 @@ function Browser({
       <small className="syncHint">
         {isCodex
           ? "同一台电脑的 Codex 和 VS Code 会话。可在两个客户端间切换，请避免同时发送。"
-          : "这里列出 Antigravity CLI 的记录。桌面 App 中的对话需先导入，副本独立续写。"}{" "}
-        选择后只读回问答，不会发送消息。
+          : desktop
+            ? "与本机 Antigravity 桌面版共用同一条记录。等另一端回复完成后再发言，切回 Adatom 时会刷新。"
+            : "这里是 CLI 的独立记录。要续接桌面上的原会话，请选择「Antigravity 桌面版」。"}{" "}
+        选择后只读取问答。
       </small>
-      {!isCodex && (
-        <details className="nativeTip">
-          <summary>从 Antigravity 桌面 App 导入</summary>
-          <p>
-            在官方 CLI 输入 <code>/resume</code>，按 Tab 到
-            Other，找到原对话后按回车，确认导入副本。这里点刷新即可继续。新消息保存在
-            CLI，桌面原件单独保留。
-          </p>
-        </details>
-      )}
       {error && <small role="alert">{error}</small>}
       <div className="threadList" aria-busy={busy}>
         {matches.map((row) => (
@@ -295,7 +296,7 @@ export function HistoryTabs({
   return (
     <>
       <div role="group" aria-label="对话来源" className="nativeTabs">
-        {(["local", "codex", "agy"] as Tab[]).map((key) => (
+        {(["local", "codex", "agyDesktop", "agy"] as Tab[]).map((key) => (
           <button
             key={key}
             type="button"
@@ -310,6 +311,8 @@ export function HistoryTabs({
               <History />
             ) : key === "codex" ? (
               <Link2 />
+            ) : key === "agyDesktop" ? (
+              <Monitor />
             ) : (
               <Terminal />
             )}
@@ -345,11 +348,22 @@ export function HistoryTabs({
 export function NativeBar({ ui, chat }: { ui: UI; chat: NativeChat }) {
   const [copied, mark] = useState(false);
   const codex = chat.provider === "codex";
+  const desktop = chat.provider === "agyDesktop";
+  useEffect(() => {
+    if (!copied) return;
+    const timer = window.setTimeout(() => mark(false), 2200);
+    return () => window.clearTimeout(timer);
+  }, [copied]);
   const provider = nativeNames[chat.provider];
   async function open() {
     try {
       if (codex) {
         await launchCodex(chat.id);
+        return;
+      }
+      if (desktop) {
+        await copyText(chat.title || chat.id);
+        mark(true);
         return;
       }
       const cmd = await api<string>("nativeSession", {
@@ -364,18 +378,25 @@ export function NativeBar({ ui, chat }: { ui: UI; chat: NativeChat }) {
   return (
     <div className="nativeBar">
       <span title={chat.title || provider}>
-        <Link2 />
-        {codex ? "Codex" : "Gemini"} · {chat.id ? "原生会话" : "下次发送后保留"}
+        {desktop ? <Monitor /> : <Link2 />}
+        {desktop ? "Antigravity · 桌面版" : codex ? "Codex" : "Gemini · CLI"}
+        {!chat.id ? " · 下次发送后保留" : codex ? " · 原生会话" : ""}
       </span>
       {chat.id && (
         <>
           <button
-            title="从客户端重新读取已完成的问答"
+            title={
+              desktop
+                ? "切回 Adatom 时自动刷新。点此立即读取桌面版已完成的问答"
+                : "从客户端重新读取已完成的问答"
+            }
             aria-label="刷新原生记录"
             disabled={!!ui.pending || ui.busy || ui.hasReview}
             onClick={() => void ui.refreshNative()}
           >
-            <RefreshCw />
+            <RefreshCw
+              className={ui.refreshing ? "nativeRefreshing" : undefined}
+            />
           </button>
           <button
             disabled={!!ui.pending || ui.busy}
@@ -383,11 +404,23 @@ export function NativeBar({ ui, chat }: { ui: UI; chat: NativeChat }) {
             title={
               codex
                 ? "在 Codex 中继续"
-                : "复制到终端后回车，用官方 CLI 继续同一会话"
+                : desktop
+                  ? "复制标题，在本机 Antigravity 桌面版查找这条记录"
+                  : "复制到终端后回车，用官方 CLI 继续同一会话"
             }
           >
-            {codex ? <ArrowUpRight /> : <Terminal />}
-            {codex ? "在 Codex 中继续" : copied ? "已复制命令" : "复制续聊命令"}
+            {codex ? <ArrowUpRight /> : desktop ? <Copy /> : <Terminal />}
+            {codex
+              ? "在 Codex 中继续"
+              : desktop
+                ? copied
+                  ? "已复制"
+                  : chat.title
+                    ? "复制标题"
+                    : "复制编号"
+                : copied
+                  ? "已复制命令"
+                  : "复制续聊命令"}
           </button>
         </>
       )}
