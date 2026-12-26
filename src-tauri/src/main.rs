@@ -91,6 +91,9 @@ enum Action {
         consent: bool,
         doc: Option<String>,
     },
+    NativeSession {
+        request: agents::native::Request,
+    },
     AgentModels {
         provider: agents::Provider,
     },
@@ -460,6 +463,7 @@ impl Library {
                 tools["agy"] = json!(agy.is_some());
                 Ok(tools)
             }
+            Action::NativeSession { request } => agents::native::handle(self, request),
             Action::AgentModels { provider } => {
                 if cfg!(feature = "qa-runner") {
                     return Ok(json!([]));

@@ -558,3 +558,165 @@ test("manually share one saved thread, ask a temporary reading question and retu
   fireEvent.click(await screen.findByLabelText("同步对话 Discuss the paper"));
   expect(threads()[0].shared).toBeUndefined();
 });
+
+const remoteId = "10000000-1111-4111-8111-222222222222";
+function nativeFixture() {
+  const app = fixture();
+  const history: Record<string, unknown>[] = [];
+  const calls: {
+    kind: string;
+    provider?: string;
+    id?: string;
+    text?: string;
+    consent?: boolean;
+  }[] = [];
+  invoke.mockImplementation(async (_cmd, { action }) => {
+    if (action.op === "writeTools") return { codex: true, agy: true };
+    if (action.op === "writingAgent") {
+      app.messages.push(action.text);
+      return "Temporary answer";
+    }
+    if (action.op !== "nativeSession") throw Error("unexpected call");
+    const req = action.request;
+    calls.push(req);
+    switch (req.kind) {
+      case "list":
+        return {
+          entries: [{ id: remoteId, title: "Project sample", updated: 1234 }],
+        };
+      case "read":
+        return { id: req.id, lines: history.slice() };
+      case "openCodex":
+        return null;
+      case "turn":
+        return {
+          id: remoteId,
+          answer:
+            "Server reply " + calls.filter((x) => x.kind === "turn").length,
+        };
+      default:
+        throw Error("unexpected request");
+    }
+  });
+  return { ...app, history, calls };
+}
+
+test("an existing ACP thread reopens with only a local shortcut, no replay, implicit send or cross-provider retry", async () => {
+  const { history, calls, click, send, messages, saves } = nativeFixture();
+  const old = "Archived reply with private snippet";
+  history.push(
+    { role: "user", text: "Original question" },
+    { role: "assistant", text: old },
+  );
+  await click("历史对话");
+  expect(calls).toHaveLength(0);
+  await click("Antigravity CLI");
+  await screen.findByText("Project sample");
+  fireEvent.change(screen.getByLabelText("搜索原生会话"), {
+    target: { value: "sample" },
+  });
+  fireEvent.click(screen.getByText("Project sample"));
+  await screen.findByText(old);
+  expect(calls.map((c) => c.kind)).toEqual(["list", "read"]);
+  expect(saves).toEqual([]);
+  expect(threads()).toEqual([]);
+  expect(localStorage.getItem(localKey("nativeLinks"))).not.toContain(old);
+  expect(
+    screen.getByLabelText("写作助手").querySelector("option[value=codex]"),
+  ).toBeNull();
+  await send("Continue writing");
+  await screen.findByText("仅发送本轮");
+  expect(document.querySelector(".outgoingRequest")?.textContent).not.toContain(
+    old,
+  );
+  expect(screen.queryByText(/本次对话直接发送/)).toBeNull();
+  await click("仅发送本轮");
+  await screen.findByText("Server reply 1");
+  expect(calls.at(-1)).toMatchObject({
+    kind: "turn",
+    provider: "agy",
+    id: remoteId,
+    consent: true,
+  });
+  expect(calls.at(-1)?.text).not.toContain(old);
+  expect(threads()).toEqual([]);
+  expect(messages).toEqual([]);
+  history.push({ role: "assistant", text: "New CLI answer" });
+  await click("刷新原生记录");
+  await screen.findByText("New CLI answer");
+  expect(calls.at(-1)?.kind).toBe("read");
+  await click("新建对话");
+  await click("临时对话");
+  await send("New temporary");
+  await click("仅发送本轮");
+  await screen.findByText("Temporary answer");
+  expect(messages).toHaveLength(1);
+  expect(messages[0]).not.toContain("New CLI answer");
+  expect(messages[0]).not.toContain(old);
+  expect(calls.filter((c) => c.kind === "turn")).toHaveLength(1);
+  await click("历史对话");
+  expect(screen.getByText("最近关联 · 仅此设备")).toBeDefined();
+  await click("移除关联 Project sample");
+  expect(localStorage.getItem(localKey("nativeLinks"))).toBe("[]");
+  expect(calls.at(-1)?.kind).toBe("read");
+});
+test("a new Codex native chat keeps its id, supports a deep link and is separate from shared records", async () => {
+  const { calls, click, send } = nativeFixture();
+  await click("新建对话");
+  await click("新建 Codex 会话");
+  expect(calls).toHaveLength(0);
+  await send("Remember label");
+  await click("仅发送本轮");
+  await screen.findByText("Server reply 1");
+  expect(calls[0]).toMatchObject({
+    kind: "turn",
+    provider: "codex",
+    id: null,
+    title: "Remember label",
+    consent: true,
+  });
+  await send("Which label?");
+  await click("仅发送本轮");
+  await screen.findByText("Server reply 2");
+  expect(calls[1]).toMatchObject({
+    kind: "turn",
+    provider: "codex",
+    id: remoteId,
+    consent: true,
+  });
+  expect(calls[1].text).not.toContain("Server reply 1");
+  await click("在 Codex 中继续");
+  expect(calls[2]).toEqual({ kind: "openCodex", id: remoteId });
+  expect(threads()).toEqual([]);
+  expect(
+    JSON.parse(localStorage.getItem(localKey("nativeLinks"))!),
+  ).toHaveLength(1);
+  bindDevice("other-device");
+  expect(localStorage.getItem(localKey("nativeLinks"))).toBeNull();
+});
+test("leaving native history during a read does not replace a draft with a late response", async () => {
+  const { calls, click } = nativeFixture();
+  fireEvent.change(screen.getByLabelText("向助手提问"), {
+    target: { value: "My draft" },
+  });
+  await click("历史对话");
+  await click("Codex");
+  await screen.findByText("Project sample");
+  let release: (page: unknown) => void = () => {};
+  invoke.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        release = resolve;
+      }),
+  );
+  fireEvent.click(screen.getByText("Project sample"));
+  await screen.findByText(/正在读取原生对话/);
+  await click("关闭");
+  release({ id: remoteId, lines: [{ role: "user", text: "Late answer" }] });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(screen.queryByText("Late answer")).toBeNull();
+  expect(
+    (screen.getByLabelText("向助手提问") as HTMLTextAreaElement).value,
+  ).toBe("My draft");
+  expect(calls).toHaveLength(1);
+});

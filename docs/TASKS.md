@@ -1,5 +1,13 @@
 # 任务与验证对应表
 
+## 0.6 原生会话
+
+| 目标 | 实现与验证 |
+| --- | --- |
+| Codex 原生线程、Antigravity CLI 会话和终端续接 | `agents.rs`、`agents/native.rs` 检查编号、通道、授权和只读要求 |
+| 按需浏览、历史文字展示、切换与本机入口 | `nativeSessions.ts`、`NativeChats.tsx`、`useAssistant.ts`、`chat.spec.tsx`、`qaInteractions.ts` |
+| 普通手选和后台隔离 | `agents/native.rs` 合成协议、`chat.spec.tsx` 和隔离桌面重启。见[复测说明](TEST_STRATEGY.md) |
+
 ## 0.5 工作流
 
 | 目标 | 主要实现和回归检查 |

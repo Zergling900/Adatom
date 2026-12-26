@@ -17,6 +17,31 @@ import { sample as fixturePDF } from "./sample";
 // Synthetic replies for the isolated diagnostic WebView only. The Rust QA
 // backend separately refuses real writing requests, including when this queue is empty.
 const fixtureAnswers: string[] = [];
+export function nativeExamples() {
+  const id = "99999999-2222-4444-a888-111111111111";
+  return {
+    list: {
+      entries: [
+        { id, title: "表面扩散 · 引言与证据核对", updated: Date.now() },
+        {
+          id: "99999999-2222-4444-a888-111111111112",
+          title: "方法章节的结构与术语",
+          updated: Date.now() - 86400000,
+        },
+      ],
+    },
+    page: {
+      id,
+      lines: [
+        { role: "user" as const, text: "上次讨论的引言应该从哪里开始？" },
+        {
+          role: "assistant" as const,
+          text: "先说明研究对象和未解决的问题，再交代对照实验。方法细节可以留给下一节。\n\n**下一步**　用同一组条件对比两条路径，区分观测结果和机制解释。",
+        },
+      ],
+    },
+  };
+}
 export function fixtureReply() {
   const answer = fixtureAnswers.shift();
   if (!answer) throw Error("缺少离线对话样例");
@@ -917,6 +942,45 @@ export async function interact() {
   if (JSON.stringify(threads()).includes("仅此窗口的临时提问"))
     throw Error("temporary answer persisted");
   await trace("temporary discussion excluded from the local archive");
+  const beforeNative = JSON.stringify(threads());
+  await click('.chatHeader button[title="历史对话"]');
+  await button("Antigravity CLI", "dialog[open]");
+  await until("native list", () =>
+    query("dialog[open] .nativeRow b")?.textContent?.includes("引言与证据"),
+  );
+  await shot("native-list");
+  await click("dialog[open] .nativeRow button");
+  await until("native history", () =>
+    query(".nativeArchive")?.textContent?.includes("对照实验"),
+  );
+  if (
+    !query(".nativeBar")?.textContent?.includes("复制续聊命令") ||
+    query(".reviewStrip,.directHint")
+  )
+    throw Error("bad native handoff");
+  await shot("native-chat");
+  await chatMessage("接着上一轮核对实验条件");
+  const nativePayload = await chatPayload();
+  if (
+    nativePayload.recentConversation.length ||
+    document
+      .querySelector(".outgoingRequest")
+      ?.textContent?.includes("对照实验")
+  )
+    throw Error("native transcript replayed");
+  await button("取消", "dialog[open]");
+  await click('.chatHeader button[title="历史对话"]');
+  await until("local shortcut", () => query(".nativeRecent .nativeRow"));
+  await shot("native-recent");
+  await click(".nativeRecent .nativeRow button:last-child");
+  await button("关闭", "dialog[open]");
+  await click('.chatHeader button[title="新建对话"]');
+  await button("新建对话", "dialog[open]");
+  if (query(".nativeBar") || JSON.stringify(threads()) !== beforeNative)
+    throw Error("native session leaked");
+  await trace(
+    "native chat import, inert transcript, shortcut removal and isolation",
+  );
   await button("打开项目", ".writer .tools");
   await until(
     "working directory",

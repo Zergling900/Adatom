@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { HistoryTabs } from "./NativeChats";
 import { historyEvent, selectThread } from "./chatHistory";
 import { Check, History, Search, Trash2, Undo2 } from "lucide-react";
 import { Modal } from "./Forms";
@@ -51,110 +52,110 @@ export function ChatHistory({ ui, close }: { ui: UI; close: () => void }) {
   return (
     <Modal title="历史对话" close={close}>
       <div className="formBody">
-        <label className="historyQuery">
-          <Search size={16} />
-          <input
-            type="search"
-            autoFocus
-            aria-label="搜索历史对话"
-            placeholder="搜索问题和回复"
-            value={query}
-            onChange={(e) => {
-              filter(e.target.value);
-              remove("");
-            }}
-          />
-        </label>
-        <small className="syncHint">
-          已选 {chats.filter((t) => t.shared).length}{" "}
-          个。勾选后同步已有及后续问答，最多最近 24
-          轮，可能含原文。请在各设备的“同步与冲突管理”中开启。取消勾选后保留各设备的本机记录。同步含
-          Claude 消息的对话前，请先在各设备更新到 0.4 或更高版本。
-        </small>
-        {ui.hasReview && <small>请先处理待审修改，再切换对话。</small>}
-        {ui.question && (
-          <small>切换前请留意，未发出的输入和附件不会保存。</small>
-        )}
-        {error && <p role="alert">{error}</p>}
-        <div className="threadList">
-          {matches.map((t) => {
-            const active = t.id === ui.thread;
-            return (
-              <div key={t.id} className="threadRow">
-                <button
-                  aria-current={active}
-                  disabled={ui.hasReview && !active}
-                  onClick={() => {
-                    ui.switchThread(t);
-                    close();
-                  }}
-                >
-                  {active ? <Check /> : <History />}
-                  <span>
-                    <b>{t.title}</b>
-                    <small>
-                      {providers[t.provider]} ·{" "}
-                      {new Date(t.updated).toLocaleString()} · {t.items.length}{" "}
-                      轮
-                    </small>
-                    {!!t.shared && (
-                      <small className="lastReply">
-                        {t.items.at(-1)?.answer?.slice(0, 64)}
+        <HistoryTabs ui={ui} close={close} query={query}>
+          <label className="historyQuery">
+            <Search size={16} />
+            <input
+              type="search"
+              autoFocus
+              aria-label="搜索历史对话"
+              placeholder="搜索问题和回复"
+              value={query}
+              onChange={(e) => {
+                filter(e.target.value);
+                remove("");
+              }}
+            />
+          </label>
+          <small className="syncHint">
+            已选 {chats.filter((t) => t.shared).length}{" "}
+            个。勾选后同步已有及后续问答，最多最近 24
+            轮，可能含原文。请在各设备的“同步与冲突管理”中开启。取消勾选后保留各设备的本机记录。同步含
+            Claude 消息的对话前，请先在各设备更新到 0.4 或更高版本。
+          </small>
+          {error && <p role="alert">{error}</p>}
+          <div className="threadList">
+            {matches.map((t) => {
+              const active = t.id === ui.thread;
+              return (
+                <div key={t.id} className="threadRow">
+                  <button
+                    aria-current={active}
+                    disabled={ui.hasReview && !active}
+                    onClick={() => {
+                      ui.switchThread(t);
+                      close();
+                    }}
+                  >
+                    {active ? <Check /> : <History />}
+                    <span>
+                      <b>{t.title}</b>
+                      <small>
+                        {providers[t.provider]} ·{" "}
+                        {new Date(t.updated).toLocaleString()} ·{" "}
+                        {t.items.length} 轮
                       </small>
-                    )}
-                  </span>
-                </button>
-                <label className="check shareToggle">
-                  <input
-                    type="checkbox"
-                    aria-label={"同步对话 " + t.title}
-                    checked={!!t.shared}
-                    disabled={!ui.remember && !t.shared}
-                    onChange={(e) => {
+                      {!!t.shared && (
+                        <small className="lastReply">
+                          {t.items.at(-1)?.answer?.slice(0, 64)}
+                        </small>
+                      )}
+                    </span>
+                  </button>
+                  <label className="check shareToggle">
+                    <input
+                      type="checkbox"
+                      aria-label={"同步对话 " + t.title}
+                      checked={!!t.shared}
+                      disabled={!ui.remember && !t.shared}
+                      onChange={(e) => {
+                        try {
+                          update(
+                            selectThread(t.id, e.target.checked, t.updated),
+                          );
+                          fail("");
+                          remove("");
+                        } catch (e) {
+                          fail(err(e));
+                        }
+                      }}
+                    />
+                    同步
+                  </label>
+                  <button
+                    aria-label={
+                      (removing === t.id ? "确认删除对话 " : "删除对话 ") +
+                      t.title
+                    }
+                    disabled={active && ui.hasReview}
+                    onClick={() => {
+                      if (removing !== t.id) {
+                        remove(t.id);
+                        return;
+                      }
                       try {
-                        update(selectThread(t.id, e.target.checked, t.updated));
-                        fail("");
+                        update(ui.deleteThread(t.id));
                         remove("");
                       } catch (e) {
                         fail(err(e));
                       }
                     }}
-                  />
-                  同步
-                </label>
-                <button
-                  aria-label={
-                    (removing === t.id ? "确认删除对话 " : "删除对话 ") +
-                    t.title
-                  }
-                  disabled={active && ui.hasReview}
-                  onClick={() => {
-                    if (removing !== t.id) {
-                      remove(t.id);
-                      return;
-                    }
-                    try {
-                      update(ui.deleteThread(t.id));
-                      remove("");
-                    } catch (e) {
-                      fail(err(e));
-                    }
-                  }}
-                >
-                  {removing === t.id ? "确认删除" : <Trash2 size={15} />}
-                </button>
-              </div>
-            );
-          })}
-          {!matches.length && (
-            <small>
-              {chats.length ? "没有找到匹配的对话" : "暂无已完成的对话"}
-            </small>
-          )}
-        </div>
-        <small>
-          未选对话只在本机保存。切回时不会发送消息，也不会恢复附件、操作或直发权限。用“＋”开临时对话可跳过历史。
-        </small>
+                  >
+                    {removing === t.id ? "确认删除" : <Trash2 size={15} />}
+                  </button>
+                </div>
+              );
+            })}
+            {!matches.length && (
+              <small>
+                {chats.length ? "没有找到匹配的对话" : "暂无已完成的对话"}
+              </small>
+            )}
+          </div>
+          <small>
+            未选对话只在本机保存。切回时不会发送消息，也不会恢复附件、操作或直发权限。用“＋”开临时对话可跳过历史。
+          </small>
+        </HistoryTabs>
       </div>
       <footer>
         <button className="primary" onClick={close}>

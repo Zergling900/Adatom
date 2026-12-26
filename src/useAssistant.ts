@@ -58,6 +58,14 @@ import {
   type Thread,
 } from "./chatHistory";
 
+import {
+  nativeTurn,
+  readNative,
+  rememberLink,
+  type NativeChat,
+  type NativeProvider,
+} from "./nativeSessions";
+
 export type AssistantProps = {
   workspace: ProjectState;
   reading?: ReadingHost;
@@ -105,6 +113,7 @@ export const scopes: Record<Scope, string> = {
   none: "不附文件",
 };
 export type ChatSeed = {
+  native?: NativeChat;
   thread?: string;
   temporary?: boolean;
   provider: Provider;
@@ -145,6 +154,13 @@ export function useAssistant(props: AssistantProps) {
   const [thread, changeThread] = useState<string>(
     () => props.seed?.thread ?? crypto.randomUUID(),
   );
+  const [native, setNative] = useState<NativeChat | undefined>(
+    props.seed?.native,
+  );
+  // A follow-up read can happen before React renders the first native reply.
+  // Track the just-issued ID immediately and discard it on every switch.
+  const activeNative = useRef<NativeChat | undefined>(props.seed?.native);
+  const [refreshing, setRefreshing] = useState(false);
   const [remember, rememberLocally] = useState(rememberChats);
   const [temporary, makeTemporary] = useState(props.seed?.temporary ?? false);
   const [shared, markShared] = useState(false);
@@ -153,7 +169,12 @@ export function useAssistant(props: AssistantProps) {
     savedChoice("writing", provider),
   );
   function selectModel(v: Selection) {
-    if (busy || pending) return;
+    if (
+      busy ||
+      pending ||
+      (activeNative.current && v.provider !== activeNative.current.provider)
+    )
+      return;
     if (v.provider !== provider) select(v.provider);
     setChoice(v.choice);
     rememberChoice("writing", v);
@@ -181,7 +202,8 @@ export function useAssistant(props: AssistantProps) {
     : writingScope === "auto" && clips.some((c) => c.selectionOnly)
       ? "none"
       : writingScope;
-  const direct = !reading && grant === p.key + ":" + provider + ":" + scope;
+  const direct =
+    !native && !reading && grant === p.key + ":" + provider + ":" + scope;
   const [problem, fail] = useState(""),
     [phase, report] = useState(""),
     [pending, approve] = useState<Pending>();
@@ -204,7 +226,7 @@ export function useAssistant(props: AssistantProps) {
   const missing =
     import.meta.env.VITE_ADATOM_QA !== "1" && !props.tools?.[provider];
   const [committing, setCommitting] = useState(false);
-  const busy = !!phase || committing;
+  const busy = !!phase || committing || refreshing;
   const reviewOnly =
     !reading &&
     scope === "auto" &&
@@ -237,13 +259,13 @@ export function useAssistant(props: AssistantProps) {
     return () => window.removeEventListener(historyEvent, refresh);
   }, [thread]);
   useEffect(() => {
-    if (!remember || temporary || !items.length) return;
+    if (native || !remember || temporary || !items.length) return;
     try {
       saveThread(thread, provider, items);
     } catch (e) {
       fail("本机会话保存失败，当前窗口可继续。 " + err(e));
     }
-  }, [items, provider, thread, remember, temporary]);
+  }, [items, provider, thread, remember, temporary, native]);
   useEffect(() => {
     revoke();
     addReading([]);
@@ -296,7 +318,9 @@ export function useAssistant(props: AssistantProps) {
     report("");
   }
   function clear(asTemporary = false) {
-    if (committing) return;
+    if (committing || refreshing) return;
+    activeNative.current = undefined;
+    setNative(undefined);
     makeTemporary(asTemporary);
     if (phase || pending) stop();
     stopped.current = last.current;
@@ -312,6 +336,52 @@ export function useAssistant(props: AssistantProps) {
     setReadingScope("auto");
     setWritingScope("auto");
     applying.current.clear();
+  }
+  function bindNative(chat: NativeChat) {
+    activeNative.current = chat;
+    setNative(chat);
+    if (chat.id && remember) {
+      try {
+        rememberLink(chat);
+      } catch (e) {
+        fail("无法保存本机快捷入口。" + err(e));
+      }
+    }
+  }
+  function connect(chat: NativeChat, carry = false) {
+    if (busy || pending || hasReview) throw Error("请先处理当前请求或待审修改");
+    if (carry) {
+      if (temporary || !remember || native || provider !== chat.provider)
+        throw Error("不能沿用当前对话，请新建原生会话");
+      changeThread(crypto.randomUUID());
+      revoke();
+      fail("");
+    } else {
+      clear();
+      pick(chat.provider);
+      setChoice(savedChoice("writing", chat.provider));
+    }
+    bindNative(chat);
+  }
+  function newNative(service: NativeProvider, carry = false) {
+    connect({ id: "", provider: service, title: "", lines: [] }, carry);
+  }
+  async function refreshNative() {
+    const linked = activeNative.current;
+    if (!linked?.id || busy || pending || hasReview) return;
+    setRefreshing(true);
+    fail("");
+    try {
+      const page = await readNative(linked.provider, linked.id);
+      if (linked !== activeNative.current) return;
+      bindNative({ ...linked, ...page });
+      setItems([]);
+      revoke();
+    } catch (e) {
+      fail(err(e));
+    } finally {
+      setRefreshing(false);
+    }
   }
   function switchThread(t: Thread) {
     if (t.id === thread || busy || pending || hasReview) return;
@@ -359,7 +429,13 @@ export function useAssistant(props: AssistantProps) {
     }
   }
   function select(v: Provider) {
-    if (v === provider || busy || pending || !Object.hasOwn(providers, v))
+    if (
+      activeNative.current ||
+      v === provider ||
+      busy ||
+      pending ||
+      !Object.hasOwn(providers, v)
+    )
       return;
     pick(v);
     setChoice(savedChoice("writing", v));
@@ -441,6 +517,7 @@ export function useAssistant(props: AssistantProps) {
         if (project.folder || project.data)
           throw Error("项目已变化，未创建新稿。");
         const seed: ChatSeed = {
+          native: activeNative.current,
           thread,
           temporary,
           provider,
@@ -579,7 +656,8 @@ export function useAssistant(props: AssistantProps) {
     // An unrelated question doesn't dismiss the proposal being discussed.
     // A revised batch supersedes it, without applying either to the original.
     const pendingEdits = review?.plan && reviewFiles(review.plan).length;
-    const auto = !plan.manual && !(files.length && (reviewAll || pendingEdits));
+    const auto =
+      !native && !plan.manual && !(files.length && (reviewAll || pendingEdits));
     if (work && review && (files.length || !auto || plan.library.length)) {
       patch(review.id, {
         status: "cancelled",
@@ -632,6 +710,7 @@ export function useAssistant(props: AssistantProps) {
     if (!current(id)) return;
     patch(id, { labels: input.labels, sources: input.sources });
     const ordinary =
+      !activeNative.current &&
       !reading &&
       step === 0 &&
       !state.clips.length &&
@@ -669,16 +748,26 @@ export function useAssistant(props: AssistantProps) {
       step ? (reading ? "正在核对补读页…" : "正在核对其他文件…") : "正在生成…",
     );
     patch(id, { status: "planning" });
-    const answer =
-      import.meta.env.VITE_ADATOM_QA === "1"
-        ? (await import("./qaInteractions")).fixtureReply()
-        : await api<string>("writingAgent", {
-            provider: state.provider,
-            choice,
-            sources: input.sources,
-            consent: true,
-            text: input.request,
-          });
+    let answer: string;
+    const linked = activeNative.current;
+    if (import.meta.env.VITE_ADATOM_QA === "1") {
+      answer = (await import("./qaInteractions")).fixtureReply();
+    } else if (linked) {
+      if (linked.provider !== state.provider || temporary)
+        throw Error("当前会话来源已变化，未发送");
+      const reply = await nativeTurn(linked, state.prompt, input, choice);
+      if (!current(id) || linked !== activeNative.current) return;
+      bindNative(reply.chat);
+      answer = reply.answer;
+    } else {
+      answer = await api<string>("writingAgent", {
+        provider: state.provider,
+        choice,
+        sources: input.sources,
+        consent: true,
+        text: input.request,
+      });
+    }
     if (!current(id)) return;
     const decoded = decodeAnswer(answer);
     if (decoded.actions.some((a) => a.op !== "term")) assertSurface();
@@ -833,7 +922,7 @@ export function useAssistant(props: AssistantProps) {
           );
         }
       }
-      const history = (useHistory ? items : [])
+      const history = (useHistory && !activeNative.current?.id ? items : [])
         .filter((m) => m.history && m.answer && !m.error)
         .map((m) => ({
           user: m.question,
@@ -851,7 +940,7 @@ export function useAssistant(props: AssistantProps) {
         }));
       const proposal =
         !reading &&
-        useHistory &&
+        (useHistory || !!native) &&
         scope !== "none" &&
         review?.history &&
         review.frame &&
@@ -873,6 +962,7 @@ export function useAssistant(props: AssistantProps) {
         clips: context,
         frame,
         history,
+        native: !!activeNative.current,
         asked: [],
       };
       if (!reading) await collect(state, pins, p);
@@ -893,6 +983,11 @@ export function useAssistant(props: AssistantProps) {
   return {
     provider,
     choice,
+    native,
+    connect,
+    newNative,
+    refreshNative,
+    refreshing,
     selectModel,
     thread,
     temporary,

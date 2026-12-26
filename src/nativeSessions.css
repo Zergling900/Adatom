@@ -1,0 +1,156 @@
+.nativeTabs,
+.nativeFilter,
+.nativeBar,
+.nativeStart > div,
+.nativeBar span,
+.nativeBoundary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.nativeTabs {
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--quiet);
+  flex-wrap: wrap;
+}
+.nativeTabs button {
+  flex: 1 1 auto;
+  justify-content: center;
+  padding: 7px 9px;
+  font-size: 12px;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.nativeTabs svg {
+  width: 14px;
+  height: 14px;
+}
+.nativeTabs button[aria-pressed="true"] {
+  background: var(--surface);
+  box-shadow: 0 1px 4px #19312b15;
+  color: var(--brand);
+  font-weight: 600;
+}
+.nativeLocal,
+.nativeStart,
+.nativeRecent {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.nativeRecent .threadList {
+  max-height: min(26vh, 190px);
+}
+.nativeCaption,
+.nativeTip,
+.nativeBoundary {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.65;
+}
+.nativeCaption {
+  display: block;
+  padding: 4px 2px;
+}
+.nativeFilter label {
+  flex: 1;
+  min-width: 0;
+}
+.nativeFilter input {
+  min-width: 0;
+}
+.nativeTip summary {
+  cursor: pointer;
+  color: var(--brand);
+}
+.nativeTip p {
+  margin: 7px 0 0;
+}
+.threadRow.nativeRow > button:only-child:hover {
+  background: var(--tint);
+  color: var(--brand);
+}
+.threadRow.nativeRow > button:first-child {
+  color: var(--ink);
+  font-size: 13px;
+}
+.threadRow.nativeRow > button[aria-current="true"] {
+  color: var(--brand);
+}
+.nativeStart,
+.nativeNotice {
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--quiet);
+  line-height: 1.6;
+}
+.nativeStart > div {
+  flex-wrap: wrap;
+}
+.nativeStart button {
+  background: var(--surface);
+  color: var(--brand);
+  padding: 7px 10px;
+  font-size: 12px;
+}
+.nativeStart .plain {
+  align-self: flex-start;
+  padding: 0;
+  background: none;
+}
+.nativeBar {
+  padding: 5px 11px 5px 14px;
+  gap: 3px;
+  flex-wrap: wrap;
+  background: var(--tint);
+  border-bottom: 1px solid var(--line);
+  color: var(--brand);
+  font-size: 11px;
+}
+.nativeBar span {
+  margin-right: auto;
+}
+.nativeBar button {
+  color: inherit;
+  font-size: 11px;
+  gap: 5px;
+  padding: 4px 5px;
+}
+.nativeBar svg.lucide {
+  width: 13px;
+  height: 13px;
+}
+.nativeArchive {
+  padding: 6px 14px 0;
+}
+.nativeArchive .userMessage {
+  margin-top: 10px;
+}
+.nativeBoundary {
+  justify-content: center;
+  font-size: 11px;
+  margin: 10px 0 5px;
+  gap: 10px;
+}
+.nativeBoundary:before,
+.nativeBoundary:after {
+  content: "";
+  border-top: 1px solid var(--line);
+  flex: 1;
+}
+.nativeOlder {
+  margin: 4px auto 10px;
+  color: var(--brand);
+}
+.nativeArchive .answer {
+  overflow-wrap: anywhere;
+}
+.nativeArchive .answer,
+.nativeArchive .userMessage {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 75px;
+}

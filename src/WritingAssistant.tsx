@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { ModelPicker, modelLabel } from "./ModelPicker";
 import { createPortal } from "react-dom";
+import { NativeBar, NativeLog } from "./NativeChats";
+import { nativeNames } from "./nativeSessions";
 import { ChatHistory, PersonalTerms, TermProposal } from "./ChatTools";
 import { paperClip, readingName, mayRead } from "./readingContext";
 import {
@@ -280,7 +282,9 @@ export function WritingAssistant(host: AssistantProps) {
     p = host.workspace;
   const reading = host.reading;
   const engaged =
-    !!ui.question || ui.items.some((m) => m.status !== "cancelled" && !m.error);
+    !!ui.native ||
+    !!ui.question ||
+    ui.items.some((m) => m.status !== "cancelled" && !m.error);
   useEffect(() => {
     if (!reading) host.activity?.(engaged);
   }, [reading, host.activity, engaged]);
@@ -355,7 +359,7 @@ export function WritingAssistant(host: AssistantProps) {
       observer.disconnect();
       l.removeEventListener("scroll", scroll);
     };
-  }, [ui.items, ui.phase, ui.problem, reading?.target]);
+  }, [ui.items, ui.phase, ui.problem, ui.native?.lines, reading?.target]);
   const close = () => {
     show(undefined);
     focus();
@@ -384,8 +388,15 @@ export function WritingAssistant(host: AssistantProps) {
             已选同步
           </small>
         )}
-        <b className="threadTitle" title={ui.items[0]?.question || "聊天"}>
-          {ui.temporary ? "临时对话" : ui.items[0]?.question || "聊天"}
+        <b
+          className="threadTitle"
+          title={ui.native?.title || ui.items[0]?.question || "聊天"}
+        >
+          {ui.temporary
+            ? "临时对话"
+            : ui.native?.title ||
+              ui.items[0]?.question ||
+              (ui.native ? "新原生会话" : "聊天")}
         </b>
         <span className="spacer" />
         {reading && (
@@ -403,7 +414,7 @@ export function WritingAssistant(host: AssistantProps) {
         </button>
         <button
           title="新建对话"
-          disabled={ui.committing}
+          disabled={ui.committing || ui.refreshing}
           onClick={() => show("clear")}
         >
           <Plus />
@@ -415,8 +426,12 @@ export function WritingAssistant(host: AssistantProps) {
           <Minus />
         </button>
       </div>
+      {ui.native && <NativeBar ui={ui} key={ui.thread} chat={ui.native} />}
       <div className="chatLog" role="log" aria-live="polite" ref={log}>
-        {!ui.items.length && <Greeting reading={!!reading} />}
+        {ui.native && <NativeLog chat={ui.native} key={ui.thread} />}
+        {!ui.items.length && !ui.native?.lines.length && (
+          <Greeting reading={!!reading} />
+        )}
         {ui.items.map((m) => (
           <section key={m.id} className="messagePair">
             <div className="userMessage">{m.question}</div>
@@ -622,6 +637,7 @@ export function WritingAssistant(host: AssistantProps) {
             </button>
             <ModelPicker
               label="写作助手"
+              singleProvider={!!ui.native}
               value={ui}
               onChange={ui.selectModel}
               disabled={ui.busy || !!ui.pending}
@@ -637,7 +653,9 @@ export function WritingAssistant(host: AssistantProps) {
                 直发中
               </button>
             )}
-            {ui.busy ? (
+            {ui.refreshing ? (
+              <small>正在读取…</small>
+            ) : ui.busy ? (
               <button
                 title={ui.committing ? "正在应用修改" : "停止接收并放弃执行"}
                 disabled={ui.committing}
@@ -666,14 +684,50 @@ export function WritingAssistant(host: AssistantProps) {
         <Modal title="新建对话" close={close}>
           <div className="formBody">
             <p>
-              {ui.remember && !ui.temporary
-                ? "已完成的问答会留在历史中。"
-                : "未保存的问答将从窗口移除。"}
+              {ui.native
+                ? "原生记录仍保留在相应的客户端。"
+                : ui.remember && !ui.temporary
+                  ? "已完成的问答会留在历史中。"
+                  : "未保存的问答将从窗口移除。"}
               输入草稿、附件、待审建议和发送授权会清除。已应用的改动保留。
             </p>
             <p>
               临时对话只留在当前窗口，切换对话或退出后不进历史、不参加同步。发给助手的内容仍由订阅服务处理。
             </p>
+            <div className="nativeStart">
+              <b>保留原生会话</b>
+              <small>
+                问答和随附资料会进入所选客户端的历史，使用原生上下文，不加入
+                Adatom 手选同步。每次发送前确认。
+              </small>
+              <div>
+                <button
+                  disabled={ui.busy || !!ui.pending || ui.hasReview}
+                  onClick={() => {
+                    ui.newNative("codex");
+                    close();
+                  }}
+                >
+                  新建 Codex 会话
+                </button>
+                <button
+                  disabled={ui.busy || !!ui.pending || ui.hasReview}
+                  onClick={() => {
+                    ui.newNative("agy");
+                    close();
+                  }}
+                >
+                  新建 Antigravity CLI 会话
+                </button>
+              </div>
+              <button
+                disabled={ui.busy || !!ui.pending || ui.hasReview}
+                className="plain"
+                onClick={() => show("history")}
+              >
+                关联已有会话
+              </button>
+            </div>
           </div>
           <footer>
             <button onClick={close}>取消</button>
@@ -733,7 +787,9 @@ export function WritingAssistant(host: AssistantProps) {
               对长文件只附上部分文字，优先包含光标附近。
             </p>
             <p>
-              可在聊天设置中关闭历史，或在历史对话中删除已保存的问答。文件和聊天不会在后台自动发送。
+              {ui.native
+                ? "原生会话可使用此前的记录。「不附文件」只限制本轮新增资料。若要隔离历史，请新建临时对话。"
+                : "可在聊天设置中关闭历史，或在历史对话中删除已保存的问答。文件和聊天不会在后台自动发送。"}
             </p>
             {active && p.get(p.active) !== undefined && p.editable && (
               <details>
@@ -770,7 +826,7 @@ export function WritingAssistant(host: AssistantProps) {
               服务商
               <select
                 value={ui.provider}
-                disabled={ui.busy}
+                disabled={ui.busy || !!ui.native || !!ui.pending}
                 aria-label="选择模型服务"
                 onChange={(e) => ui.select(e.target.value as Provider)}
               >
@@ -789,6 +845,34 @@ export function WritingAssistant(host: AssistantProps) {
               disabled={ui.busy || !!ui.pending}
               refresh
             />
+            {ui.native ? (
+              <small className="syncHint">
+                正在使用 {nativeNames[ui.native.provider]}{" "}
+                的原生上下文。换服务请另开对话，原有记录会保留。
+              </small>
+            ) : (
+              !ui.temporary &&
+              ui.remember &&
+              ui.provider !== "claude" && (
+                <div className="nativeStart">
+                  <button
+                    className="plain"
+                    disabled={ui.busy || !!ui.pending || ui.hasReview}
+                    onClick={() => {
+                      if (ui.provider !== "claude")
+                        ui.newNative(ui.provider, true);
+                      close();
+                    }}
+                  >
+                    从下一轮保留到 {nativeNames[ui.provider]}
+                  </button>
+                  <small>
+                    另开原生会话，先前的 Adatom
+                    记录保留。首次发送按下方选项附带最近问答，之后使用原生历史。问答与随附资料进入客户端记录。
+                  </small>
+                </div>
+              )
+            )}
             {ui.direct && (
               <button className="plain" disabled={ui.busy} onClick={ui.revoke}>
                 恢复逐次确认发送
@@ -797,31 +881,33 @@ export function WritingAssistant(host: AssistantProps) {
             <label className="check">
               <input
                 type="checkbox"
-                checked={ui.reviewAll}
-                disabled={ui.busy}
+                checked={!!ui.native || ui.reviewAll}
+                disabled={ui.busy || !!ui.native}
                 onChange={(e) => ui.setReviewAll(e.target.checked)}
               />
               小改动也先看对照
             </label>
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={ui.useHistory}
-                disabled={ui.busy}
-                onChange={(e) => ui.includeHistory(e.target.checked)}
-              />
-              接续最近六轮对话，长消息会节选
-            </label>
+            {!ui.native && (
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={ui.useHistory}
+                  disabled={ui.busy}
+                  onChange={(e) => ui.includeHistory(e.target.checked)}
+                />
+                接续最近六轮对话，长消息会节选
+              </label>
+            )}
             <label className="check">
               <input
                 type="checkbox"
                 checked={ui.remember}
                 onChange={(e) => ui.savePreference(e.target.checked)}
               />
-              在本机保存对话，最多 32 个会话、每个 24 轮
+              在本机保存对话和原生快捷入口。普通对话最多 32 个、每个 24 轮
             </label>
             <small>
-              关闭保存会暂停本机对话同步，已有记录仍可手动删除。临时对话不受此设置影响。
+              关闭保存会暂停本机对话同步和原生快捷入口的新增。原生客户端仍保留已选择的原生对话。
             </small>
             {host.dictionary && <PersonalTerms dict={host.dictionary} />}
             <p>
@@ -832,7 +918,10 @@ export function WritingAssistant(host: AssistantProps) {
                   : "使用 Codex CLI 的 ChatGPT 账号登录。检测到 API 密钥登录时停止。"}
             </p>
             <p>
-              每轮独立请求，重复附上的内容可能再次计入用量。命令行工具在临时目录运行。请核对外发内容和账号额度。
+              {ui.native
+                ? "原生会话在独立目录续接，使用客户端已有上下文。历史文件路径可能已过期。"
+                : "每轮独立请求，重复附上的内容可能再次计入用量。命令行工具在临时目录运行。"}
+              请核对外发内容和账号额度。
             </p>
             {ui.provider === "agy" && host.tools?.agyScoped && (
               <div>
@@ -913,13 +1002,21 @@ export function WritingAssistant(host: AssistantProps) {
                 : "仅在发送时使用订阅助手，可能计入账号用量。"}
               {reading
                 ? "阅读时不会附加后台稿件。术语在您确认后才会写入本机。"
-                : ui.reviewAll
+                : ui.reviewAll || ui.native
                   ? "编辑前会显示对照。"
                   : "助手可按要求直接执行可撤销的 TeX 小改动，较大修改先显示对照。"}
               {!reading && p.data && !p.folder
                 ? "库内稿件按原设置自动保存。"
                 : ""}
             </p>
+            {ui.native && (
+              <p className="nativeNotice">
+                {nativeNames[ui.native.provider]} ·{" "}
+                {ui.native.title || "新原生会话"}
+                。本轮会保留在客户端，可能使用该会话的全部历史，包括其他客户端加入的内容。下方仅展示
+                Adatom 本次提交的内容。请确认正在使用正确的项目。
+              </p>
+            )}
             <b>
               {ui.pending.input.labels.join(" · ") || "仅问题"}
               {ui.pending.input.partial ? "（含节选）" : ""}

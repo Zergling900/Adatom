@@ -1,5 +1,14 @@
 # Adatom 验收记录
 
+## 0.6.0 · 构建 9 · 本机 macOS 验收
+
+- Apple Silicon Mac。运行 `scripts/dev npm run check`，Node 74 项、Vitest 87 项、Rust 89 项，共 250 项通过。TypeScript、Vite、Rust 格式和 Clippy 通过。
+- 默认跳过的 10 项另行通过，覆盖两项禁网助手握手、三项 TeX 与 Git 集成、发布模式的加密备份及独立恢复，以及 arXiv、Crossref、期刊 RSS 和公开 PDF 四个固定联网样例。样例使用临时库。
+- `scripts/dev npm run qa` 和 `scripts/dev npm run qa -- --full --views` 都完成首次启动、重启与再次打开。新场景使用合成历史，验证服务选择、只读展示、最近关联与移除、普通历史和手选同步隔离。完整模式还复查本机 OCR、翻译、嵌入及排版。原生画面只留在本机。
+- 在授权的账号和隔离目录中，分别调用 Codex 和 Antigravity CLI 的实际会话接口。第一轮提供虚构标记，第二轮换进程后只提供同一编号与不含答案的问题，两者都答对。检查原生列表和读回结果。Codex 客户端可见同一线程。Antigravity 的独立临时请求结束后未增加持久记录。测试入口已移除，独立的 Codex 测试线程已归档，CLI 测试记录按精确编号清理。
+- 使用官方 CLI 导入一条已授权的既有桌面会话，核对原件和副本的全部步骤。在正式应用内从 CLI 列表和最近关联两次打开副本。未向该会话追加测试消息。原件和写作源文件在检查前后的校验值相同。导入副本与桌面原件独立续写。
+- `python3 scripts/test-publication.py` 通过。`scripts/build-macos.sh` 完成正式构建，核对本机签名和安装后的版本。未公证或对外分发安装包。本轮未在第二台实体设备、Windows 或 Linux 上运行新界面，未实测 VS Code 插件跳转或跨设备传送原生记录。
+
 ## 0.5.0 · 构建 8 · 本机 macOS 验收
 
 - Apple Silicon Mac。`scripts/dev npm run check` 通过 242 项，含 Node 74 项、Vitest 84 项、Rust 84 项。默认跳过 10 项环境相关测试。TypeScript、Vite、Rust 格式和 Clippy 通过。Vite 仍会提示部分延迟加载的编辑器、书目解析和主程序代码较大。
