@@ -1,5 +1,6 @@
 import { bindDevice } from "./localKeys";
 import { PaperTools, PaperSettings } from "./PaperTools";
+import { Appearance, Themes } from "./ThemeStudio";
 import { SelectionContext } from "./SelectionTranslation";
 import { Backups } from "./Backups";
 import { Profiles } from "./Profiles";
@@ -36,6 +37,7 @@ import {
 } from "lucide-react";
 import "pdfjs-dist/web/pdf_viewer.css";
 import "./style.css";
+import "./libraryDetails.css";
 import mark from "./mark.svg";
 import { Shelf, all, type Filter } from "./Shelf";
 import { Inspector, type Panel, type Entry } from "./Inspector";
@@ -483,7 +485,7 @@ function App() {
             <ScanSearch />
             语义检索
           </button>
-          <Discovery editor={editor} rows={rows} />
+          <Discovery editor={editor} rows={rows} visit={fromLibrary} />
           <SyncControl snap={snap} editor={editor} />
           <button
             title="文献库设置与备份"
@@ -779,9 +781,11 @@ function App() {
         autoTranslate: engine.config.autoTranslate,
       }}
     >
-      <PaperTools key={snap.device} snap={snap} editor={editor}>
-        {view}
-      </PaperTools>
+      <Appearance key={snap.device}>
+        <PaperTools snap={snap} editor={editor}>
+          {view}
+        </PaperTools>
+      </Appearance>
     </SelectionContext>
   );
 }
@@ -832,6 +836,7 @@ function Settings({
       }}
     >
       <div className="formBody">
+        <Themes />
         <Profiles busy={busy} work={work} />
         <h3>本机存储</h3>
         <p>

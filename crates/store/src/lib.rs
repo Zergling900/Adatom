@@ -222,6 +222,9 @@ impl Revision {
                         }
                     }
                 }
+                if d["kind"] == "summary" && d["version"] == "adatom-reading-v1" {
+                    validate_reading(d)?;
+                }
                 if d["kind"] == "vector" {
                     let n = d["dimension"].as_u64().context("向量未标注维度")?;
                     ensure!(
@@ -300,11 +303,73 @@ impl Revision {
                     string(k)?;
                 }
             }
-            "candidate" | "subscription" => {}
+            "candidate" => {
+                if let Some(review) = d.get("valueReview") {
+                    ensure!(
+                        review["priority"].is_boolean()
+                            && matches!(review["basis"].as_str(), Some("title" | "abstract"))
+                            && ["model", "why", "check"].iter().all(|k| review[*k]
+                                .as_str()
+                                .is_some_and(|s| !s.trim().is_empty() && s.len() <= 4096)),
+                        "候选价值评估格式无效"
+                    );
+                }
+                ensure!(
+                    d.get("reminder")
+                        .is_none_or(|v| v == "keep" || v == "dismissed")
+                        && d.get("remindAfter")
+                            .is_none_or(|v| v.as_u64().is_some_and(|n| n <= 8_640_000_000_000_000)),
+                    "提醒时间或状态无效"
+                );
+            }
+            "subscription" => {}
             _ => bail!("不支持的记录类型"),
         }
         Ok(())
     }
+}
+
+fn validate_reading(data: &Value) -> Result<()> {
+    let count = data["pageCount"].as_u64().context("摘要页数无效")?;
+    ensure!(
+        (1..100_000).contains(&count)
+            && data["scope"] == "full"
+            && data["parts"].as_u64().is_some_and(|n| n > 0)
+            && data["hash"].as_str().is_some_and(objects::valid_hash)
+            && ["model", "text"]
+                .iter()
+                .all(|k| data[*k].as_str().is_some_and(|s| !s.trim().is_empty())),
+        "全文阅读记录不完整"
+    );
+    let mut empty = std::collections::HashSet::new();
+    for item in data["emptyPages"].as_array().context("缺少空白页清单")? {
+        let page = item.as_u64().context("空白页码无效")?;
+        ensure!(
+            (1..=count).contains(&page) && empty.insert(page),
+            "空白页码重复或越界"
+        );
+    }
+    ensure!(
+        data["unverifiedPages"]
+            .as_array()
+            .is_some_and(|a| a.iter().all(Value::is_u64)),
+        "待核对页码无效"
+    );
+    let mut pages = std::collections::HashSet::new();
+    for item in data["evidence"].as_array().context("缺少摘要来源页")? {
+        let page = item["page"].as_u64().context("来源页码无效")?;
+        ensure!(
+            (1..=count).contains(&page)
+                && !empty.contains(&page)
+                && pages.insert(page)
+                && item["excerpt"]
+                    .as_str()
+                    .is_some_and(|s| !s.trim().is_empty()),
+            "摘要来源页重复、空白或越界"
+        );
+    }
+    ensure!(!pages.is_empty(), "缺少摘要来源页");
+    Ok(())
 }
 
 const SELECT: &str = "SELECT rev,doc,device,created,parents,data FROM revisions";

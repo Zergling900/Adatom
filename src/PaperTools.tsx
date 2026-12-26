@@ -9,6 +9,7 @@ import {
 import { FolderOpen, Languages } from "lucide-react";
 import { api, err, type Article, type Editor, type Snapshot } from "./model";
 import { ModelPicker, modelLabel, type Selection } from "./ModelPicker";
+import { LiteratureTools, LiteratureSettings } from "./LiteratureTools";
 type Settings = Selection & { auto: boolean };
 type Status = { settings: Settings; count: number; abstracts: number };
 type Controller = {
@@ -162,7 +163,15 @@ export function PaperTools({
         },
       }}
     >
-      {children}
+      <LiteratureTools
+        snap={snap}
+        editor={editor}
+        metadataBusy={
+          running || !!(status?.count && status.settings.auto && !paused)
+        }
+      >
+        {children}
+      </LiteratureTools>
     </Context>
   );
 }
@@ -176,91 +185,95 @@ export function PaperSettings() {
   const { status, running, problem, progress, apply, paused, run, pause } = ctx;
   const settings = draft ?? status.settings;
   return (
-    <section className="paperAiSettings">
-      <h3>中文题名与摘要</h3>
-      <ModelPicker
-        value={settings}
-        label="书目模型"
-        refresh
-        onChange={(v) => {
-          edit({ ...v, auto: settings.auto });
-          ask(false);
-        }}
-        disabled={running}
-      />
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={settings.auto}
-          disabled={running}
-          onChange={(e) => {
-            edit({ ...settings, auto: e.target.checked });
+    <>
+      <LiteratureSettings job="reading" />
+      <section className="paperAiSettings">
+        <h3>中文题名与作者摘要简述</h3>
+        <ModelPicker
+          value={settings}
+          label="书目模型"
+          refresh
+          onChange={(v) => {
+            edit({ ...v, auto: settings.auto });
             ask(false);
           }}
+          disabled={running}
         />
-        自动整理本机新增、同步及待补全的书目
-      </label>
-      <small>
-        仅向 {modelLabel(settings)}{" "}
-        发送题名和已有摘要，消耗所选订阅额度。没有作者摘要时只译题名。跳过明确禁止书目外发、冲突及回收站条目。PDF、笔记和作者名单不会发送。
-      </small>
-      <div className="line">
-        {draft ? (
-          <>
-            <button
-              type="button"
-              className="primary"
-              disabled={running}
-              onClick={async () => {
-                await apply(draft);
-                edit(undefined);
-              }}
-            >
-              {draft.auto ? "允许发送并保存" : "保存设置"}
-            </button>
-            <button type="button" onClick={() => edit(undefined)}>
-              取消
-            </button>
-          </>
-        ) : running ? (
-          <button type="button" disabled={paused} onClick={pause}>
-            {paused ? "本批结束后暂停" : "暂停整理"}
-          </button>
-        ) : (
-          <>
-            <button
-              type="button"
-              className="plain"
-              disabled={!status.count}
-              onClick={() => {
-                if (confirm) {
-                  ask(false);
-                  run();
-                } else ask(true);
-              }}
-            >
-              {confirm
-                ? "确认发送 " +
-                  status.count +
-                  " 条题名和 " +
-                  status.abstracts +
-                  " 条摘要"
-                : (paused ? "继续整理" : "补全中文书目") +
-                  "（" +
-                  status.count +
-                  "）"}
-            </button>
-            {confirm && (
-              <button type="button" onClick={() => ask(false)}>
+        <label className="check">
+          <input
+            type="checkbox"
+            checked={settings.auto}
+            disabled={running}
+            onChange={(e) => {
+              edit({ ...settings, auto: e.target.checked });
+              ask(false);
+            }}
+          />
+          自动整理本机新增、同步及待补全的书目
+        </label>
+        <small>
+          仅向 {modelLabel(settings)}{" "}
+          发送题名和已有摘要，消耗所选订阅额度。没有作者摘要时只译题名。跳过明确禁止书目外发、冲突及回收站条目。此项不发送
+          PDF、笔记和作者名单。全文阅读另行授权。
+        </small>
+        <div className="line">
+          {draft ? (
+            <>
+              <button
+                type="button"
+                className="primary"
+                disabled={running}
+                onClick={async () => {
+                  await apply(draft);
+                  edit(undefined);
+                }}
+              >
+                {draft.auto ? "允许发送并保存" : "保存设置"}
+              </button>
+              <button type="button" onClick={() => edit(undefined)}>
                 取消
               </button>
-            )}
-          </>
-        )}
-      </div>
-      {progress && <small role="status">{progress}</small>}
-      {problem && <small role="alert">{problem}</small>}
-    </section>
+            </>
+          ) : running ? (
+            <button type="button" disabled={paused} onClick={pause}>
+              {paused ? "本批结束后暂停" : "暂停整理"}
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="plain"
+                disabled={!status.count}
+                onClick={() => {
+                  if (confirm) {
+                    ask(false);
+                    run();
+                  } else ask(true);
+                }}
+              >
+                {confirm
+                  ? "确认发送 " +
+                    status.count +
+                    " 条题名和 " +
+                    status.abstracts +
+                    " 条摘要"
+                  : (paused ? "继续整理" : "补全中文书目") +
+                    "（" +
+                    status.count +
+                    "）"}
+              </button>
+              {confirm && (
+                <button type="button" onClick={() => ask(false)}>
+                  取消
+                </button>
+              )}
+            </>
+          )}
+        </div>
+        {progress && <small role="status">{progress}</small>}
+        {problem && <small role="alert">{problem}</small>}
+      </section>
+    </>
   );
 }
 
@@ -292,7 +305,7 @@ export function ArticleActions({
         article.data.localOnly !== true &&
         !article.data.deleted && (
           <button
-            title="重新生成本条中文题名和摘要"
+            title="重新生成中文题名和作者摘要简述"
             disabled={ctx?.running}
             onClick={() => ask(article.rev)}
           >

@@ -2,6 +2,7 @@
 
 mod agents;
 mod ai;
+mod literature;
 mod ocr;
 mod paper_ai;
 mod profiles;
@@ -66,6 +67,18 @@ enum Action {
     },
     WriteTools,
     PaperAiStatus,
+    LiteratureStatus {
+        job: literature::Job,
+    },
+    ConfigureLiterature {
+        job: literature::Job,
+        settings: paper_ai::Settings,
+        consent: bool,
+    },
+    RunLiterature {
+        job: literature::Job,
+        settings: paper_ai::Settings,
+    },
     ArticleFolders {
         doc: Option<String>,
     },
@@ -397,6 +410,26 @@ impl Library {
                 }
                 Ok(json!(paths.len()))
             }
+            Action::LiteratureStatus { job } => literature::status(&*self.lock()?, job),
+            Action::ConfigureLiterature {
+                job,
+                settings,
+                consent,
+            } => {
+                literature::configure(&*self.lock()?, job, &settings, consent)?;
+                Ok(Value::Null)
+            }
+            Action::RunLiterature { job, settings } => {
+                static RUNNING: Mutex<()> = Mutex::new(());
+                let _guard = RUNNING
+                    .try_lock()
+                    .map_err(|_| anyhow::anyhow!("正在处理另一条文献"))?;
+                Ok(json!(literature::step(
+                    &mut Store::open(&self.root)?,
+                    job,
+                    &settings
+                )?))
+            }
             Action::PaperAiStatus => paper_ai::status(&*self.lock()?),
             Action::SetPaperAi { settings, consent } => {
                 paper_ai::configure(&*self.lock()?, &settings, consent)?;
@@ -667,12 +700,33 @@ async fn read_pdf(state: State<'_, Library>, hash: String) -> Reply<Response> {
     background(move || Ok(Response::new(lib.lock()?.read_pdf(&hash)?))).await
 }
 
+#[tauri::command]
+async fn arxiv_pdf(
+    state: State<'_, Library>,
+    request: adatom_station::OpenPaper,
+) -> Reply<Response> {
+    let lib = state.inner().clone();
+    background(move || {
+        ensure!(!cfg!(feature = "qa-runner"), "桌面验收不访问外部文献服务");
+        static FETCHING: Mutex<()> = Mutex::new(());
+        let _guard = FETCHING
+            .try_lock()
+            .map_err(|_| anyhow::anyhow!("请等待上一份 PDF 下载完成"))?;
+        Ok(Response::new(adatom_station::download_arxiv(
+            &Store::open(&lib.root)?,
+            &request,
+        )?))
+    })
+    .await
+}
+
 #[derive(Deserialize)]
 struct Upload {
     name: String,
     metadata: Value,
     target: Option<String>,
     repair: Option<Repair>,
+    first_rev: Option<String>,
 }
 #[derive(Deserialize)]
 struct Repair {
@@ -701,6 +755,13 @@ async fn import_pdf(state: State<'_, Library>, request: Request<'_>) -> Reply<Va
                 meta.target.as_deref().context("缺少文献")?,
                 &repair.rev,
                 &repair.source,
+                &meta.name,
+                &data,
+            )
+        } else if let Some(rev) = meta.first_rev {
+            lib.lock()?.attach_first_pdf(
+                meta.target.as_deref().context("缺少已收藏文献")?,
+                &rev,
                 &meta.name,
                 &data,
             )
@@ -820,6 +881,7 @@ fn main() {
             library,
             switch_library,
             read_pdf,
+            arxiv_pdf,
             workspace_binary,
             preview_pdf,
             import_pdf,

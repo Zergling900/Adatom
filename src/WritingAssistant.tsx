@@ -543,7 +543,12 @@ export function WritingAssistant(host: AssistantProps) {
                   onClick={reading.edit}
                 >
                   <ShieldCheck />
-                  <span>仅本机 · 未附原文</span>
+                  <span>
+                    {reading.paper.data.localOnly === true
+                      ? "仅本机"
+                      : "未授权手动发送"}{" "}
+                    · 未附原文
+                  </span>
                 </button>
               ))}
             {ui.reviewOnly &&

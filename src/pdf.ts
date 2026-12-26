@@ -83,6 +83,7 @@ export async function importPDF(
   target?: string,
   collection?: string,
   repair?: Repair,
+  firstRev?: string,
 ) {
   if (!file.size || file.size > 256 * 1024 * 1024)
     throw Error("PDF 为空或超过 256 MiB");
@@ -109,7 +110,13 @@ export async function importPDF(
       .match(/\b10\.\d{4,9}\/[-._;()/:a-zA-Z0-9]+/i);
     if (detected) metadata.doi = doi(detected[0].replace(/[.,;]+$/, ""));
     const meta = new TextEncoder().encode(
-      JSON.stringify({ name: file.name, metadata, target, repair }),
+      JSON.stringify({
+        name: file.name,
+        metadata,
+        target,
+        repair,
+        first_rev: firstRev,
+      }),
     );
     const packet = new Uint8Array(4 + meta.length + bytes.byteLength);
     new DataView(packet.buffer).setUint32(0, meta.length, true);

@@ -78,6 +78,44 @@ fn block(body: &mut String, title: &str, value: &str) {
         body.push_str(&format!("\n## {title}\n\n{value}\n"));
     }
 }
+fn summary_block(info: &mut String, r: &Revision, paper: &Revision) {
+    let model = text(r, "model");
+    let body = text(r, "text");
+    if text(r, "version") != "adatom-reading-v1" || text(r, "scope") != "full" {
+        block(info, &format!("AI 摘要 · {model}"), body);
+        return;
+    }
+    let hash = text(r, "hash");
+    let source = if valid_hash(hash)
+        && paper.data["files"]
+            .as_array()
+            .is_some_and(|files| files.iter().any(|f| f["hash"] == hash))
+    {
+        format!("[对应 PDF](PDF-{hash}.pdf)")
+    } else {
+        "旧附件（不在当前条目）".into()
+    };
+    let pages = r.data["pageCount"].as_u64().unwrap_or(0);
+    let empty = r.data["emptyPages"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_u64)
+        .map(|n| n.to_string())
+        .collect::<Vec<_>>();
+    let readable = pages.saturating_sub(empty.len() as u64);
+    let mut note = format!(
+        "{source} · {readable} / {pages} 页有可提取文字。文中 [p.数字] 表示 PDF 物理页，关键数据请核对原页。"
+    );
+    if !empty.is_empty() {
+        note.push_str(&format!("第 {} 页未提取到文字。", empty.join("、")));
+    }
+    block(
+        info,
+        &format!("全文阅读摘要 · {model}"),
+        &format!("{note}\n\n{body}"),
+    );
+}
 fn paper_name(title: &str, doc: &str) -> String {
     let title = title
         .chars()
@@ -143,20 +181,12 @@ impl Store {
         .join(" · ");
         block(&mut info, "书目信息", &citation);
         block(&mut info, "作者摘要", text(p, "abstract"));
-        block(
-            &mut info,
-            "中文摘要（据作者摘要整理）",
-            text(p, "abstractZh"),
-        );
+        block(&mut info, "作者摘要简述（中文）", text(p, "abstractZh"));
         block(&mut info, "中文书目整理", text(p, "zhModel"));
         let mut notes = format!("# {}\n", text(p, "title"));
         for v in related {
             match text(v, "kind") {
-                "summary" => block(
-                    &mut info,
-                    &format!("AI 摘要 · {}", text(v, "model")),
-                    text(v, "text"),
-                ),
+                "summary" => summary_block(&mut info, v, p),
                 "note" => block(&mut notes, "笔记", text(v, "text")),
                 "mark" => {
                     let excerpt = [text(v, "text"), text(v, "comment")]
@@ -302,12 +332,29 @@ mod tests {
             json!({"kind":"paper","title":"../../A","titleZh":"甲","abstract":"English","abstractZh":"中文","files":[{"hash":hash,"name":"../evil.pdf"}]}),
         );
         let note = Edit::new(json!({"kind":"note","paper":paper.doc,"text":"Test note"}));
-        let mut saved = db.edit(vec![paper, note])?.remove(0);
+        let prior =
+            Edit::new(json!({"kind":"summary","paper":paper.doc,"text":"Earlier","model":"local"}));
+        let reading = Edit::new(
+            json!({"kind":"summary","paper":paper.doc,"hash":hash,"text":"实测 [p.1]","pageCount":3,"emptyPages":[2],"parts":1,"scope":"full","model":"Synthetic","version":"adatom-reading-v1","evidence":[{"page":1,"excerpt":"source"}],"unverifiedPages":[]}),
+        );
+        let mut saved = db.edit(vec![paper, note, prior, reading])?.remove(0);
         let dir = db.article_folders(Some(&saved.doc))?.remove(0);
         let copy = dir.join(format!("PDF-{hash}.pdf"));
         assert_eq!(fs::read(&copy)?, pdf);
         assert!(dir.starts_with(root.path().join("articles")));
-        assert!(fs::read_to_string(dir.join("文献.md"))?.contains("中文"));
+        let info = fs::read_to_string(dir.join("文献.md"))?;
+        for label in [
+            "中文",
+            "English",
+            "Earlier",
+            "全文阅读摘要 · Synthetic",
+            "2 / 3 页",
+            "第 2 页",
+            "实测 [p.1]",
+        ] {
+            assert!(info.contains(label), "{label}");
+        }
+        assert!(info.contains(&format!("[对应 PDF](PDF-{hash}.pdf)")));
         let notes = dir.join("笔记.md");
         assert!(fs::read_to_string(&notes)?.contains("Test note"));
         let stamp = fs::metadata(&notes)?.modified()?;

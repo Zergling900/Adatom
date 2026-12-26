@@ -4,7 +4,7 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  background: white;
+  background: var(--surface);
 }
 .fileMeta,
 .tableControls,
@@ -61,7 +61,7 @@
   background: var(--tint);
 }
 .metricRow {
-  background: #f7faf9;
+  background: var(--panel);
   gap: 6px 16px;
   justify-content: center;
   font-variant-numeric: tabular-nums;
@@ -99,14 +99,14 @@
     11px -apple-system,
     BlinkMacSystemFont,
     sans-serif;
-  fill: #68807c;
+  fill: var(--muted);
 }
 .chartPreview small {
   position: absolute;
   top: 8px;
   right: 18px;
   color: var(--brand);
-  background: #f1f8f6ed;
+  background: color-mix(in srgb, var(--quiet) 93%, transparent);
   padding: 4px;
   border-radius: 4px;
   pointer-events: none;
@@ -127,8 +127,8 @@
 }
 .sheetGrid th,
 .sheetGrid td {
-  border-bottom: 1px solid #e6ede9;
-  border-right: 1px solid #e6ede9;
+  border-bottom: 1px solid var(--subline);
+  border-right: 1px solid var(--subline);
   padding: 6px 13px;
   text-align: right;
   max-width: 270px;
@@ -136,7 +136,7 @@
   text-overflow: ellipsis;
 }
 .sheetGrid th {
-  background: #f5f8f7;
+  background: var(--quiet);
   font-weight: 500;
 }
 .sheetGrid thead th {
@@ -166,16 +166,16 @@
   cursor: pointer;
 }
 .sheetGrid tbody tr:nth-child(even) {
-  background: #fafcfb;
+  background: var(--panel);
 }
 .sheetGrid tr:hover td {
-  background: #edf6f2;
+  background: var(--tint);
 }
 .sheetGrid tr[aria-selected="true"] td,
 .sheetGrid tr[aria-selected="true"] th,
 .sheetGrid thead th.axis {
-  background: #e2f2eb;
-  color: #155947;
+  background: var(--tint);
+  color: var(--brand);
 }
 .projectData pre.dataText {
   flex: 1;
@@ -231,7 +231,7 @@
 }
 .projectPdf {
   padding: 14px;
-  background: #edf1ef;
+  background: var(--subline);
 }
 .projectSheet {
   position: relative;

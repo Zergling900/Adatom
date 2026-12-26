@@ -558,6 +558,7 @@ fn fixture(base: &Path) -> Result<PathBuf> {
 \maketitle
 
 \section{Introduction}
+% 中文注释只在源码中保留，测试显隐和保存。
 We examine how the surface energy changes with distance.
 
 \section{Methods}

@@ -37,6 +37,22 @@ export async function diagnose() {
             "Demo:W110",
           ),
       );
+      await check(
+        "reading, reminder choice and saved attachment after restart",
+        selectRows(snap.revisions, "summary").some(
+          (r) =>
+            r.data.version === "adatom-reading-v1" &&
+            r.data.evidence?.[1].page === 2,
+        ) &&
+          selectRows(snap.revisions, "candidate").some(
+            (r) => r.data.reminder === "dismissed" && r.data.state === "saved",
+          ) &&
+          selectRows(snap.revisions, "paper").some(
+            (r) =>
+              r.data.source?.startsWith("discovery:") &&
+              r.data.files.length === 1,
+          ),
+      );
       bindDevice(snap.device);
       await check(
         "dictionary and inert transcripts after restart",

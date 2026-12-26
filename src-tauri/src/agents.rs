@@ -779,6 +779,7 @@ pub fn models(provider: Provider) -> Result<Value> {
         false,
         Choice::default(),
         true,
+        false,
     )?)?)
 }
 
@@ -788,7 +789,13 @@ pub fn request(
     consent: bool,
     choice: Choice,
 ) -> Result<String> {
-    run(provider, text, consent, choice, false)
+    run(provider, text, consent, choice, false, false)
+}
+
+// Reserved for the validated, paginated reading job. The general writing
+// and chat commands retain the smaller request limit.
+pub fn read_pages(provider: Provider, text: String, choice: Choice) -> Result<String> {
+    run(provider, Some(text), true, choice, false, true)
 }
 
 fn run(
@@ -797,12 +804,13 @@ fn run(
     consent: bool,
     choice: Choice,
     catalog: bool,
+    paper: bool,
 ) -> Result<String> {
     choice.validate(provider)?;
     if let Some(input) = &text {
         ensure!(consent, "未确认本次外部请求");
         ensure!(
-            !input.is_empty() && input.len() <= 32 * 1024,
+            !input.is_empty() && input.len() <= if paper { 144 * 1024 } else { 32 * 1024 },
             "对话与附件过长，请减少上下文"
         );
     }
@@ -887,7 +895,13 @@ fn run(
     let r = child.stdout.take().unwrap();
     let w = child.stdin.take().unwrap();
     let (tx, rx) = mpsc::channel();
-    let timeout = if text.is_none() { 18 } else { 150 };
+    let timeout = if text.is_none() {
+        18
+    } else if paper {
+        900
+    } else {
+        150
+    };
     thread::spawn(move || {
         let result = if provider == Provider::Claude {
             claude_reply(text.as_deref(), r, w)

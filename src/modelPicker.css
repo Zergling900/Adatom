@@ -35,7 +35,7 @@
   top: 50%;
   transform: translateY(-50%);
   pointer-events: none;
-  color: #63786f;
+  color: var(--muted);
 }
 .modelPicker.compact {
   flex-wrap: nowrap;
@@ -57,7 +57,7 @@
   padding: 4px 15px 4px 4px;
   border: 0;
   background: transparent;
-  color: #455952;
+  color: var(--ink);
   border-radius: 5px;
   line-height: 1.65;
 }

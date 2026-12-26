@@ -39,7 +39,9 @@ export function readingFrame(key: string, papers: Article[]): Frame {
   };
 }
 
-export function mayRead(a?: Article): a is Article {
+export function mayRead(
+  a?: Article,
+): a is Article & { data: { localOnly: false } } {
   return !!a?.rev && a.data.localOnly === false && !a.data.deleted;
 }
 export function currentSelection({ clip, hash, pdf }: Reading) {

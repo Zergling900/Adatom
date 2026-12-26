@@ -1,3 +1,4 @@
+import { ReadingBody } from "./ReadingSummary";
 import { localKey } from "./localKeys";
 import { termsEvent } from "./personalSync";
 import { readTerms, storeTerms, type Term } from "./personalTerms";
@@ -353,7 +354,7 @@ export function ResearchPanel({
       )}
       {protectedPaper ? (
         <p className="notice">
-          该文献已限制为仅本机 AI。可切换到本机模型，或在编辑书目中变更权限。
+          该文献未授权手动发往外部服务。可切换到本机模型，或在编辑书目中变更权限。
         </p>
       ) : remote && engine.remaining <= 0 ? (
         <p className="notice">
@@ -468,7 +469,7 @@ export function ResearchPanel({
           <article className="note" key={r.doc}>
             <div className="miniLine">
               <small>
-                {r.data.scope === "full" ? "全文" : "作者摘要"} ·{" "}
+                {r.data.scope === "full" ? "全文阅读" : "作者摘要"} ·{" "}
                 {new Date(r.created).toLocaleDateString()}
               </small>
               <span className="spacer" />
@@ -476,7 +477,18 @@ export function ResearchPanel({
                 <Copy />
               </button>
             </div>
-            <p className="prose">{r.data.text}</p>
+            {r.data.pageCount && (
+              <small>
+                可提取文字 {r.data.pageCount - (r.data.emptyPages?.length || 0)}{" "}
+                / {r.data.pageCount} 页 · {r.data.parts} 段
+              </small>
+            )}
+            {r.data.scope === "full" &&
+            a.data.files.some((f) => f.hash === r.data.hash) ? (
+              <ReadingBody summary={r.data} jump={open} />
+            ) : (
+              <p className="prose">{r.data.text}</p>
+            )}
             {stale.has(r.rev) ? (
               <p className="dangerText">来源已变化，此版不参与当前检索。</p>
             ) : (

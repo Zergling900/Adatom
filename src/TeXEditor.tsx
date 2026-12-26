@@ -2,11 +2,13 @@ import { useEffect, useRef, type RefObject } from "react";
 import { basicSetup } from "codemirror";
 import { markdown } from "@codemirror/lang-markdown";
 import { StreamLanguage } from "@codemirror/language";
+import { syntaxTheme } from "./syntaxTheme";
 import { stex } from "@codemirror/legacy-modes/mode/stex";
 import { EditorState, Prec } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import type { CompletionContext } from "@codemirror/autocomplete";
 import { yearLabel, type Article } from "./model";
+import { texDecorations, setChineseHidden } from "./texDecorations";
 
 export type View = EditorView;
 export type Cursor = {
@@ -30,6 +32,9 @@ type Props = {
   view: RefObject<EditorView | null>;
   initial: string;
   papers: Article[];
+  hiddenChinese?: boolean;
+  reveal?: (blocked: boolean) => void;
+  inspect?: (key: string) => void;
   onChange: (s: string) => void;
   save: () => void;
   build: () => void;
@@ -140,7 +145,14 @@ export function TeXEditor(props: Props) {
         EditorState.create({
           doc: live.current.initial,
           extensions: [
+            syntaxTheme,
             basicSetup,
+            /\.(?:tex|ltx)$/i.test(path)
+              ? texDecorations(
+                  (key) => live.current.inspect?.(key),
+                  (blocked) => live.current.reveal?.(blocked),
+                )
+              : [],
             /\.md$/i.test(path)
               ? markdown()
               : /\.txt$/i.test(path)
@@ -212,6 +224,10 @@ export function TeXEditor(props: Props) {
       if (live.current.view.current === view) live.current.view.current = null;
     };
   }, []);
+  useEffect(() => {
+    const view = props.view.current;
+    if (view) setChineseHidden(view, !!props.hiddenChinese);
+  }, [props.hiddenChinese]);
   useEffect(() => {
     if (props.jump && props.path === props.jump.path)
       goTo(props.view.current, props.jump.line);

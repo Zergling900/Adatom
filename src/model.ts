@@ -92,6 +92,9 @@ export type Summary = Base & {
   templateHash: string;
   evidence?: { page: number; excerpt: string }[];
   unverifiedPages?: number[];
+  pageCount?: number;
+  emptyPages?: number[];
+  parts?: number;
   text: string;
 };
 export type Vector = Base & {
@@ -121,6 +124,7 @@ export type Subscription = Base & {
 };
 export type Candidate = Base & {
   kind: "candidate";
+  localOnly?: boolean;
   provider: string;
   entry: Pick<
     Paper,
@@ -133,13 +137,24 @@ export type Candidate = Base & {
     | "url"
     | "type"
   > &
-    Partial<Pick<Paper, "publisher" | "volume" | "pages" | "issue">>;
+    Partial<
+      Pick<Paper, "publisher" | "volume" | "pages" | "issue" | "localOnly">
+    >;
   project: string;
   state: "new" | "ignored" | "saved";
   score: number;
   reason: string;
   explanation?: string;
   explanationModel?: string;
+  valueReview?: {
+    priority: boolean;
+    why: string;
+    check: string;
+    basis: "title" | "abstract";
+    model: string;
+  };
+  reminder?: "keep" | "dismissed";
+  remindAfter?: number;
   discovered: number;
 };
 export type Manuscript = Base & {

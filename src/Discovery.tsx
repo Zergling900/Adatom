@@ -1,6 +1,10 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import {
   Inbox,
+  BellRing,
+  Bell,
+  BellOff,
+  Clock3,
   Plus,
   RefreshCw,
   BookmarkPlus,
@@ -10,10 +14,12 @@ import {
   Trash2,
 } from "lucide-react";
 import { Modal } from "./Forms";
+import { DiscoveryFile } from "./DiscoveryFile";
 import {
   api,
   blank,
   change,
+  copyText,
   create,
   err,
   selectRows,
@@ -30,6 +36,8 @@ import {
   type Selection,
 } from "./ModelPicker";
 import { localKey } from "./localKeys";
+import { LiteratureSettings } from "./LiteratureTools";
+import { due, flagged, tomorrow } from "./reminders";
 import { defaultConfig, generate, readConfig } from "./semantic";
 
 type Report = {
@@ -51,8 +59,17 @@ const empty: Subscription = {
   days: 7,
   feed: "",
 };
-export function Discovery({ rows, editor }: { rows: Row[]; editor: Editor }) {
+export function Discovery({
+  rows,
+  editor,
+  visit,
+}: {
+  rows: Row[];
+  editor: Editor;
+  visit: (id: string) => void;
+}) {
   const [show, open] = useState(false);
+  const [now, tick] = useState(Date.now);
   const [tab, choose] = useState("new");
   const [draft, set] = useState(empty);
   const [active, enabled] = useState<string[]>([]);
@@ -88,17 +105,60 @@ export function Discovery({ rows, editor }: { rows: Row[]; editor: Editor }) {
     }
   }
   const guard = useRef(false);
+  const saved = new Map(
+    selectRows(rows, "paper")
+      .filter((r) => r.data.source?.startsWith("discovery:"))
+      .map((r) => [r.data.source, r]),
+  );
   const subscriptions = selectRows(rows, "subscription");
   const candidates = selectRows(rows, "candidate").sort(
     (a, b) =>
       b.data.score - a.data.score || b.data.discovered - a.data.discovered,
   );
+  const alerts = candidates.filter(({ data }) => due(data, now));
+  const next = Math.min(
+    ...candidates
+      .filter(({ data: d }) => flagged(d) && (d.remindAfter || 0) > now)
+      .map((r) => r.data.remindAfter!),
+  );
+  useEffect(() => {
+    if (!Number.isFinite(next)) return;
+    const fresh = () => tick(Date.now());
+    const timer = window.setTimeout(
+      fresh,
+      Math.min(2147483647, Math.max(1, next - Date.now())),
+    );
+    window.addEventListener("focus", fresh);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", fresh);
+    };
+  }, [next, now]);
+  const remind = async (
+    r: Row<Candidate>,
+    reminder: Candidate["reminder"],
+    remindAfter = 0,
+  ) => {
+    try {
+      await editor.save([change(r, { reminder, remindAfter })]);
+      tick(Date.now());
+      tell(
+        reminder === "dismissed"
+          ? "提醒已消除，文献仍在收件箱。"
+          : remindAfter
+            ? "明天上午 9 点再提醒。"
+            : "已加入重点提醒。",
+      );
+    } catch (e) {
+      tell(err(e));
+    }
+  };
   const projects = Array.from(
     new Set(candidates.map((r) => r.data.project).filter(Boolean)),
   ).sort();
   const shown = candidates.filter(
     ({ data: d }) =>
-      d.state === tab &&
+      (tab === "priority" ? due(d, now) : d.state === tab) &&
       (!project || d.project === project) &&
       [
         d.entry.title,
@@ -108,6 +168,8 @@ export function Discovery({ rows, editor }: { rows: Row[]; editor: Editor }) {
         d.entry.abstract,
         d.provider,
         d.reason,
+        d.valueReview?.why,
+        d.valueReview?.check,
       ]
         .join(" ")
         .toLowerCase()
@@ -205,7 +267,19 @@ export function Discovery({ rows, editor }: { rows: Row[]; editor: Editor }) {
         return tell("相同 DOI 已经在库中");
       const p = {
         ...blank(),
-        ...e,
+        title: e.title,
+        authors: e.authors,
+        journal: e.journal,
+        year: e.year,
+        doi: e.doi,
+        abstract: e.abstract,
+        url: e.url,
+        type: e.type,
+        publisher: e.publisher ?? "",
+        volume: e.volume ?? "",
+        pages: e.pages ?? "",
+        issue: e.issue ?? "",
+        ...(r.data.localOnly || e.localOnly ? { localOnly: true } : {}),
         collections: r.data.project ? [r.data.project] : [],
         source: "discovery:" + r.doc,
       };
@@ -213,7 +287,11 @@ export function Discovery({ rows, editor }: { rows: Row[]; editor: Editor }) {
     }
     try {
       await editor.save(edits);
-      tell(state === "saved" ? "已加入文献库" : "已更新反馈");
+      tell(
+        state === "saved"
+          ? "已加入文献库，可在「已收藏」中获取原文"
+          : "已更新反馈",
+      );
     } catch (e) {
       tell(err(e));
     }
@@ -272,14 +350,27 @@ export function Discovery({ rows, editor }: { rows: Row[]; editor: Editor }) {
           search("");
           scope("");
           choose(
-            !subscriptions.length && !candidates.length ? "settings" : "new",
+            !subscriptions.length && !candidates.length
+              ? "settings"
+              : alerts.length
+                ? "priority"
+                : "new",
           );
         }}
         title="每日发现"
       >
-        <Inbox />
+        {alerts.length ? <BellRing className="alertBell" /> : <Inbox />}
         每日发现
-        {pending.length > 0 && <span className="count">{pending.length}</span>}
+        {alerts.length ? (
+          <span
+            className="count dueCount"
+            aria-label={alerts.length + " 条重点提醒"}
+          >
+            {alerts.length}
+          </span>
+        ) : (
+          pending.length > 0 && <span className="count">{pending.length}</span>
+        )}
       </button>
       {show && (
         <Modal large title="每日发现" close={() => open(false)}>
@@ -287,6 +378,7 @@ export function Discovery({ rows, editor }: { rows: Row[]; editor: Editor }) {
             <div className="line">
               {Object.entries({
                 new: "收件箱 " + pending.length,
+                priority: "重点提醒 " + alerts.length,
                 saved: "已收藏",
                 ignored: "已忽略",
                 settings: "管理订阅",
@@ -312,7 +404,7 @@ export function Discovery({ rows, editor }: { rows: Row[]; editor: Editor }) {
             <div className="discoverAI">
               <div className="line">
                 <Sparkles />
-                <strong>相关性分析</strong>
+                <strong>手动分析</strong>
                 <span className="spacer" />
                 <select
                   aria-label="发现服务商"
@@ -351,7 +443,7 @@ export function Discovery({ rows, editor }: { rows: Row[]; editor: Editor }) {
                     onChange={pick}
                   />
                   <small>
-                    点按分析并确认后，仅发送这条候选的题名和公开摘要。每日查询不会调用订阅。
+                    仅用于下方单次分析，需确认后发送题名和公开摘要。自动评估在「管理订阅」单独设置。
                   </small>
                 </>
               )}
@@ -363,8 +455,9 @@ export function Discovery({ rows, editor }: { rows: Row[]; editor: Editor }) {
             )}
             {tab === "settings" ? (
               <>
+                <LiteratureSettings job="discovery" />
                 <small>
-                  应用打开后，每个 UTC
+                  Adatom 打开后，每个 UTC
                   日期查询一次。离线后自动补查。新增订阅只在此设备启用，其他设备需单独启用。回溯按钮使用设定天数重新筛选。
                 </small>
                 {subscriptions.map((r) => (
@@ -522,7 +615,9 @@ export function Discovery({ rows, editor }: { rows: Row[]; editor: Editor }) {
                   <p className="hint">
                     {filter || project
                       ? "没有符合筛选条件的记录。"
-                      : "暂无记录。可在管理订阅中添加研究方向。"}
+                      : tab === "priority"
+                        ? "目前没有到期的重点提醒。可在收件箱手动标记，或在管理订阅中开启自动评估。"
+                        : "暂无记录。可在管理订阅中添加研究方向。"}
                   </p>
                 )}
                 {shown.map((r) => (
@@ -544,12 +639,84 @@ export function Discovery({ rows, editor }: { rows: Row[]; editor: Editor }) {
                     </p>
                     <details>
                       <summary>来源与摘要</summary>
+                      {(r.data.entry.doi || r.data.entry.url) && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void copyText(r.data.entry.url || r.data.entry.doi)
+                              .then(() => tell("已复制来源"))
+                              .catch((e) => tell(err(e)))
+                          }
+                        >
+                          复制来源
+                        </button>
+                      )}
                       <p className="prose">
                         {r.data.entry.doi || r.data.entry.url}
                         {"\n"}
                         {r.data.entry.abstract || "无公开摘要"}
                       </p>
                     </details>
+                    {r.data.valueReview && (
+                      <aside
+                        className={
+                          "valueReview" + (due(r.data, now) ? " important" : "")
+                        }
+                      >
+                        <strong>
+                          {r.data.valueReview.priority
+                            ? "为什么值得读"
+                            : "阅读建议"}
+                        </strong>
+                        <p>{r.data.valueReview.why}</p>
+                        <p>
+                          <b>核对问题</b>　{r.data.valueReview.check}
+                        </p>
+                        <small>
+                          仅据
+                          {r.data.valueReview.basis === "title"
+                            ? "题名"
+                            : "题名与公开摘要"}{" "}
+                          · {r.data.valueReview.model}
+                        </small>
+                      </aside>
+                    )}
+                    {r.data.state === "new" && (
+                      <div className="line reminderBar">
+                        {due(r.data, now) ? (
+                          <>
+                            <small>
+                              <BellRing /> 重点提醒
+                            </small>
+                            <button
+                              onClick={() => void remind(r, "keep", tomorrow())}
+                            >
+                              <Clock3 />
+                              明天再看
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            {flagged(r.data) && (
+                              <small>
+                                {new Date(r.data.remindAfter!).toLocaleString()}{" "}
+                                再提醒
+                              </small>
+                            )}
+                            <button onClick={() => void remind(r, "keep")}>
+                              <Bell />
+                              加入重点提醒
+                            </button>
+                          </>
+                        )}
+                        {flagged(r.data) && (
+                          <button onClick={() => void remind(r, "dismissed")}>
+                            <BellOff />
+                            消除提醒
+                          </button>
+                        )}
+                      </div>
+                    )}
                     {r.data.explanation && (
                       <blockquote>
                         {r.data.explanationModel || "本机 AI"} ·{" "}
@@ -571,7 +738,7 @@ export function Discovery({ rows, editor }: { rows: Row[]; editor: Editor }) {
                         <button onClick={() => ask("")}>取消</button>
                       )}
                       <span className="spacer" />
-                      {tab === "new" ? (
+                      {r.data.state === "new" ? (
                         <>
                           <button onClick={() => decide(r, "ignored")}>
                             <EyeOff />
@@ -593,6 +760,17 @@ export function Discovery({ rows, editor }: { rows: Row[]; editor: Editor }) {
                         <Check />
                       )}
                     </div>
+                    {r.data.state === "saved" && (
+                      <DiscoveryFile
+                        candidate={r}
+                        paper={saved.get("discovery:" + r.doc)}
+                        editor={editor}
+                        visit={(id) => {
+                          open(false);
+                          visit(id);
+                        }}
+                      />
+                    )}
                   </article>
                 ))}
               </>

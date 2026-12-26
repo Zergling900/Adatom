@@ -24,6 +24,16 @@ pub async fn snapshot(app: &tauri::AppHandle, name: &str) -> Reply<()> {
     if !matches!(
         name,
         "shelf"
+            | "themes"
+            | "theme-plugin"
+            | "reading-sheet"
+            | "dark-shelf"
+            | "dark-editor"
+            | "citation-audit"
+            | "reminders"
+            | "sync-tip"
+            | "comments"
+            | "narrow-preview"
             | "hits"
             | "editor"
             | "project"

@@ -1,0 +1,305 @@
+/* Local themes supply validated colors only. Keep document ink out of this
+   scope: PDFs, user highlights and exported material are source colors. */
+:root {
+  --surface: #fff;
+  --on-brand: #fff;
+  --radius: 7px;
+  --reading-size: 14px;
+  --reading-font: inherit;
+  --editor-size: 14px;
+  --line: color-mix(in srgb, var(--ink) 14%, var(--surface));
+  --control-line: color-mix(in srgb, var(--ink) 25%, var(--surface));
+  --subline: color-mix(in srgb, var(--ink) 9%, var(--surface));
+  --neutral: color-mix(in srgb, var(--ink) 11%, var(--surface));
+  --panel: color-mix(in srgb, var(--quiet) 65%, var(--surface));
+  --ink-soft: color-mix(in srgb, var(--ink) 70%, var(--muted));
+  --leaf: var(--brand);
+  --brand-over: color-mix(in srgb, var(--brand) 90%, var(--ink));
+  --hover: color-mix(in srgb, var(--ink) 7%, transparent);
+  --ring: color-mix(in srgb, var(--brand) 18%, transparent);
+  --active-line: color-mix(in srgb, var(--brand) 6%, transparent);
+  --warning: #874415;
+  --danger: #9c3932;
+  --success: #16613e;
+  --purple: #714785;
+  --info: #365d94;
+  --warning-tint: color-mix(in srgb, #e6a033 14%, var(--surface));
+  --danger-tint: color-mix(in srgb, #ed635a 12%, var(--surface));
+  --danger-strong: color-mix(in srgb, #ed635a 30%, var(--surface));
+  --info-tint: color-mix(in srgb, #5f91e2 11%, var(--surface));
+  --success-tint: color-mix(in srgb, #4aba79 14%, var(--surface));
+  --success-strong: color-mix(in srgb, #4aba79 32%, var(--surface));
+}
+:root[data-appearance="dark"] {
+  color-scheme: dark;
+  --warning: #ffc684;
+  --danger: #ffaaa3;
+  --success: #8ee6ae;
+  --purple: #dcc0fe;
+  --info: #a7ceff;
+  --line: color-mix(in srgb, var(--ink) 16%, var(--surface));
+  --active-line: color-mix(in srgb, var(--brand) 9%, transparent);
+}
+:root[data-appearance="light"] {
+  color-scheme: light;
+}
+:root[data-appearance="dark"] dialog::backdrop {
+  background: #050c0f83;
+}
+.app
+  :is(.inspector, .citationScroll, .research, .formBody, .thread)
+  :is(.prose, .markdown) {
+  font-size: var(--reading-size);
+  font-family: var(--reading-font);
+}
+.app input:not([type="checkbox"]):not([type="range"]),
+.app textarea,
+.app select {
+  caret-color: var(--brand);
+}
+.app :is(.paper, .texPage, .paper canvas, .texPage canvas) {
+  color-scheme: light;
+}
+.app :is(.editorPane, .diffEditor) .cm-editor {
+  color: var(--ink);
+  background: var(--surface);
+}
+.writer .editorPane .cm-editor .cm-scroller,
+.writer .diffEditor .cm-editor .cm-scroller {
+  font-size: var(--editor-size);
+}
+.app .cm-editor .cm-content {
+  caret-color: var(--ink);
+}
+.app .cm-editor .cm-gutters,
+.app .cm-editor .cm-panels,
+.app .cm-editor .cm-tooltip {
+  background: var(--quiet);
+  border-color: var(--line);
+  color: var(--muted);
+}
+.app .cm-editor .cm-tooltip,
+.app .cm-editor .cm-completionLabel {
+  color: var(--ink);
+}
+.app .cm-tooltip li[aria-selected="true"] .cm-completionLabel {
+  color: var(--on-brand);
+}
+.app .cm-editor .cm-button {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  border-radius: 4px;
+}
+.app .cm-editor .cm-cursor {
+  border-left-color: var(--ink);
+}
+.app .cm-editor .cm-selectionMatch,
+.app .cm-editor .cm-selectionBackground,
+.app .cm-editor.cm-focused .cm-selectionBackground {
+  background: color-mix(in srgb, var(--brand) 23%, var(--surface));
+}
+.app .cm-editor .cm-searchMatch {
+  background: var(--warning-tint);
+  outline-color: var(--warning);
+}
+.app .cm-editor .cm-searchMatch-selected {
+  background: var(--warning);
+  color: var(--surface);
+}
+.app .cm-editor .cm-foldPlaceholder {
+  color: var(--muted);
+  border-color: var(--line);
+  background: var(--tint);
+}
+.app .cm-editor .cm-matchingBracket {
+  color: var(--success);
+  background-color: var(--success-tint);
+}
+.app .cm-editor .cm-nonmatchingBracket {
+  color: var(--danger);
+  background-color: var(--danger-tint);
+}
+.app .cm-editor .cm-activeLine,
+.app .cm-editor .cm-activeLineGutter {
+  background: var(--active-line);
+}
+.themeMenu {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 9px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  padding: 11px 14px;
+  border-radius: calc(var(--radius) + 4px);
+}
+.themeMenu > i {
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 2px var(--surface),
+    0 0 0 3px var(--line);
+}
+.themeMenu small {
+  max-width: 58%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.themeMenu svg,
+.themeTile[aria-pressed="true"] svg {
+  color: var(--brand);
+}
+.themeGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 10px;
+}
+.themeTile {
+  border-radius: calc(var(--radius) + 4px);
+  display: grid;
+  justify-content: stretch;
+  padding: 8px;
+  gap: 7px;
+  border: 1px solid var(--line);
+  font-size: 13px;
+  min-width: 0;
+}
+.themeTile[aria-pressed="true"] {
+  background: var(--tint);
+  border-color: var(--brand);
+  color: var(--brand);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--brand);
+}
+.themeTile > span:last-child {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  min-width: 0;
+}
+.themeTile svg.lucide {
+  height: 15px;
+  width: 15px;
+}
+.tileWindow {
+  border: 1px solid;
+  display: grid;
+  grid-template-columns: 26% 52% 22%;
+  height: 78px;
+  overflow: hidden;
+}
+.tileWindow i {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 7px;
+  font-style: normal;
+}
+.tileWindow u {
+  height: 3px;
+  display: block;
+  opacity: 0.6;
+  border-radius: 8px;
+}
+.tileWindow i:first-child u:first-child {
+  height: 7px;
+  margin-bottom: 6px;
+  opacity: 1;
+}
+.tileWindow i:last-child u {
+  margin-top: auto;
+  height: 10px;
+  opacity: 0.9;
+}
+.tileWindow i:nth-child(2) {
+  align-items: start;
+}
+.tileWindow i:nth-child(2) u {
+  width: 95%;
+}
+.tileWindow i:nth-child(2) u:last-child {
+  width: 64%;
+}
+.tileWindow b {
+  font-size: 19px;
+  line-height: 1.4;
+  font-weight: 600;
+}
+.themePreview,
+.themeSizes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+.themePreview {
+  background: var(--quiet);
+  border: 1px solid var(--line);
+  padding: 15px 17px;
+  border-radius: calc(var(--radius) + 4px);
+  line-height: 1.7;
+}
+.themePreview > div + div {
+  border-left: 1px solid var(--line);
+  padding-left: 18px;
+}
+.themePreview small {
+  display: block;
+  margin-bottom: 4px;
+}
+.themePreview p {
+  font-family: var(--reading-font);
+  font-size: var(--reading-size);
+}
+.themePreview code {
+  font-family: ui-monospace, monospace;
+  font-size: var(--editor-size);
+}
+.themePreview code span {
+  color: var(--brand);
+}
+.themeSizes > label span,
+.themePluginBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.themeSizes output {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.themeStudio .themeSizes input[type="range"] {
+  padding: 0;
+  margin: 5px 0;
+  accent-color: var(--brand);
+  width: 100%;
+}
+.themePluginBar {
+  font-size: 13px;
+  flex-wrap: wrap;
+}
+.themePluginBar strong {
+  font-size: 14px;
+}
+.themeStudio .themePluginBar input[hidden] {
+  display: none;
+}
+.themeStudio small {
+  line-height: 1.7;
+}
+@media (prefers-reduced-motion: reduce) {
+  .app *,
+  .app *::before,
+  .app *::after,
+  dialog * {
+    transition: none !important;
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}

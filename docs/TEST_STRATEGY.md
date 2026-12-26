@@ -1,5 +1,19 @@
 # 可复现测试
 
+## 0.5 回归范围
+
+使用合成库和测试账号隔离的模拟请求。默认测试不会询问真实订阅或读取个人文献。
+
+- `tests/texDecorations.spec.tsx` 检查显示切换、撤销与重做、编辑边界、隐藏内容跨选、行尾换行和输入新注释。`tests/reading-ui.test.mjs` 同时覆盖转义、逐字环境、CRLF、嵌套项目、引用键冲突与次日上午提醒。确认临时生成的 `references.bib` 不会误报。
+- `tests/themes.test.mjs` 和 `tests/themeStudio.spec.tsx` 检查拒绝额外字段、低对比度、非法字符、丢弃损坏配置、预览取消、同 ID 替换、移除、设备隔离，以及[主题指南](THEMES.md)中的所有 JSON。单独验证本地文件可运行 `scripts/dev node scripts/check-theme.mjs my-theme.json`。
+- `literature.rs` 用固定回答检查全文分段末页、空白页、无效页码、未结束的输出、受限共用附件、来源改变、撤销、只发送公开字段、存储验证与恢复。`tests/literatureTools.spec.tsx` 以假时钟检查先授权后调用、索引、串行处理、合并发布和失败暂停。`tests/readerSummary.spec.tsx` 检查宽屏、公式、跳转和不执行外链。
+- `open_paper.rs` 和 `tests/discoveryFile.spec.tsx` 检查只有手动点击才请求，固定 arXiv 标识和 HTTPS 域名，复核收藏及附件版本、非 PDF 响应和本机文件导入。需独立验证外网时，先取得许可，再运行下方命令。它只在临时库中请求固定的公开 PDF，不使用用户的文献和订阅。
+- 桌面重启场景检查实际 WebView 插件导入、主题切换、阅读卡片与公式、页码定位、保留助手的写作视图、候选提醒与收藏、附件校验和同步悬浮提示。截图仅保存在本机忽略目录。完整模式复查 Apple 能力、五种模板、深色预览及窄窗口交互。
+
+```bash
+scripts/dev cargo test --locked -p adatom-station open_paper::tests::live_public_pdf_without_user_library -- --ignored --exact
+```
+
 ## 0.4 回归范围
 
 - `controls.spec.tsx` 检查双指横向滚动、鼠标拖动与删除两步分离，模型切换及延迟返回、手动查词、书目整理授权、同步到达、重复更新和失败暂停。注入模拟调用，无需真实账号。

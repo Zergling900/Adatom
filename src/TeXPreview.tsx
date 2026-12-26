@@ -50,13 +50,42 @@ export function TeXPreview({
   const root = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const dot = useRef<HTMLDivElement>(null);
+  const last = useRef<
+    { pdf: PDFDocumentProxy; page: number; w: number; h: number } | undefined
+  >(undefined);
+  const zoomRef = useRef(zoom);
+  zoomRef.current = zoom;
   const selection = usePreviewSelection(pdf, page, discuss);
   useEffect(() => {
-    const observer = new ResizeObserver(([entry]) =>
-      resize(entry.contentRect.width),
-    );
+    // Resize the last surface immediately while the splitter moves. Commit
+    // one sharp render after the last change, with the text layer at the
+    // same displayed width.
+    let timer = 0,
+      previous = -1;
+    const observer = new ResizeObserver(([entry]) => {
+      const w = entry.contentRect.width;
+      if (previous === w) return;
+      previous = w;
+      window.clearTimeout(timer);
+      const node = canvas.current,
+        old = last.current;
+      if (!old || !node || w < 40) {
+        resize(w);
+        return;
+      }
+      const scale = Math.min(
+        3,
+        Math.max(0.2, ((w - 26) * zoomRef.current) / old.w),
+      );
+      node.style.width = old.w * scale + "px";
+      node.style.height = old.h * scale + "px";
+      timer = window.setTimeout(() => resize(w), 110);
+    });
     observer.observe(root.current!);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      window.clearTimeout(timer);
+    };
   }, []);
   useEffect(() => {
     let active = true;
@@ -80,6 +109,9 @@ export function TeXPreview({
     if (!pdf || !target || width < 40) return;
     let active = true;
     let task: RenderTask | undefined;
+    const buffer = document.createElement("canvas");
+    if (last.current?.pdf !== pdf || last.current?.page !== page)
+      target.style.visibility = "hidden";
     void (async () => {
       const p = await pdf.getPage(page);
       if (!active) return;
@@ -91,13 +123,22 @@ export function TeXPreview({
       );
       const ratio = Math.min(2, window.devicePixelRatio || 1);
       const viewport = p.getViewport({ scale: factor * ratio });
-      target.width = Math.round(viewport.width);
-      target.height = Math.round(viewport.height);
+      buffer.width = Math.round(viewport.width);
+      buffer.height = Math.round(viewport.height);
+      task = p.render({ canvas: buffer, viewport });
+      await task.promise;
+      if (!active) return;
+      target.width = buffer.width;
+      target.height = buffer.height;
+      const ctx = target.getContext("2d");
+      if (!ctx) throw Error("预览画布不可用");
+      ctx.drawImage(buffer, 0, 0);
+      buffer.width = buffer.height = 1;
+      last.current = { pdf, page, w: base.width, h: base.height };
       target.style.width = viewport.width / ratio + "px";
       target.style.height = viewport.height / ratio + "px";
-      task = p.render({ canvas: target, viewport });
-      await task.promise;
-      if (active && dot.current)
+      target.style.visibility = "";
+      if (dot.current)
         dot.current.scrollIntoView({ block: "center", inline: "center" });
     })().catch((e) => {
       if (active) fail(err(e));
@@ -106,7 +147,11 @@ export function TeXPreview({
       active = false;
       task?.cancel();
     };
-  }, [page, pdf, width, zoom, point]);
+  }, [page, pdf, width, zoom]);
+  useEffect(() => {
+    if (point && point.page === page)
+      dot.current?.scrollIntoView({ block: "center", inline: "center" });
+  }, [point, page]);
   async function lookup(position: object) {
     if (stale) return fail("正文已变更，重新编译后可定位");
     try {

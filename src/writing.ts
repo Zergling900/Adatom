@@ -1,5 +1,6 @@
 import type { Manuscript, Article } from "./model.ts";
 import { formatPapers } from "./citations.ts";
+import { scanTeX, citationSpans } from "./texScan.ts";
 
 export const templates = {
   article: "英文论文",
@@ -85,16 +86,7 @@ export function draft(
 }
 
 export function cleanTeX(tex: string) {
-  // Preserve line offsets for the outline and skip escaped percent signs.
-  return tex
-    .replace(
-      /\\begin\{(verbatim\*?|lstlisting|minted)\}[\s\S]*?\\end\{\1\}/g,
-      (v) => v.replace(/[^\n]/g, " "),
-    )
-    .replace(/\\verb\*?([^\w\s]).*?\1/g, (v) => " ".repeat(v.length))
-    .replace(/(\\.)|%[^\n]*/g, (v, escaped) =>
-      escaped ? v : " ".repeat(v.length),
-    );
+  return scanTeX(tex).clean;
 }
 export function outline(tex: string) {
   const clean = cleanTeX(tex);
@@ -110,14 +102,7 @@ export function outline(tex: string) {
   );
 }
 export function citeKeys(tex: string) {
-  const citations = new Set<string>();
-  const text = cleanTeX(tex);
-  for (const match of text.matchAll(
-    /\\(?:[aA]uto|[tT]ext|[pP]aren|[sS]mart|super|no|[fF]ull|[fF]oot|[fF]ootfull)?[cC]ite(?:p|t|author|year|yearpar|alp|alt|num)?\*?\s*(?:\[[^\]]*\]\s*){0,2}\{([^{}]+)\}/g,
-  ))
-    for (const key of match[1].split(","))
-      if (key.trim()) citations.add(key.trim());
-  return [...citations];
+  return [...new Set(citationSpans(cleanTeX(tex)).map((item) => item.key))];
 }
 export function bibliography(tex: string, papers: Article[]) {
   const keys = citeKeys(tex);

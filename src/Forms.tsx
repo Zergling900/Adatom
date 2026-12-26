@@ -329,26 +329,37 @@ export function Metadata({
           </div>
           {bag("collections", "集合（层级之间用 空格 / 空格 分隔）")}
           {bag("tags", "标签")}
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={p.localOnly !== false}
-              onChange={(e) => set({ ...p, localOnly: e.target.checked })}
-            />
-            仅本机处理，禁止向助手发送正文、选段和附件
+          <label>
+            此条文献的外部 AI 权限
+            <select
+              aria-label="此条文献的外部 AI 权限"
+              value={
+                p.localOnly === true
+                  ? "private"
+                  : p.localOnly === false
+                    ? "manual"
+                    : "auto"
+              }
+              onChange={(e) =>
+                set({
+                  ...p,
+                  localOnly:
+                    e.target.value === "private"
+                      ? true
+                      : e.target.value === "manual"
+                        ? false
+                        : undefined,
+                })
+              }
+            >
+              <option value="private">仅本机 · 禁止手动和自动外发</option>
+              <option value="auto">仅允许本机单独授权的自动任务</option>
+              <option value="manual">允许手动请求和已授权的自动任务</option>
+            </select>
+            <small>
+              自动任务包括中文书目和全文阅读，需在设置中分别开启。此处不改变文献库的加密同步。
+            </small>
           </label>
-          {p.localOnly !== false && (
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={p.localOnly === true}
-                onChange={(e) =>
-                  set({ ...p, localOnly: e.target.checked ? true : undefined })
-                }
-              />
-              同时禁止用题名和作者摘要生成中文书目
-            </label>
-          )}
           <label>
             作者摘要
             <textarea

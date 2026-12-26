@@ -27,9 +27,23 @@
 
 本机编辑使用乐观并发控制。过期父版本不能覆盖现有头。删除写入带 `deleted` 的下一修订，恢复继续写新版本。同期修改产生分支，保留所有父版本直到显式解决。
 
+## 0.5 阅读与发现
+
+不改变 SQLite 主库版本和交换目录布局。打开旧库无需重建作者摘要。新增的数据都沿用修订与附件指纹机制。
+
+| 位置 | 内容与恢复规则 |
+| --- | --- |
+| `summary` | `scope=full`、`version=adatom-reading-v1`。用 `paper` 和 `hash` 匹配当前附件。保留 `sourceVersion`、`inputHash`、`templateHash`、`model`、`text`、`parts`、`pageCount`、`emptyPages`、`evidence`、`unverifiedPages`。物理页从 1 开始，证据页须在范围内、有文字且不重复。无可核查页的结果不写入 |
+| `candidate` | `valueReview` 记录 `priority`、`why`、`check`、`model` 和 `basis`（`title` 或 `abstract`）。显式 `reminder` 可为 `keep` 或 `dismissed`。`remindAfter` 为毫秒时间戳，缺省或 0 表示不推迟。只对 `new` 状态显示到期提醒 |
+| `paper` | 收藏候选时以 `source` 关联原候选。添加附件写入新书目修订。作者摘要及 `abstractZh` 保持独立。每份全文摘要是单独记录，先前结果与已有笔记保留 |
+| 本机偏好 | `literature-v1` 区分设备与任务，至多一项任务在后台执行。`no-pdf-text-v1` 是可重建的本机缓存。旧库恢复为新设备时不会自动开始外发 |
+| 主题 | WebView 本地存储使用按设备区分的 `themes-v1`。载入时重新校验协议，不携带文献、外部资源或脚本，不进入修订、文献备份和网盘交换 |
+
+`localOnly` 缺省时禁止手动将文献发送给外部助手，允许已单独授权的自动任务。`true` 禁止手动和自动外发，`false` 允许手动走各服务的确认流程。是否启用自动任务仍取决于本机许可。解除限制不能撤回已发请求，限制也不改变网盘配对。
+
 ## 0.4 兼容字段
 
-`paper` 可附带 `titleZh`、`abstractZh`、`zhSource`（原题名与原摘要的内容指纹）、`zhModel`（模型记录）。SQLite 主库版本不变。缺少 `localOnly` 的历史条目仍限制全文，设备明确允许时可整理书目。显式 `true` 同时禁止书目外发。自动生成授权仅在对应设备生效。
+`paper` 可附带 `titleZh`、`abstractZh`、`zhSource`（原题名与原摘要的内容指纹）、`zhModel`（模型记录）。SQLite 主库版本不变。0.4 的题名和作者摘要授权不会自动升级为全文授权。自动任务的权限规则见上节。
 
 `articles/` 和 `articles-trash/` 中的目录按初始题名及文献标识生成。PDF 和 Markdown 阅读副本不进入同步协议，备份恢复后从库记录和可用对象重建。在这些目录手工添加的内容需要自行备份。
 

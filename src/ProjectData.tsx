@@ -133,7 +133,7 @@ function Plot({
               x2={554}
               y1={22 + 116 * v}
               y2={22 + 116 * v}
-              stroke="#dbe6e1"
+              stroke="var(--line)"
             />
             <text x={64} y={26 + 116 * v} textAnchor="end">
               {display(max - (max - min) * v)}
@@ -147,7 +147,7 @@ function Plot({
         ))}
         <path
           d={path}
-          stroke="#137962"
+          stroke="var(--brand)"
           fill="none"
           strokeWidth={2.3}
           strokeLinejoin="round"
@@ -159,7 +159,7 @@ function Plot({
               cx={sx(x)}
               cy={sy(y)}
               r={2.8}
-              fill="#15846d"
+              fill="var(--leaf)"
               stroke="#fff"
               strokeWidth={1}
             />
@@ -171,15 +171,15 @@ function Plot({
               x2={sx(current.x)}
               y1="15"
               y2="142"
-              stroke="#93aba2"
+              stroke="var(--muted)"
               strokeDasharray="3 3"
             />
             <circle
               cx={sx(current.x)}
               cy={sy(current.y)}
               r={5}
-              fill="#19634d"
-              stroke="white"
+              fill="var(--brand)"
+              stroke="var(--surface)"
               strokeWidth={2}
             />
           </g>

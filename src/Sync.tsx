@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo, useId } from "react";
 import { RefreshCw, FolderSync, ShieldCheck, AlertCircle } from "lucide-react";
 import { api, err, type Editor, type Row, type Snapshot } from "./model";
 import { Modal } from "./Forms";
@@ -45,7 +45,36 @@ export function SyncControl({ snap, editor }: Props) {
   const timer = useRef(0);
   const trailing = useRef(0);
   const connected = !!snap.folder;
-  const conflicts = groups(snap.revisions);
+  const conflicts = useMemo(() => groups(snap.revisions), [snap.revisions]);
+  const [hint, hover] = useState(false);
+  const tooltip = useId();
+  useEffect(() => {
+    if (!hint) return;
+    const closeTip = (e: KeyboardEvent) => {
+      if (e.key === "Escape") hover(false);
+    };
+    window.addEventListener("keydown", closeTip);
+    return () => window.removeEventListener("keydown", closeTip);
+  }, [hint]);
+  const last = snap.lastSync;
+  const trouble = !!(
+    error ||
+    personal.issue ||
+    conflicts.length ||
+    last?.pendingFiles ||
+    last?.deferred
+  );
+  const label = running
+    ? "正在交换"
+    : trouble
+      ? "需要检查"
+      : !connected
+        ? "本机文献库"
+        : snap.pending
+          ? "等待发布"
+          : last
+            ? "本机交换完成"
+            : "等待首次交换";
   async function dispatch(signal: string) {
     if (signal !== "input") set(true);
     if (signal === "manual") window.clearTimeout(trailing.current);
@@ -129,40 +158,96 @@ export function SyncControl({ snap, editor }: Props) {
   }
   return (
     <>
-      {connected && (
-        <button
-          aria-label="立即同步"
-          title="立即同步"
-          disabled={running}
-          onClick={() => dispatch("manual")}
-        >
-          <RefreshCw className={running ? "spin" : ""} />
-        </button>
-      )}
-      <button
-        className="local"
-        title="同步与冲突管理"
-        aria-label="同步与冲突管理"
-        onClick={() => open(true)}
+      <div
+        className="syncCluster"
+        onMouseEnter={() => hover(true)}
+        onMouseLeave={() => hover(false)}
+        onFocus={() => hover(true)}
+        onBlur={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget)) hover(false);
+        }}
       >
-        {error ||
-        personal.issue ||
-        conflicts.length ||
-        snap.lastSync?.pendingFiles ? (
-          <AlertCircle color="#ad652b" />
-        ) : connected ? (
-          <FolderSync />
-        ) : (
-          <i />
+        {connected && (
+          <button
+            aria-label="立即同步"
+            aria-describedby={hint ? tooltip : undefined}
+            disabled={running}
+            onClick={() => dispatch("manual")}
+          >
+            <RefreshCw className={running ? "spin" : ""} />
+          </button>
         )}
-        {conflicts.length
-          ? conflicts.length + " 个冲突"
-          : connected
-            ? snap.pending
-              ? snap.pending + " 条待同步"
-              : "已连接目录"
-            : "本地库"}
-      </button>
+        <button
+          className="local"
+          aria-describedby={hint ? tooltip : undefined}
+          aria-label="同步与冲突管理"
+          onClick={() => {
+            hover(false);
+            open(true);
+          }}
+        >
+          {trouble ? (
+            <AlertCircle className="syncAlert" />
+          ) : connected ? (
+            <FolderSync />
+          ) : (
+            <i />
+          )}
+          {conflicts.length
+            ? conflicts.length + " 个冲突"
+            : connected
+              ? snap.pending
+                ? snap.pending + " 条待同步"
+                : "已连接目录"
+              : "本地库"}
+        </button>
+        {hint && !show && (
+          <div id={tooltip} role="tooltip" className="syncTip">
+            <strong className={trouble ? "syncAlert" : ""}>
+              <ShieldCheck />
+              {label}
+            </strong>
+            {connected ? (
+              <>
+                <small>
+                  {last
+                    ? "上次完成 " + new Date(last.completed).toLocaleString()
+                    : "启动及空闲时自动交换"}{" "}
+                  · 空闲 {snap.idleMinutes} 分钟
+                </small>
+                <div className="syncStats">
+                  <div>
+                    <b>{snap.pending}</b>待发布
+                  </div>
+                  <div>
+                    <b>{last?.pendingFiles || 0}</b>待传附件
+                  </div>
+                  <div>
+                    <b>{conflicts.length + personal.conflicts}</b>冲突
+                  </div>
+                </div>
+                {!!last?.deferred && (
+                  <small>暂缺父版本 {last.deferred} 条</small>
+                )}
+                <span>
+                  手选对话 <b>{personal.status("chats")}</b>
+                </span>
+                <span>
+                  个人词典 <b>{personal.status("terms")}</b>
+                </span>
+                <small>
+                  {trouble
+                    ? "点击查看同步与冲突管理。"
+                    : "点击圆箭头立即同步。"}{" "}
+                  云端进度请在网盘客户端查看。
+                </small>
+              </>
+            ) : (
+              <small>点击连接加密交换目录或查看冲突。</small>
+            )}
+          </div>
+        )}
+      </div>
       {show && (
         <Modal title="同步与冲突管理" close={close} large>
           <div className="formBody syncForm">

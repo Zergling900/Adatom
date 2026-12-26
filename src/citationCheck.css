@@ -1,0 +1,204 @@
+.writingBody {
+  position: relative;
+}
+.texCenter .wInfo input:first-child {
+  flex: 1;
+}
+.texCenter .wInfo input[aria-label="稿件所属项目"] {
+  max-width: 30%;
+}
+.wInfo .commentsToggle {
+  color: var(--brand);
+  font-size: 12px;
+  flex-shrink: 0;
+  gap: 5px;
+  padding: 4px 6px;
+}
+.wInfo .commentsToggle svg.lucide {
+  width: 15px;
+  height: 15px;
+}
+.wInfo .commentsToggle[aria-pressed="true"],
+.writer .tools .auditButton[aria-pressed="true"] {
+  background: var(--tint);
+  color: var(--brand);
+}
+@container (max-width:320px) {
+  .commentsToggle span {
+    display: none;
+  }
+}
+.editorPane .texCitation {
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--leaf);
+  border-radius: 3px;
+}
+.editorPane .texCitation:hover {
+  background: var(--tint);
+  color: var(--brand);
+}
+.citationCheck {
+  border: 1px solid var(--line);
+  outline: none;
+  position: absolute;
+  top: 12px;
+  width: 450px;
+  z-index: 12;
+  max-height: calc(100% - 24px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  gap: 12px;
+  background: var(--surface, white);
+  color: var(--ink);
+  border-radius: 16px;
+  box-shadow:
+    0 18px 52px #152e2b22,
+    0 2px 9px #10251b15;
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.citationCheck > header {
+  padding: 10px 12px 10px 17px;
+  color: var(--brand);
+  border-bottom: 1px solid var(--line);
+  background: var(--quiet);
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+.citationCheck > header strong {
+  font-size: 14px;
+}
+.citationCheck > p,
+.citationCheck > .auditNotice {
+  padding: 0 18px 16px;
+}
+.citationCheck > .auditNotice {
+  color: var(--warning, #935411);
+  max-height: 120px;
+  overflow: auto;
+}
+.auditFilters,
+.auditPager {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.auditFilters {
+  padding: 0 16px;
+  flex-wrap: wrap;
+}
+.auditFilters button,
+.auditPager button {
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  padding: 4px 7px;
+  border: 1px solid transparent;
+}
+.auditFilters button[aria-pressed="true"],
+.auditPager button:hover,
+.auditFilters button:hover {
+  color: var(--brand);
+  background: var(--tint);
+}
+.auditFilters button[aria-pressed="true"] {
+  border-color: var(--brand);
+}
+.auditPager {
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.auditPager button {
+  padding: 4px;
+}
+.citeAnchors > small {
+  align-self: center;
+  padding-right: 4px;
+}
+.auditNav {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 16px;
+  color: var(--muted);
+}
+.auditNav select {
+  flex: 1;
+  min-width: 0;
+  font-weight: 500;
+  color: var(--brand);
+}
+.citationScroll {
+  padding: 0 16px 18px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.citationScroll small,
+.auditPaper p {
+  font-size: 12px;
+  color: var(--muted);
+}
+.auditPaper {
+  display: grid;
+  gap: 7px;
+  padding: 13px 15px;
+  background: var(--quiet);
+  border-radius: 12px;
+}
+.auditPaper h3 {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.auditPaper .line,
+.citeAnchors {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.auditPaper .line button,
+.citeAnchors button,
+.citationScroll article button {
+  padding: 4px 8px;
+  font-size: 12px;
+}
+.citeAnchors {
+  margin: 10px 0;
+}
+.citeAnchors button,
+.candidateMatch {
+  background: var(--tint);
+  color: var(--brand);
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.citationScroll article {
+  display: grid;
+  gap: 7px;
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  margin-top: 12px;
+}
+.citationScroll article b {
+  color: var(--brand);
+}
+.citationScroll summary {
+  cursor: pointer;
+}
+.citationScroll details[open] > summary {
+  margin-bottom: 8px;
+  color: var(--muted);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .citationCheck {
+    animation: showTip 0.13s ease-out both;
+  }
+}

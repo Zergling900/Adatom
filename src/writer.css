@@ -14,7 +14,7 @@
   text-align: center;
   height: 100%;
   color: var(--muted);
-  background: linear-gradient(180deg, #fff 12%, #f2f7f5);
+  background: linear-gradient(180deg, var(--surface) 12%, var(--quiet));
   line-height: 1.85;
 }
 .writerEmpty h2 {
@@ -68,14 +68,14 @@
   min-height: 0;
   display: flex;
   flex: 1;
-  background: white;
+  background: var(--surface);
 }
 .wSide {
   display: flex;
   flex-direction: column;
   width: clamp(260px, 23vw, 350px);
   border-right: 1px solid var(--line);
-  background: #f6f8f7;
+  background: var(--quiet);
 }
 .wSide > .wbar,
 .texPreview > .wbar {
@@ -83,7 +83,7 @@
   padding: 4px 6px;
   gap: 1px;
   font-size: 12px;
-  background: white;
+  background: var(--surface);
 }
 .wSide > .wbar button,
 .texPreview > .wbar button {
@@ -93,7 +93,7 @@
 .wSide button.wActive {
   color: var(--brand);
   font-weight: 600;
-  background: #e3f0eb;
+  background: var(--tint);
 }
 .wScroll {
   flex: 1;
@@ -114,7 +114,7 @@
   display: grid;
   gap: 6px;
   grid-template-columns: minmax(0, 1fr);
-  border-bottom: 1px solid #dce3df;
+  border-bottom: 1px solid var(--line);
   overflow-wrap: anywhere;
 }
 .wScroll p,
@@ -129,9 +129,9 @@
   color: var(--muted);
 }
 .wScroll blockquote {
-  color: #39534a;
+  color: var(--ink-soft);
   padding: 4px 9px;
-  border-left: 2px solid #adc7bd;
+  border-left: 2px solid var(--control-line);
   font-size: 12px;
   white-space: pre-wrap;
   max-height: 152px;
@@ -233,7 +233,7 @@
 }
 .editorPane .cm-editor {
   height: 100%;
-  background: #fff;
+  background: var(--surface);
 }
 .editorPane .cm-editor.cm-focused {
   outline: none;
@@ -253,20 +253,20 @@
 }
 .editorPane .cm-gutters {
   border: none;
-  color: #93a39d;
+  color: var(--muted);
   background: var(--quiet);
   font-size: 12px;
 }
 .editorPane .cm-activeLineGutter,
 .editorPane .cm-activeLine {
-  background: rgba(52, 131, 97, 0.064);
+  background: var(--active-line);
 }
 .editorPane .cm-tooltip-autocomplete {
   max-width: 400px;
 }
 .editorPane .cm-tooltip-autocomplete li[aria-selected] {
   background: var(--brand);
-  color: white;
+  color: var(--on-brand);
 }
 .wStatus {
   background: var(--quiet);
@@ -287,7 +287,7 @@
   display: flex;
   flex-direction: column;
   border-left: 1px solid var(--line);
-  background: #e7ece9;
+  background: var(--subline);
 }
 .texScroll {
   flex: 1;
@@ -319,28 +319,28 @@
 .texHint {
   padding: 8px 10px;
   text-align: center;
-  background: #f8fbf9;
+  background: var(--panel);
   color: var(--muted);
 }
 .texPreview details {
   max-height: 27%;
   overflow: auto;
-  background: #fff8ea;
+  background: var(--warning-tint);
   padding: 8px 10px;
 }
 .texWarn,
 .compileError {
   padding: 8px 12px;
   font-size: 12px;
-  color: #8c541c;
-  background: #fff6e1;
+  color: var(--warning);
+  background: var(--warning-tint);
   overflow-wrap: anywhere;
 }
 .compileError {
   max-height: 23%;
   overflow: auto;
-  color: #8e3c28;
-  background: #fff0ec;
+  color: var(--danger);
+  background: var(--danger-tint);
 }
 .compileError button:first-child {
   float: right;
@@ -374,7 +374,7 @@
 .wAssistant pre,
 .wAssistant .advice {
   padding: 10px;
-  background: white;
+  background: var(--surface);
   white-space: pre-wrap;
   border: 1px solid var(--line);
   overflow-wrap: anywhere;

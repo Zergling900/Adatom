@@ -182,6 +182,37 @@ impl Store {
     }
 
     /// A direct import deduplicates by content, never by title or DOI.
+    /// A saved candidate may have changed while a PDF was being validated.
+    /// Attach only to its exact revision, without replacing another attachment.
+    pub fn attach_first_pdf(
+        &mut self,
+        doc: &str,
+        rev: &str,
+        name: &str,
+        data: &[u8],
+    ) -> Result<Value> {
+        ensure!(
+            self.current_revision(doc, rev)?,
+            "文献已变化，请刷新后再添加"
+        );
+        let mut row = load_rev(&self.db, rev)?.context("未找到已收藏文献")?;
+        ensure!(
+            row.doc == doc
+                && row.data["kind"] == "paper"
+                && row.data["deleted"] != true
+                && row.data["files"].as_array().is_some_and(Vec::is_empty),
+            "文献已移除或已有附件"
+        );
+        let hash = self.store_pdf(data)?;
+        row.data["files"] = json!([{"hash":hash,"name":name,"size":data.len()}]);
+        self.edit(vec![Edit {
+            doc: doc.to_owned(),
+            parents: vec![rev.to_owned()],
+            data: row.data,
+        }])?;
+        Ok(json!({"doc":doc,"hash":hash,"duplicate":false}))
+    }
+
     /// An explicit attachment can share the same bytes across several records.
     pub fn import_pdf(
         &mut self,
@@ -287,8 +318,30 @@ impl Store {
             "INSERT OR REPLACE INTO indexed VALUES(?,?,1)",
             params![hash, pages.len() as i64],
         )?;
+        let empty_key = format!("no-pdf-text-v1/{hash}");
+        if pages.iter().all(|page| page.trim().is_empty()) {
+            tx.execute(
+                "INSERT OR REPLACE INTO preferences VALUES(?,'1')",
+                [&empty_key],
+            )?;
+        } else {
+            tx.execute("DELETE FROM preferences WHERE name=?", [&empty_key])?;
+        }
         tx.commit()?;
         Ok(())
+    }
+
+    /// The reading queue should not load every PDF or FTS row to count work.
+    pub fn readable_attachments(&self) -> Result<std::collections::HashSet<String>> {
+        let hashes = self
+            .db
+            .prepare("SELECT hash FROM indexed WHERE version=1 AND pages>0 AND NOT EXISTS (SELECT 1 FROM preferences WHERE name='no-pdf-text-v1/' || indexed.hash)")?
+            .query_map([], |r| r.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        Ok(hashes
+            .into_iter()
+            .filter(|h| valid_hash(h) && self.object(h).is_file())
+            .collect())
     }
 
     pub fn pages(&self, hash: &str) -> Result<Vec<String>> {

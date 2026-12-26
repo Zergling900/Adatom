@@ -1,6 +1,13 @@
 # Adatom
 
-为个人研究设计的离线文献工作台。当前版本为 **0.4.0**（macOS 构建 7，本机构建）。导入 PDF 和 Zotero 书目后，可以在阅读时留下一条待引用记录，从证据表回到原页，再在稿件中插入稳定的引用键。
+为个人研究设计的离线文献工作台。当前版本为 **0.5.0**（macOS 构建 8，本机构建）。导入 PDF 和 Zotero 书目后，可以在阅读时留下一条待引用记录，从证据表回到原页，再在稿件中插入稳定的引用键。
+
+## 0.5 的阅读与写作
+
+- 在写作区切换“隐藏中文注释”，保留文件、撤销历史和右侧助手。点击引用键或“核查”，查看章节、项目书目、文献记录和原页证据。见[写作项目指南](docs/PROJECT_WORKSPACE.md)。
+- 在“设置 → 主题”切换外观、调节字号或导入本机 JSON 主题。[主题开发指南](docs/THEMES.md)提供两份完整示例、离线验证和兼容规则。
+- 普通文献可单独授权订阅模型通读 PDF 文字层并写带物理页码的中文摘要。保留作者原文、中文简述与旧版。每日发现可另行开启自动价值评估，查看理由、核对问题和次日提醒。新设备默认不外发。见[阅读与发现](docs/USER_GUIDE.md#全文阅读与科研摘要)。
+- 将指针停在同步按钮上，或用 Tab 聚焦，查看本机交换时间、待发记录、附件、冲突、手选对话和词典状态。请在网盘客户端确认云端进度。
 
 ## 开始使用
 
@@ -27,7 +34,7 @@
 | 研究数据 | 按实验或任务 ID 关联数值、单位、不确定度、条件及出处，导出 CSV、JSON、SQLite |
 | 多设备 | 独立本地库、变更历史、加密目录交换、固定和按需 PDF、冲突处理 |
 | 研究辅助 | 本机翻译、摘要和语义检索，按授权使用兼容服务，保留来源与页码 |
-| 每日发现 | Crossref、arXiv、RSS 独立收件箱，可选 Linux 归档主机 |
+| 每日发现 | Crossref、arXiv、RSS 收件箱、重点提醒、手动获取已收藏的 arXiv 公开 PDF，可选 Linux 归档主机 |
 | 写作 | 多文件 LaTeX、五套模板、引用、双向定位、项目导出，右侧 Codex、Gemini 与 Claude 聊天及受控编辑 |
 | 项目数据 | CSV、TSV、工作簿、结构和模拟输出、图片与 PDF。表格选行、统计、绘图和按页引用 |
 
@@ -46,6 +53,6 @@ scripts/build-macos.sh
 
 ## 文档
 
-[产品范围](docs/REQUIREMENTS.md) · [路线图](ROADMAP.md) · [任务书](docs/TASKS.md) · [架构](ARCHITECTURE.md) · [数据模型](docs/DATA_MODEL.md) · [同步协议](docs/SYNC_PROTOCOL.md) · [模型与发现](docs/AI_ARCHITECTURE.md) · [归档主机](docs/STATION.md) · [研究数据](docs/RESEARCH_DATA.md)
+[主题开发](docs/THEMES.md) · [产品范围](docs/REQUIREMENTS.md) · [路线图](ROADMAP.md) · [任务书](docs/TASKS.md) · [架构](ARCHITECTURE.md) · [数据模型](docs/DATA_MODEL.md) · [同步协议](docs/SYNC_PROTOCOL.md) · [模型与发现](docs/AI_ARCHITECTURE.md) · [归档主机](docs/STATION.md) · [研究数据](docs/RESEARCH_DATA.md)
 
 [测试策略](docs/TEST_STRATEGY.md) · [变更记录](CHANGELOG.md) · [会话交接](docs/SESSION_HANDOFF.md) · [协作规范](AGENTS.md)

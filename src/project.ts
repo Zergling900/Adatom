@@ -251,9 +251,8 @@ type Dep = {
   kind: "tex" | "bib" | "image" | "package" | "table";
   extension: string;
 };
-function dependencies(text: string) {
-  const clean = cleanTeX(text),
-    result: Dep[] = [];
+export function dependencies(text: string, clean = cleanTeX(text)) {
+  const result: Dep[] = [];
   for (const m of clean.matchAll(
     /\\(input|include|bibliography|addbibresource|includegraphics\*?|documentclass|usepackage|RequirePackage|bibliographystyle|pgfplotstableread|csvreader|addplot\+?\s*(?:\[[^\]]*\])?\s*table)\s*(?:\[[^\]]*\]\s*)?\{([^{}]+)\}/g,
   )) {

@@ -1,7 +1,9 @@
-//! Discovery is independent of the reader and user activity timers. Only
-//! locally enabled, exact subscription revisions may make network requests.
+//! Discovery polling is independent of reader activity and restricted to
+//! locally enabled subscriptions. Saved arXiv PDFs require an explicit click.
+mod open_paper;
 use adatom_store::{Edit, Revision, Store, now};
 use anyhow::{Context, Result, bail, ensure};
+pub use open_paper::{OpenPaper, download_arxiv};
 use regex::Regex;
 use reqwest::{Url, blocking::Client};
 use serde::{Deserialize, Serialize};

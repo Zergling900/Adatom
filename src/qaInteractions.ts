@@ -11,6 +11,8 @@ import {
 import { draft, prepare, templates, type Template } from "./writing";
 import { openPDF, pageText } from "./pdf";
 import { threads } from "./chatHistory";
+import { sample as themeSample } from "./themes";
+import { sample as fixturePDF } from "./sample";
 
 // Synthetic replies for the isolated diagnostic WebView only. The Rust QA
 // backend separately refuses real writing requests, including when this queue is empty.
@@ -95,6 +97,50 @@ export async function addSamples(snap: Snapshot) {
   await api("save", {
     edits: [
       change(a, paper),
+      create({
+        kind: "summary",
+        paper: a.doc,
+        hash: paper.files[0].hash,
+        version: "adatom-reading-v1",
+        model: "合成示例",
+        scope: "full",
+        pageCount: 2,
+        parts: 1,
+        emptyPages: [],
+        unverifiedPages: [],
+        sourceVersion: a.rev,
+        inputHash: "sample",
+        templateHash: "sample",
+        text: "模型显示，在相同温度下，吸附原子跨越台阶比沿平台迁移更困难。[p.1] 台阶可能限制长距离扩散，判断这一点还需要对照更多温度下的迁移率。[p.2]\n\n## 研究设置\n\n对照两类表面位点，保持温度为 \\(T = 300\\,\\mathrm{K}\\)。[p.2]\n\n## 阅读时需要留意\n\n这是一份界面测试样例，只用于检查公式、原文定位和阅读布局。",
+        evidence: [
+          { page: 1, excerpt: "Adatom sample page 1" },
+          { page: 2, excerpt: "Adatom sample page 2" },
+        ],
+      }),
+      create({
+        kind: "candidate",
+        provider: "crossref",
+        project: "示例",
+        entry: {
+          ...blank(),
+          title: "How point defects affect migration along terraces",
+          abstract: "A synthetic comparison includes matched control surfaces.",
+          journal: "Sample Letters",
+          year: "2026",
+          authors: ["Example, Ada"],
+        },
+        state: "new",
+        score: 1,
+        reason: "题名命中检索条件",
+        discovered: Date.now(),
+        valueReview: {
+          priority: true,
+          model: "合成示例",
+          basis: "abstract",
+          why: "设置了几何条件相同的对照面，有助于区分缺陷和晶面取向的影响。",
+          check: "温度和边界条件是否一致？",
+        },
+      }),
       ...examples.map((title, i) =>
         create({
           ...blank(),
@@ -242,6 +288,82 @@ export async function interact() {
     query(".listRow.selected .rowTitle")?.textContent?.includes("tungsten"),
   );
   await shot("shelf");
+  const theme = async (name: string, save = true) => {
+    await click('button[aria-label="设置"]');
+    await click('button[aria-label="主题"]');
+    await click('.themeTile[aria-label="' + name + '"]');
+    await until(
+      "preview " + name,
+      () =>
+        query(".themeTile[aria-pressed=true]")?.getAttribute("aria-label") ===
+        name,
+    );
+    if (!save) await shot("themes");
+    await button(save ? "应用主题" : "取消", 'dialog[aria-label="主题"]');
+    await click(
+      'dialog[aria-label="文献库设置"] button[aria-label="关闭对话框"]',
+    );
+  };
+  const initialTheme = document.documentElement.dataset.theme;
+  await theme("暖纸", false);
+  if (document.documentElement.dataset.theme !== initialTheme)
+    throw Error("theme preview changed saved appearance");
+  await theme("松夜");
+  if (document.documentElement.dataset.appearance !== "dark")
+    throw Error("dark theme not applied");
+  await shot("dark-shelf");
+  await theme("青瓷");
+  await click('button[aria-label="设置"]');
+  await click('button[aria-label="主题"]');
+  const studio = 'dialog[aria-label="主题"]';
+  const file = document.querySelector<HTMLInputElement>(
+    'input[aria-label="选择 JSON 主题"]',
+  )!;
+  const transfer = new DataTransfer();
+  transfer.items.add(
+    new File([JSON.stringify(themeSample)], "example.json", {
+      type: "application/json",
+    }),
+  );
+  file.files = transfer.files;
+  file.dispatchEvent(new Event("change", { bubbles: true }));
+  await until(
+    "plugin read",
+    () => document.documentElement.dataset.theme === themeSample.id,
+  );
+  await button("应用主题", studio);
+  await click('button[aria-label="主题"]');
+  await until(
+    "plugin persisted",
+    () =>
+      query(".themeTile[aria-pressed=true]")?.getAttribute("aria-label") ===
+      themeSample.name,
+  );
+  await shot("theme-plugin");
+  await button("移除", studio);
+  await button("确认移除", studio);
+  await click('.themeTile[aria-label="青瓷"]');
+  await button("应用主题", studio);
+  await click(
+    'dialog[aria-label="文献库设置"] button[aria-label="关闭对话框"]',
+  );
+  await trace(
+    "theme preview, cancellation, switching, plugin installation and removal",
+  );
+  await click(".fullReading > summary");
+  await button("宽屏阅读", ".fullReading");
+  await until(
+    "reading formula and page numbers",
+    () => query(".readingSheet .katex") && query(".readingSheet .pageLink"),
+  );
+  await shot("reading-sheet");
+  await click('.readingSheet button[aria-label="核对原文第 2 页"]');
+  await until("reading evidence opens exact PDF page", () =>
+    query(".paper .textLayer span")?.textContent?.includes("page 2"),
+  );
+  await button("文献库", ".tabs");
+  if (query(".fullReading[open]")) await click(".fullReading > summary");
+  await trace("full reading sheet, formula and inline page jump");
   const selectedTitle = query(".listRow.selected .rowTitleZh");
   if (!selectedTitle?.textContent?.includes("钨表面"))
     throw Error("Chinese title missing");
@@ -565,6 +687,18 @@ export async function interact() {
   await until("citation", () =>
     query(".cm-content")?.textContent?.includes("\\cite{Demo:W110}"),
   );
+  window.getSelection()?.removeAllRanges();
+  await click('.cm-content [data-tex-cite="Demo:W110"]');
+  await until("matching article", () =>
+    query(".auditPaper")?.textContent?.includes("钨表面"),
+  );
+  if (!query(".writerChat")?.offsetWidth)
+    throw Error("AI dock hidden by citation audit");
+  if (query(".citationCheck .auditNotice"))
+    throw Error("generated bibliography incorrectly flagged");
+  await shot("citation-audit");
+  await click('button[aria-label="关闭引用核查"]');
+  await trace("editor citation to matching article and local evidence");
   if (import.meta.env.VITE_ADATOM_PORTABLE_QA !== "1") {
     await button("编译", ".writer");
     await button("编译可信源码", "dialog[open]");
@@ -580,6 +714,20 @@ export async function interact() {
         query(".texPreview .textLayer span")?.getBoundingClientRect().height,
     );
     await shot("editor");
+    await theme("松夜");
+    await shot("dark-editor");
+    await shot("small");
+    await wait(420);
+    if (
+      !query(".writerChat")?.offsetWidth ||
+      !query(".texPreview canvas")?.offsetWidth ||
+      query(".writer")!.scrollWidth > window.innerWidth + 2
+    )
+      throw Error("narrow preview hid chat or overflowed");
+    await shot("narrow-preview");
+    await shot("normal");
+    await theme("青瓷");
+    await wait(480);
     await selectSample(".texPreview", "Manuscript");
     await until(
       "translation in compiled PDF",
@@ -790,6 +938,27 @@ export async function interact() {
     );
   });
   await shot("project");
+  const { EditorView: CodeView } = await import("@codemirror/view");
+  const currentSource = () =>
+    CodeView.findFromDOM(query(".cm-content")!)!.state.doc.toString();
+  const originalSource = currentSource();
+  if (!originalSource.includes("中文注释"))
+    throw Error("missing comment fixture");
+  await click('button[aria-label="隐藏中文注释"]');
+  if (
+    currentSource() !== originalSource ||
+    query(".cm-content")?.textContent?.includes("中文注释") ||
+    query(".closeFile.unsaved")
+  )
+    throw Error("hidden comments were edited or visible");
+  await shot("comments");
+  await click('button[aria-label="显示中文注释"]');
+  if (
+    currentSource() !== originalSource ||
+    !query(".cm-content")?.textContent?.includes("中文注释")
+  )
+    throw Error("comments not restored");
+  await trace("source-preserving Chinese comment toggle");
   async function model(
     prompt: string,
     message: string,
@@ -840,10 +1009,12 @@ export async function interact() {
     !query(".diffEditor")?.textContent?.includes("We study")
   )
     throw Error("unsafe inline review");
-  const color = (s: string) =>
-    getComputedStyle(query(s)!)
-      .backgroundColor.match(/[0-9]+/g)!
-      .map(Number);
+  const color = (s: string) => {
+    const ctx = document.createElement("canvas").getContext("2d")!;
+    ctx.fillStyle = getComputedStyle(query(s)!).backgroundColor;
+    ctx.fillRect(0, 0, 1, 1);
+    return ctx.getImageData(0, 0, 1, 1).data;
+  };
   const [red, green] = color(".diffEditor .cm-deletedChunk"),
     [r, g] = color(".diffEditor .cm-changedLine");
   if (!(red > green && g > r))
@@ -1279,6 +1450,45 @@ export async function interact() {
   if (snap.progress[0]?.page !== 1 || snap.progress[0]?.zoom !== 125)
     throw Error("progress not saved by reader");
   await click('button[title="每日发现"]');
+  await until("priority reason", () =>
+    query(".valueReview.important")?.textContent?.includes("对照面"),
+  );
+  await shot("reminders");
+  await button("明天再看", ".reminderBar");
+  await until("deferred", () => !query(".valueReview.important"));
+  await button("收件箱 1", 'dialog[aria-label="每日发现"]');
+  await button("加入重点提醒", ".reminderBar");
+  await until("due again", () => query(".valueReview.important"));
+  await button("消除提醒", ".reminderBar");
+  await until(
+    "dismissed",
+    () => !query(".valueReview.important") && !!query(".result .reminderBar"),
+  );
+  await button("收藏入库", "dialog[open] .result");
+  await button("已收藏", 'dialog[aria-label="每日发现"]');
+  const attachment = await until("manual PDF attachment", () =>
+    document.querySelector<HTMLInputElement>(".discoveryFile input[type=file]"),
+  );
+  if (query(".discoveryFile")?.textContent?.includes("下载公开 PDF"))
+    throw Error("Crossref enabled an automatic URL");
+  const upload = new DataTransfer();
+  upload.items.add(
+    new File([fixturePDF()], "sample.pdf", { type: "application/pdf" }),
+  );
+  attachment.files = upload.files;
+  attachment.dispatchEvent(new Event("change", { bubbles: true }));
+  await until(
+    "indexed local attachment on saved paper",
+    () => query(".discoveryFile") && !query(".discoveryFile input[type=file]"),
+  );
+  const savedItem = selectRows(
+    (await api<Snapshot>("snapshot")).revisions,
+    "paper",
+  ).find((v) => v.data.source?.startsWith("discovery:"));
+  if (!savedItem || savedItem.data.files[0]?.hash !== snap.available[0])
+    throw Error("discovery attachment mismatch");
+  await trace("saved candidate linked to a user-selected PDF");
+  await button("管理订阅", 'dialog[aria-label="每日发现"]');
   const service = document.querySelector<HTMLSelectElement>(
     'select[aria-label="发现服务商"]',
   )!;
@@ -1336,6 +1546,19 @@ export async function interact() {
   )
     throw Error("personal sync did not match selection");
   await button("关闭", "dialog[open]");
+  const syncButton = query('button[aria-label="同步与冲突管理"]')!;
+  syncButton.blur();
+  syncButton.focus();
+  await until("sync tip", () =>
+    query(".syncTip")?.textContent?.includes("个人词典"),
+  );
+  if (query(".syncTip")!.textContent!.includes("Adatom-v1"))
+    throw Error("tooltip exposed a path");
+  await shot("sync-tip");
+  syncButton.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+  );
+  await until("tip dismissed", () => !query(".syncTip"));
   await trace(
     "selective encrypted sync, terms and visible sizes in a temporary exchange directory",
   );

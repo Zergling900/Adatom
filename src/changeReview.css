@@ -4,7 +4,7 @@
   display: flex;
   flex-direction: column;
   flex: 1;
-  background: white;
+  background: var(--surface);
 }
 .reviewHead,
 .reviewJumps,
@@ -16,9 +16,9 @@
 }
 .reviewHead {
   padding: 5px 9px 5px 14px;
-  color: #325d50;
+  color: var(--brand);
   border-bottom: 1px solid var(--line);
-  background: #fafcfb;
+  background: var(--panel);
 }
 .reviewHead > svg {
   flex: none;
@@ -63,34 +63,34 @@
   font-weight: 550;
 }
 .reviewLegend span:first-child {
-  background: #ffe4e2;
-  color: #96342f;
+  background: var(--danger-tint);
+  color: var(--danger);
 }
 .reviewLegend span:nth-child(2) {
-  background: #d9f5de;
-  color: #136439;
+  background: var(--success-tint);
+  color: var(--success);
 }
 .reviewLegend small {
   margin-left: auto;
 }
 .changeReview .diffEditor .cm-editor.cm-merge-b .cm-changedLine {
-  background-color: #def6e4;
-  box-shadow: inset 3px 0 #2e9854;
+  background-color: var(--success-tint);
+  box-shadow: inset 3px 0 var(--success);
 }
 .changeReview .diffEditor .cm-editor.cm-merge-b .cm-changedText {
-  background: #a5e9b8;
-  color: #0a5126;
+  background: var(--success-strong);
+  color: var(--success);
 }
 .changeReview .diffEditor .cm-editor .cm-deletedChunk {
   padding: 0 8px;
   margin: 0;
-  background: #ffe6e3;
-  box-shadow: inset 3px 0 #d45c55;
-  color: #882c29;
+  background: var(--danger-tint);
+  box-shadow: inset 3px 0 var(--danger);
+  color: var(--danger);
 }
 .changeReview .diffEditor .cm-editor .cm-deletedText {
-  color: #7c1d1c;
-  background: #ffbdb6;
+  color: var(--danger);
+  background: var(--danger-strong);
 }
 .changeReview
   .diffEditor
@@ -108,9 +108,9 @@
 }
 .changeReview .diffEditor .cm-line.cm-changedLine::before {
   content: "+";
-  color: #147540;
+  color: var(--success);
 }
 .changeReview .diffEditor .cm-deletedLine::before {
   content: "−";
-  color: #a0332b;
+  color: var(--danger);
 }

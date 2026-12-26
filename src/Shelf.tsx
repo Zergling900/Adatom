@@ -32,7 +32,6 @@ import {
   collectionPaths,
   compareDuplicateKeys,
   err,
-  fileFor,
   normalizeQuery,
   searchText,
   attachedText,
@@ -171,6 +170,13 @@ export function Shelf({
     const live = papers.filter((a) => !a.data.deleted);
     const progress = new Map(snap.progress.map((p) => [p.hash, p]));
     const intents = selectRows(rows, "intent");
+    const byPaper = new Map<string, typeof intents>();
+    for (const row of intents) {
+      const key = row.data.paper;
+      if (!byPaper.has(key)) byPaper.set(key, []);
+      byPaper.get(key)!.push(row);
+    }
+    const local = new Set(snap.available);
     const dups = compareDuplicateKeys(live);
     const attached = new Map<string, string[]>();
     for (const r of rows) {
@@ -182,8 +188,9 @@ export function Shelf({
     }
     const entries = papers.map((a) => {
       const p = a.data,
-        own = intents.filter((i) => i.data.paper === a.doc);
-      const available = fileFor(p, snap.available);
+        own = byPaper.get(a.doc) ?? [];
+      let keywords: string | undefined;
+      const available = p.files.find((f) => local.has(f.hash));
       const last = p.files
         .map((f) => progress.get(f.hash))
         .filter(Boolean)
@@ -194,10 +201,7 @@ export function Shelf({
         flags.push("all");
         if (p.starred) flags.push("favorite");
         if (last) flags.push("recent");
-        if (
-          !available ||
-          p.files.some((f) => !f.hash || !snap.available.includes(f.hash))
-        )
+        if (!available || p.files.some((f) => !f.hash || !local.has(f.hash)))
           flags.push("missing");
         if (dups.has(a.doc)) flags.push("duplicates");
         if (own.some((i) => i.data.cited)) flags.push("used");
@@ -211,15 +215,18 @@ export function Shelf({
         own,
         available,
         collections: collectionPaths(p),
-        keywords: searchText(p, attached.get(a.doc) || []),
+        // A full reading can be much longer than the citation. Only normalize
+        // it for records that reach an actual text search, once per snapshot.
+        get keywords() {
+          return (keywords ??= searchText(p, attached.get(a.doc) || []));
+        },
       };
     });
+    const order = new Intl.Collator("zh-CN", { numeric: true });
     function count(values: string[]) {
       const map = new Map<string, number>();
       for (const v of values) if (v) map.set(v, (map.get(v) || 0) + 1);
-      return [...map.entries()].sort(([a], [b]) =>
-        a.localeCompare(b, "zh-CN", { numeric: true }),
-      );
+      return [...map.entries()].sort(([a], [b]) => order.compare(a, b));
     }
     const top = entries.filter((x) => !x.p.deleted);
     return {

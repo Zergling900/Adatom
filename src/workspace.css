@@ -16,7 +16,7 @@
   min-height: 48px;
   gap: 5px;
   padding: 6px 12px;
-  border-bottom: 1px solid #d6e0dc;
+  border-bottom: 1px solid var(--line);
 }
 .writer .tools button {
   font-size: 13px;
@@ -36,11 +36,11 @@
   background: var(--quiet);
 }
 .writer .tools button[aria-pressed="true"] {
-  background: #edf4f1;
+  background: var(--quiet);
   color: var(--brand);
 }
 .writer .tools .chatToggle[aria-pressed="true"] {
-  background: #dfeee8;
+  background: var(--tint);
   font-weight: 550;
 }
 .writer .tools .primary:not(.createDraft) {
@@ -89,15 +89,15 @@
   flex-shrink: 0;
 }
 .wSide {
-  background: #f7f9f8;
+  background: var(--quiet);
   container-type: inline-size;
 }
 .wSide .paneTabs,
 .writerChat .chatHeader {
   height: 40px;
   min-height: 40px;
-  background: #f7f9f8;
-  border-color: #e0e7e4;
+  background: var(--quiet);
+  border-color: var(--line);
 }
 .wSide .paneTabs button {
   font-size: 12px;
@@ -117,7 +117,7 @@
   flex: 1;
 }
 .wSide .paneTabs button.wActive {
-  background: #e1ede8;
+  background: var(--tint);
 }
 .wSide .wScroll {
   padding: 10px;
@@ -152,8 +152,8 @@
 .writerChat {
   display: flex;
   flex-direction: column;
-  background: #f9faf9;
-  border-left: 1px solid #d8e2de;
+  background: var(--panel);
+  border-left: 1px solid var(--line);
 }
 .explorer {
   display: flex;
@@ -181,7 +181,7 @@
 }
 .explorerTitle b {
   flex: 1;
-  color: #2a423c;
+  color: var(--ink);
   font-weight: 550;
   min-width: 0;
   white-space: nowrap;
@@ -200,8 +200,8 @@
 }
 .fileSearch {
   gap: 6px;
-  border: 1px solid #dae2df;
-  background: white;
+  border: 1px solid var(--line);
+  background: var(--surface);
   border-radius: 6px;
   margin: 0 10px 8px;
   padding: 5px 8px;
@@ -209,7 +209,7 @@
 }
 .fileSearch:focus-within {
   border-color: var(--leaf);
-  box-shadow: 0 0 0 1px #2477651c;
+  box-shadow: 0 0 0 1px var(--ring);
 }
 .fileSearch input[type="search"] {
   flex: 1;
@@ -225,7 +225,7 @@
     11px -apple-system,
     sans-serif;
   white-space: nowrap;
-  color: #84958f;
+  color: var(--muted);
 }
 .projectTree {
   flex: 1;
@@ -240,11 +240,11 @@
   min-height: 28px;
 }
 .treeRow:hover {
-  background: #eaf0ee;
+  background: var(--subline);
 }
 .treeRow.selected {
-  background: #dbece5;
-  color: #164f41;
+  background: var(--tint);
+  color: var(--brand);
   box-shadow: inset 2px 0 var(--leaf);
 }
 .treeRow button[role="treeitem"] {
@@ -277,11 +277,11 @@
 .treeRow button[aria-expanded] .lucide:first-of-type {
   height: 12px;
   width: 12px;
-  color: #71817b;
+  color: var(--muted);
 }
 .treeRow button[aria-expanded] .lucide:nth-of-type(2) {
-  color: #6a897e;
-  fill: #dbe6e1;
+  color: var(--muted);
+  fill: var(--line);
 }
 .treeRow i,
 .closeFile.unsaved:not(:hover)::after {
@@ -289,14 +289,14 @@
   border-radius: 100%;
   width: 7px;
   height: 7px;
-  background: #327962;
+  background: var(--leaf);
   flex-shrink: 0;
 }
 .treeRow em {
   margin-left: auto;
   font-size: 10px;
   font-style: normal;
-  border: 1px solid #bad6c9;
+  border: 1px solid var(--control-line);
   color: var(--leaf);
   line-height: 15px;
   padding: 0 4px;
@@ -314,25 +314,25 @@
   opacity: 1;
 }
 .treeRow .treeAction.alert {
-  color: #a16125;
+  color: var(--warning);
 }
 .texIcon {
-  color: #197863;
+  color: var(--leaf);
 }
 .tableIcon {
-  color: #438446;
+  color: var(--success);
 }
 .bibIcon {
-  color: #916429;
+  color: var(--warning);
 }
 .pdfIcon {
-  color: #bb5939;
+  color: var(--danger);
 }
 .imgIcon {
-  color: #8e609e;
+  color: var(--purple);
 }
 .codeIcon {
-  color: #4674a2;
+  color: var(--info);
 }
 .explorerFoot,
 .explorerHint {
@@ -341,7 +341,7 @@
   justify-content: flex-start;
   font-size: 12px;
   border-radius: 0;
-  color: #506862;
+  color: var(--ink);
 }
 .fileTabs {
   display: flex;
@@ -349,8 +349,8 @@
   scrollbar-width: none;
   flex-shrink: 0;
   height: 40px;
-  background: #edf1ef;
-  box-shadow: inset 0 -1px #dce5e1;
+  background: var(--subline);
+  box-shadow: inset 0 -1px var(--line);
 }
 .fileTabs::-webkit-scrollbar {
   display: none;
@@ -361,14 +361,14 @@
   gap: 2px;
   min-width: 98px;
   flex-shrink: 0;
-  border-right: 1px solid #dce5e1;
+  border-right: 1px solid var(--line);
   border-top: 2px solid transparent;
   padding: 0 6px 1px 10px;
-  color: #5e706a;
+  color: var(--ink-soft);
 }
 .fileTab.selected {
-  border-top-color: #227461;
-  background: white;
+  border-top-color: var(--leaf);
+  background: var(--surface);
   color: var(--ink);
 }
 .fileTab button[role="tab"] {
@@ -417,7 +417,7 @@
   min-height: 33px;
   font-size: 12px;
   padding: 3px 10px;
-  border-bottom: 1px solid #edf1ef;
+  border-bottom: 1px solid var(--subline);
 }
 .texCenter .wInfo input:not([type="checkbox"]) {
   font-size: 12px;
@@ -450,7 +450,7 @@
 .crumbs .lucide {
   width: 12px;
   height: 12px;
-  color: #94a29d;
+  color: var(--muted);
 }
 .writer .wStatus {
   min-height: 29px;
@@ -557,7 +557,7 @@
   left: 2px;
   width: 4px;
   border-radius: 3px;
-  background: #92a89f;
+  background: var(--muted);
 }
 .writer .texPreview > .railDrag:hover::after,
 .writer .texPreview > .railDrag:focus-visible::after {
@@ -575,8 +575,8 @@
   right: 14px;
   max-width: 580px;
   margin-inline: auto;
-  background: white;
-  border: 1px solid #d4e4de;
+  background: var(--surface);
+  border: 1px solid var(--line);
   box-shadow: 0 6px 23px #162b241e;
   z-index: 5;
   border-radius: 12px;

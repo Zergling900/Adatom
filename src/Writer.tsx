@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   BookMarked,
+  MessageSquareText,
+  MessageSquareOff,
+  ListChecks,
   Braces,
   Check,
   ChevronRight,
@@ -74,6 +77,8 @@ import { Explorer, FileTabs, ResizeHandle } from "./Explorer";
 import { ProjectData, type Attachment } from "./ProjectData";
 import "./writer.css";
 import "./workspace.css";
+import { CitationCheck } from "./CitationCheck";
+import "./citationCheck.css";
 
 type Props = {
   rows: Row[];
@@ -119,6 +124,10 @@ export default function Writer({
   dictionary,
 }: Props) {
   const papers = useMemo(() => selectRows(rows, "paper"), [rows]);
+  const paperById = useMemo(
+    () => new Map(papers.map((p) => [p.doc, p])),
+    [papers],
+  );
   const records = useMemo(
     () => selectRows(rows, "manuscript").sort((a, b) => b.created - a.created),
     [rows],
@@ -144,6 +153,11 @@ export default function Writer({
   const cache = useMemo<EditorCache>(() => new Map(), [ws.key]);
   const [cursor, position] = useState<Cursor>();
   const [translated, translate] = useState("");
+  const [hiddenChinese, hideComments] = useState(false);
+  const [checking, inspect] = useState<string>();
+  useEffect(() => {
+    inspect(undefined);
+  }, [ws.key, ws.entry, active]);
   function translateSelection() {
     const v = view.current;
     if (!ws.editable || !v) return;
@@ -264,12 +278,11 @@ export default function Writer({
   const compactView = screen < 1090;
   const leftWidth = Math.max(207, Math.min(left, screen * 0.29));
   const rightWidth = Math.max(266, Math.min(right, screen * 0.315));
-  const showChat = chat && (!prev || screen >= 1050);
+  const showChat = chat;
   const readingChat = useRef(false);
   useEffect(() => {
     if (active && readingChat.current) {
       chatOpen(true);
-      if (screen < 1050) show(false);
     }
     readingChat.current = !!reading?.target;
   }, [active, reading?.target]);
@@ -425,7 +438,6 @@ export default function Writer({
   }
   function ask() {
     chatOpen(true);
-    if (screen < 1050) show(false);
     focus((v) => v + 1);
   }
   function include(x: Attachment) {
@@ -583,8 +595,8 @@ export default function Writer({
       ))}
     </datalist>
   );
-  const pending = visible.flatMap((i) => {
-    const a = papers.find((p) => p.doc === i.data.paper);
+  const pending = (pane === "refs" ? visible : []).flatMap((i) => {
+    const a = paperById.get(i.data.paper);
     if (
       !a ||
       !matches(
@@ -804,6 +816,17 @@ export default function Writer({
             {folderButton}
             {button}
             <i className="toolDivider" />
+            <button
+              title="核查项目引用与原文证据"
+              aria-label="引用核查"
+              aria-pressed={checking !== undefined}
+              className="auditButton"
+              disabled={!ws.entry && !texFile(ws.active)}
+              onClick={() => inspect(checking === undefined ? "" : undefined)}
+            >
+              <ListChecks />
+              {!compactView && <span>核查</span>}
+            </button>
             <button
               title="保存所有修改 · ⌘ / Ctrl S"
               disabled={
@@ -1228,6 +1251,29 @@ export default function Writer({
                           ws.changeMeta({ project: e.target.value })
                         }
                       />
+                      {ws.editable && texFile(ws.active) && (
+                        <button
+                          type="button"
+                          className="commentsToggle"
+                          aria-label={
+                            hiddenChinese ? "显示中文注释" : "隐藏中文注释"
+                          }
+                          aria-pressed={hiddenChinese}
+                          title={
+                            (hiddenChinese ? "显示" : "隐藏") +
+                            "中文注释 · 仅改变显示，保留源文件与编译内容"
+                          }
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => hideComments((v) => !v)}
+                        >
+                          {hiddenChinese ? (
+                            <MessageSquareOff />
+                          ) : (
+                            <MessageSquareText />
+                          )}
+                          <span>{hiddenChinese ? "显示中文" : "隐藏中文"}</span>
+                        </button>
+                      )}
                     </div>
                     {ws.editable ? (
                       <TeXEditor
@@ -1240,6 +1286,15 @@ export default function Writer({
                         view={view}
                         cursor={point}
                         selection={position}
+                        hiddenChinese={hiddenChinese}
+                        reveal={(blocked) => {
+                          hideComments(false);
+                          if (blocked)
+                            editor.notice(
+                              "修改会涉及隐藏的注释，已展开。请核对后再编辑。",
+                            );
+                        }}
+                        inspect={inspect}
                         chat={ask}
                         save={save}
                         build={() => compile()}
@@ -1388,6 +1443,21 @@ export default function Writer({
                 line={line}
                 close={() => show(false)}
                 stale={stale}
+              />
+            )}
+            {checking !== undefined && active && (
+              <CitationCheck
+                workspace={ws}
+                requested={checking}
+                rows={rows}
+                papers={papers}
+                library={library}
+                open={openFile}
+                close={() => {
+                  inspect(undefined);
+                  view.current?.focus();
+                }}
+                offset={showChat ? rightWidth : 0}
               />
             )}
             {assistant}

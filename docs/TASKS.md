@@ -1,5 +1,15 @@
 # 任务与验证对应表
 
+## 0.5 工作流
+
+| 目标 | 主要实现和回归检查 |
+| --- | --- |
+| 阅读整篇 PDF、保留旧版、页码回跳 | `literature.rs`、`objects.rs`、`articles.rs`、`ReadingSummary.tsx`、`readerSummary.spec.tsx`、`literatureTools.spec.tsx` |
+| 每日发现与价值提醒 | `Discovery.tsx`、`reminders.ts`、`open_paper.rs`、`DiscoveryFile.tsx`、`reading-ui.test.mjs`、`discoveryFile.spec.tsx` |
+| 写作中折叠中文注释、核查来源 | `texScan.ts`、`texDecorations.ts`、`citationAudit.ts`、`CitationCheck.tsx`、`citationCheck.spec.tsx`、`texDecorations.spec.tsx`、`reading-ui.test.mjs` |
+| 主题、字号和开发者接口 | [主题指南](THEMES.md)、`check-theme.mjs`、`ThemeStudio.tsx`、`themes.ts`、`themes.test.mjs`、`themeStudio.spec.tsx` |
+| 同步状态、预览与列表开销 | `Sync.tsx`、`PersonalSyncPanel.tsx`、`Shelf.tsx`、`TeXPreview.tsx`、`PreviewSelection.tsx`、`qaInteractions.ts`、`diagnostic.ts` |
+
 ## 0.4 本机新增功能
 
 | 目标 | 主要实现和回归检查 |

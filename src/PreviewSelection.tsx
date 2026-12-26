@@ -54,7 +54,24 @@ export function usePreviewSelection(
           /* A missing text layer must not interrupt the PDF canvas. */
         });
     }
-    const observer = new ResizeObserver(draw);
+    let resizeTimer = 0,
+      previous = 0;
+    const observer = new ResizeObserver(([entry]) => {
+      const width = entry.contentRect.width;
+      if (width === previous) return;
+      window.clearTimeout(resizeTimer);
+      const first = previous === 0;
+      previous = width;
+      if (first) {
+        draw();
+        return;
+      }
+      host.style.visibility = "hidden";
+      resizeTimer = window.setTimeout(() => {
+        host.style.visibility = "";
+        draw();
+      }, 100);
+    });
     observer.observe(host);
     function changed() {
       clearTimeout(timer);
@@ -84,6 +101,8 @@ export function usePreviewSelection(
     return () => {
       live = false;
       clearTimeout(timer);
+      window.clearTimeout(resizeTimer);
+      host.style.visibility = "";
       rendering?.cancel();
       observer.disconnect();
       host.replaceChildren();

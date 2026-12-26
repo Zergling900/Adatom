@@ -3,6 +3,7 @@ import { ChevronDown, ChevronUp, X, FileDiff } from "lucide-react";
 import { EditorState } from "@codemirror/state";
 import { EditorView, lineNumbers } from "@codemirror/view";
 import { StreamLanguage } from "@codemirror/language";
+import { syntaxTheme } from "./syntaxTheme";
 import { stex } from "@codemirror/legacy-modes/mode/stex";
 import { getChunks, unifiedMergeView } from "@codemirror/merge";
 import { texFile, type FileEdit } from "./project";
@@ -33,6 +34,7 @@ export function ChangeReview({
       state: EditorState.create({
         doc: edit.after,
         extensions: [
+          syntaxTheme,
           EditorState.readOnly.of(true),
           EditorView.editable.of(false),
           EditorView.contentAttributes.of({

@@ -40,6 +40,19 @@ flowchart TD
 | `crates/core`、`src-tauri/src/scheduler.rs` | 单调计时的同步触发规则、忙时合并和完成时重算 |
 | `crates/station` | 桌面与后台主机共用的采集器。主机额外检查挂载、空间、权限和配对 |
 
+## 0.5 的模块边界
+
+| 模块 | 责任与应保持的约束 |
+| --- | --- |
+| `texScan.ts`、`texDecorations.ts` | 以 UTF‑16 偏移标记 TeX 注释、逐字内容和引用。CodeMirror 装饰与原子范围只影响显示。跨隐藏注释的破坏性操作展开并中止，编译与保存仍使用完整源码 |
+| `citationAudit.ts`、`CitationCheck.tsx` | 只沿主文件、活动文件和明确声明的依赖取材。书目独立解析，按键、DOI、规范化题名与年份判断。歧义不自动打开来源，源已变化要求重新核查 |
+| `ThemeStudio.tsx`、`themes.ts`、`themes.css`、`syntaxTheme.ts` | 校验 `adatom.theme.v1` 与十组对比度。主题预览与持久设置分离，编辑器使用样式变量，PDF 保持源色。详见[主题开发指南](docs/THEMES.md) |
+| `LiteratureTools.tsx`、`literature.rs` | 设备单独授权的候选评估和多页阅读。原文请求由原生层根据已保存的版本组装，每段重查范围。与中文书目、写作助手和兼容接口相互独立。详见[模型与发现](docs/AI_ARCHITECTURE.md) |
+| `ReadingSummary.tsx`、`MarkdownView.tsx` | 折叠时只显示开头。展开时转义显示公式，交互仅允许有证据的本地页码，HTML、远程图像和外部链接不可执行 |
+| `Discovery.tsx`、`reminders.ts`、`DiscoveryFile.tsx`、`open_paper.rs` | 候选优先级与用户反馈分开保存。仅用户点击后按已收藏的 arXiv 编号向固定服务获取 PDF。其他来源允许手工添加。首份附件写入时核对父修订 |
+| `Sync.tsx`、`PersonalSyncPanel.tsx` | 悬停和键盘聚焦读当前交换记录与两条可选渠道，不额外访问网盘。自动阅读结果合并通知，失败保留待发修订 |
+| `Shelf.tsx`、`TeXPreview.tsx`、`PreviewSelection.tsx` | 按文献预分组引用意图，按需生成可检索文字。调整宽度时沿用上一次画面，停止调整后刷新画布和选区，避免旧异步结果覆盖新尺寸 |
+
 ## 0.4 项目与书目
 
 - 主库仍以修订和不可变 PDF 对象为准。`articles.rs` 生成单篇目录，已生成且未改变的文件不重写。遇到链接、冲突或外部修改时先保护原件。书目删除与恢复带动本机目录在活动区与回收站之间移动。

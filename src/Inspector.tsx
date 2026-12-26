@@ -39,6 +39,8 @@ import {
   type Status,
 } from "./model";
 import { NoteBody } from "./NoteBody";
+import { ReadingProgress } from "./LiteratureTools";
+import { ReadingSummary } from "./ReadingSummary";
 import type { Jump } from "./Reader";
 
 export type Panel = "info" | "notes" | "intents" | "ai" | "research";
@@ -103,6 +105,12 @@ export function Inspector({
   const mine = rows.filter(
     (r) => "paper" in r.data && r.data.paper === article.doc,
   );
+  const readings = selectRows(mine, "summary")
+    .filter(
+      (r) =>
+        r.data.scope === "full" && p.files.some((f) => f.hash === r.data.hash),
+    )
+    .sort((a, b) => b.created - a.created);
   const notes = selectRows(mine, "note").sort((a, b) => b.created - a.created);
   const marks = selectRows(mine, "mark").sort(
     (a, b) => a.data.page - b.data.page,
@@ -294,6 +302,25 @@ export function Inspector({
               </button>
             </div>
             <ArticleActions article={article} editor={editor} />
+            <ReadingProgress doc={article.doc} />
+            {readings.map(({ doc, data: s }) => (
+              <ReadingSummary
+                key={doc}
+                summary={s}
+                title={p.titleZh || p.title}
+                jump={jump}
+                attachment={
+                  p.files.length > 1
+                    ? p.files.findIndex((f) => f.hash === s.hash) + 1
+                    : undefined
+                }
+                copy={copy}
+              />
+            ))}
+            {!readings.length &&
+              !p.files.some((f) => f.hash && snap.indexed.includes(f.hash)) && (
+                <small>暂无已索引正文，未生成全文阅读摘要。</small>
+              )}
             <section>
               <div className="miniLine">
                 <h3>附件</h3>
@@ -451,7 +478,7 @@ export function Inspector({
             </section>
             {p.abstractZh && (
               <section>
-                <h3>中文摘要</h3>
+                <h3>作者摘要简述</h3>
                 <p className="prose">{p.abstractZh}</p>
                 <small>依据作者摘要整理 · {p.zhModel || "中文书目"}</small>
               </section>

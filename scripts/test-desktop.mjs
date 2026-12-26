@@ -66,6 +66,16 @@ try {
       mkdirSync(".tools/views", { recursive: true });
       for (const name of [
         "shelf",
+        "themes",
+        "theme-plugin",
+        "reading-sheet",
+        "dark-shelf",
+        "dark-editor",
+        "citation-audit",
+        "reminders",
+        "sync-tip",
+        "comments",
+        "narrow-preview",
         "hits",
         "editor",
         "project",

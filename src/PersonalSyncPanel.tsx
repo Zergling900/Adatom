@@ -179,7 +179,23 @@ export function usePersonalSync(
   return {
     afterPass,
     controls,
-    issue: Object.values(issues).some(Boolean),
+    issue:
+      Object.values(issues).some(Boolean) ||
+      conflicts.length > 0 ||
+      (flags.chats && !saving),
+    conflicts: conflicts.length,
+    status: (kind: Channel) =>
+      !flags[kind]
+        ? "未开启"
+        : kind === "chats" && !saving
+          ? "已暂停"
+          : kind === "terms" && conflicts.length
+            ? conflicts.length + " 个冲突"
+            : issues[kind]
+              ? "需检查"
+              : usage[kind]
+                ? usage[kind]!.count + (kind === "chats" ? " 个" : " 条")
+                : "已开启",
     locked: setting || exchanging,
   };
 }
