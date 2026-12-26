@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { localKey } from "./localKeys";
 import { invoke } from "@tauri-apps/api/core";
 import { api, err, type Article, type Manuscript } from "./model";
 import { type useManuscript } from "./useManuscript";
@@ -245,7 +246,7 @@ export function useProject(session: Session, fail: (msg: string) => void) {
       jump: undefined,
     });
   }
-  async function selectEntry(path: string) {
+  async function selectEntry(path: string, engine?: Manuscript["engine"]) {
     if (!live.current.folder || !texFile(path))
       throw Error("请选择 TeX 主文件");
     const key = live.current.key;
@@ -259,11 +260,12 @@ export function useProject(session: Session, fail: (msg: string) => void) {
       folder: {
         ...w.folder!,
         engine:
-          /\\(?:documentclass|usepackage)(?:\[[^\]]*\])?\{(?:ctex|fontspec|xeCJK)/i.test(
+          engine ??
+          (/\\(?:documentclass|usepackage)(?:\[[^\]]*\])?\{(?:ctex|fontspec|xeCJK)/i.test(
             text,
           )
             ? "xelatex"
-            : w.folder!.engine,
+            : w.folder!.engine),
       },
     });
     await open(path);
@@ -271,9 +273,38 @@ export function useProject(session: Session, fail: (msg: string) => void) {
   async function openFolder() {
     if (live.current.folder) throw Error("请先关闭当前文件夹");
     await current.current.flush();
-    const listing = await disk<Listing | null>("open");
+    let listing = await disk<Listing | null>("open");
     if (!listing) return;
-    const main = defaultEntry(listing.entries);
+    let main = defaultEntry(listing.entries);
+    let remembered: Manuscript["engine"] | undefined;
+    if (listing.projectKey) {
+      try {
+        const saved = JSON.parse(
+          localStorage.getItem(
+            localKey("project-main/" + listing.projectKey),
+          ) || "null",
+        );
+        if (typeof saved?.entry === "string" && texFile(saved.entry)) {
+          const dir = parent(saved.entry).slice(0, -1);
+          if (dir && listing.lazy)
+            listing = await disk<Listing>("expand", {
+              id: listing.id,
+              path: dir,
+            });
+          if (
+            listing.entries.some(
+              (e) => e.path === saved.entry && e.kind === "text",
+            )
+          ) {
+            main = saved.entry;
+            if (["pdflatex", "xelatex"].includes(saved.engine))
+              remembered = saved.engine;
+          }
+        }
+      } catch {
+        /* Moved or inaccessible files never prevent opening the root. */
+      }
+    }
     opened.current++;
     update({
       key: listing.id,
@@ -290,7 +321,7 @@ export function useProject(session: Session, fail: (msg: string) => void) {
         private: true,
       },
     });
-    if (main) await selectEntry(main);
+    if (main) await selectEntry(main, remembered);
     else {
       const first = listing.entries.find(
         (e) => e.path.toLowerCase() === "readme.md",
@@ -442,11 +473,29 @@ export function useProject(session: Session, fail: (msg: string) => void) {
     update(next);
   }
 
-  async function refresh(justSaved: string[] = []) {
+  useEffect(() => {
+    if (
+      !folder?.projectKey ||
+      !entry ||
+      !folder.entries.some((e) => e.path === entry)
+    )
+      return;
+    try {
+      localStorage.setItem(
+        localKey("project-main/" + folder.projectKey),
+        JSON.stringify({ entry, engine: folder.engine }),
+      );
+    } catch {
+      /* Only a local hint for a manually reopened project. */
+    }
+  }, [folder?.projectKey, folder?.engine, entry, folder?.entries]);
+  async function refresh(justSaved: string[] = [], dir?: string) {
     const f = live.current.folder;
     if (!f) return;
     const serial = ++listingRequest.current;
-    const listing = await disk<Listing>("list", { id: f.id });
+    const listing = dir
+      ? await disk<Listing>("expand", { id: f.id, path: dir })
+      : await disk<Listing>("list", { id: f.id });
     guard(f.id);
     if (serial !== listingRequest.current) return;
     const w = live.current,
@@ -472,7 +521,9 @@ export function useProject(session: Session, fail: (msg: string) => void) {
     const entry =
       w.entry && (now.buffers[w.entry] || after.has(w.entry))
         ? w.entry
-        : defaultEntry(listing.entries);
+        : listing.lazy
+          ? ""
+          : defaultEntry(listing.entries);
     update({
       ...w,
       entry,
@@ -646,6 +697,21 @@ export function useProject(session: Session, fail: (msg: string) => void) {
         engine,
         entries: files(),
         id: w.folder?.id,
+        loadParent: w.folder?.lazy
+          ? async (dir) => {
+              guard(w.key);
+              if (
+                files().some(
+                  (e) =>
+                    e.lazy && (dir === e.path || dir.startsWith(e.path + "/")),
+                )
+              ) {
+                await refresh([], dir);
+                guard(w.key);
+              }
+              return files();
+            }
+          : undefined,
         read: async (path) => {
           if (live.current.folder?.changed.includes(path))
             throw Error("磁盘版本已变化，请先比较 · " + path);
@@ -715,6 +781,7 @@ export function useProject(session: Session, fail: (msg: string) => void) {
     stage,
     undoLast: undo,
     refresh,
+    expand: (dir: string) => refresh([], dir).catch((e) => fail(err(e))),
     compare,
     resolve,
     save,

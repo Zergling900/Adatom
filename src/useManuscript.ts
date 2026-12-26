@@ -40,6 +40,24 @@ export function useManuscript(
   );
   const live = useRef(current);
   const [status, report] = useState("");
+  const [autosave, automatic] = useState(() => {
+    try {
+      return localStorage.getItem(localKey("draft-autosave")) !== "manual";
+    } catch {
+      return true;
+    }
+  });
+  function setAutosave(value: boolean) {
+    automatic(value);
+    try {
+      localStorage.setItem(
+        localKey("draft-autosave"),
+        value ? "idle" : "manual",
+      );
+    } catch {
+      /* Current session only. */
+    }
+  }
   const [saving, work] = useState(false);
   const pending = useRef<Promise<void> | undefined>(undefined);
   const [version, render] = useState(0);
@@ -133,10 +151,10 @@ export function useManuscript(
     else if (changed && !dirty && record) open(record);
   }, [record?.rev, dirty, saving, records.length]);
   useEffect(() => {
-    if (!opened || !dirty || saving || changed || status) return;
+    if (!opened || !autosave || !dirty || saving || changed || status) return;
     const t = window.setTimeout(() => void flush().catch(() => {}), 1800);
     return () => window.clearTimeout(t);
-  }, [opened, current, dirty, saving, changed, status]);
+  }, [opened, autosave, current, dirty, saving, changed, status]);
   useEffect(() => {
     if (!opened) return;
     const save = () => void flush().catch(() => {});
@@ -145,6 +163,8 @@ export function useManuscript(
   }, [opened]);
   return {
     current,
+    autosave,
+    setAutosave,
     edit,
     select,
     add,

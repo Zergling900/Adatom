@@ -23,6 +23,7 @@ const BATCH: usize = 16 * 1024 * 1024;
 pub enum Request {
     Open,
     List { id: String },
+    Expand { id: String, path: String },
     Read { id: String, path: String },
     Compare { id: String, path: String },
     Save { id: String, changes: Vec<Change> },
@@ -45,6 +46,8 @@ pub struct Workspace {
     #[cfg(unix)]
     inode: (u64, u64),
     pub dirty: bool,
+    lazy: bool,
+    expanded: BTreeSet<String>,
 }
 
 pub use adatom_store::valid_project_path as valid_path;
@@ -181,6 +184,8 @@ impl Workspace {
             id: uid(),
             root,
             dirty: false,
+            lazy: false,
+            expanded: BTreeSet::new(),
             #[cfg(unix)]
             inode,
         })
@@ -224,7 +229,48 @@ impl Workspace {
         Ok(p)
     }
 
+    fn initial(&mut self) -> Result<Value> {
+        let first = self.scan(640)?;
+        if first["limited"] == true {
+            self.lazy = true;
+            self.list()
+        } else {
+            Ok(first)
+        }
+    }
+    fn expand(&mut self, path: &str) -> Result<Value> {
+        ensure!(valid_path(path), "目录不在项目内");
+        self.verify()?;
+        let mut dir = self.root.clone();
+        let mut paths = vec![];
+        for component in path.split('/') {
+            dir.push(component);
+            ensure!(
+                inspect(&dir)?.is_some_and(|m| m.is_dir())
+                    && dir.canonicalize()?.starts_with(&self.root),
+                "目录已改变或不安全"
+            );
+            paths.push(
+                dir.strip_prefix(&self.root)?
+                    .to_string_lossy()
+                    .replace('\\', "/"),
+            );
+        }
+        let old = self.expanded.clone();
+        self.expanded.extend(paths);
+        match self.list() {
+            Ok(list) if list["limited"] != true => Ok(list),
+            result => {
+                self.expanded = old;
+                result?;
+                bail!("一次展开的项目文件过多，请重新打开项目，或选择更小的工作目录")
+            }
+        }
+    }
     fn list(&self) -> Result<Value> {
+        self.scan(MAX_ENTRIES)
+    }
+    fn scan(&self, limit: usize) -> Result<Value> {
         self.verify()?;
         let mut entries = vec![];
         let mut skipped = 0;
@@ -246,7 +292,7 @@ impl Workspace {
                 }
             };
             for item in items {
-                if entries.len() >= MAX_ENTRIES {
+                if entries.len() >= limit {
                     limited = true;
                     break 'tree;
                 }
@@ -267,7 +313,9 @@ impl Workspace {
                     continue;
                 };
                 let k = if m.is_dir() {
-                    todo.push_back((item.path(), format!("{path}/")));
+                    if !self.lazy || self.expanded.contains(&path) {
+                        todo.push_back((item.path(), format!("{path}/")));
+                    }
                     "dir"
                 } else {
                     kind(&name)
@@ -277,11 +325,11 @@ impl Workspace {
                     .ok()
                     .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
                     .map(|v| v.as_nanos().to_string());
-                entries.push(json!({"path":path,"kind":k,"size":if m.is_dir(){0}else{m.len()},"stamp":stamp}));
+                entries.push(json!({"path":path,"kind":k,"lazy":m.is_dir() && self.lazy && !self.expanded.contains(&path),"size":if m.is_dir(){0}else{m.len()},"stamp":stamp}));
             }
         }
         Ok(
-            json!({"id":self.id, "title":self.root.file_name().unwrap_or_default().to_string_lossy(), "entries":entries, "limited":limited, "skipped":skipped}),
+            json!({"id":self.id, "projectKey":digest(self.root.as_os_str().as_encoded_bytes()),"lazy":self.lazy, "title":self.root.file_name().unwrap_or_default().to_string_lossy(), "entries":entries, "limited":limited, "skipped":skipped}),
         )
     }
     fn compare(&self, name: &str) -> Result<Value> {
@@ -440,7 +488,7 @@ pub fn run(lib: &Library, request: Request) -> Result<Value> {
             else {
                 return Ok(Value::Null);
             };
-            let folder = Workspace::open(&path)?;
+            let mut folder = Workspace::open(&path)?;
             #[cfg(not(all(feature = "qa-runner", debug_assertions)))]
             {
                 let base = lib.base.canonicalize()?;
@@ -451,7 +499,7 @@ pub fn run(lib: &Library, request: Request) -> Result<Value> {
                     "请单独选择研究项目，不能打开整个用户目录或文献库"
                 );
             }
-            let listing = folder.list()?;
+            let listing = folder.initial()?;
             let mut guard = lock(lib)?;
             ensure!(
                 guard.as_ref().is_none_or(|v| !v.dirty),
@@ -461,6 +509,11 @@ pub fn run(lib: &Library, request: Request) -> Result<Value> {
             Ok(listing)
         }
         Request::List { id } => selected(&*lock(lib)?, &id)?.list(),
+        Request::Expand { id, path } => {
+            let mut guard = lock(lib)?;
+            selected(&guard, &id)?;
+            guard.as_mut().context("项目已关闭")?.expand(&path)
+        }
         Request::Read { id, path } => selected(&*lock(lib)?, &id)?.read(&path),
         Request::Compare { id, path } => selected(&*lock(lib)?, &id)?.compare(&path),
         Request::Save { id, changes } => selected(&*lock(lib)?, &id)?.save(&changes),
@@ -623,6 +676,39 @@ mod tests {
             ])
             .is_err()
         );
+        Ok(())
+    }
+    #[test]
+    fn large_research_tree_can_reach_a_nested_manuscript_without_enumerating_data() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let data = root.path().join("01_data");
+        let writing = root.path().join("Write/English/tex");
+        fs::create_dir_all(&data)?;
+        fs::create_dir_all(&writing)?;
+        for i in 0..650 {
+            fs::write(data.join(format!("{i}.dat")), b"x")?;
+        }
+        fs::write(writing.join("main.tex"), "sample")?;
+        let mut w = Workspace::open(root.path())?;
+        let initial = w.initial()?;
+        assert_eq!(initial["lazy"], true);
+        assert_eq!(initial["entries"].as_array().unwrap().len(), 2);
+        let shown = w.expand("Write/English/tex")?;
+        let entries = shown["entries"].as_array().unwrap();
+        assert!(
+            entries
+                .iter()
+                .any(|e| e["path"] == "Write/English/tex/main.tex")
+        );
+        assert!(
+            entries
+                .iter()
+                .any(|e| e["path"] == "01_data" && e["lazy"] == true)
+        );
+        assert_eq!(shown["entries"], w.list()?["entries"]);
+        assert!(w.expand("../").is_err());
+        assert!(w.expand("missing").is_err());
+        assert_eq!(w.read("Write/English/tex/main.tex")?["text"], "sample");
         Ok(())
     }
     #[test]

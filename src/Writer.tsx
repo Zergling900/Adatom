@@ -10,6 +10,7 @@ import {
   FileText,
   History,
   ListTree,
+  Languages,
   PanelLeft,
   Play,
   RotateCcw,
@@ -24,6 +25,8 @@ import {
   TriangleAlert,
   X,
 } from "lucide-react";
+import { SelectionTranslation } from "./SelectionTranslation";
+import { localKey } from "./localKeys";
 import { Modal } from "./Forms";
 import {
   api,
@@ -94,6 +97,7 @@ type Tools = {
   latexmk: boolean;
   codex: boolean;
   agy: boolean;
+  claude?: boolean;
   agyScoped?: boolean;
 };
 type Pane = "files" | "refs" | "outline" | "versions";
@@ -139,6 +143,41 @@ export default function Writer({
   const view = useRef<View | null>(null);
   const cache = useMemo<EditorCache>(() => new Map(), [ws.key]);
   const [cursor, position] = useState<Cursor>();
+  const [translated, translate] = useState("");
+  function translateSelection() {
+    const v = view.current;
+    if (!ws.editable || !v) return;
+    const { from, to } = v.state.selection.main;
+    const text = v.state.sliceDoc(from, to).trim();
+    if (!text || !/\p{L}/u.test(text))
+      return editor.notice("请先在编辑器里选中要翻译的文字");
+    if (text.length > 8000)
+      return editor.notice("一次可翻译 8,000 个字符，请缩小选段", true);
+    translate(text);
+  }
+  useEffect(
+    () => translate(""),
+    [ws.key, ws.active, cursor?.from, cursor?.to, active, ws.generation],
+  );
+  const [share, splitPreview] = useState(() => {
+    try {
+      const saved = Number(localStorage.getItem(localKey("preview-share")));
+      if (saved > 0 && saved < 1) return saved;
+    } catch {
+      /* use equal split */
+    }
+    return 0.5;
+  });
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try {
+        localStorage.setItem(localKey("preview-share"), String(share));
+      } catch {
+        /* layout is transient */
+      }
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [share]);
   const [line, point] = useState(1),
     [pane, tab] = useState<Pane>("files");
   const [side, toggle] = useState(true),
@@ -236,6 +275,19 @@ export default function Writer({
   }, [active, reading?.target]);
   const useLeft =
     side && (!prev || screen - leftWidth - (showChat ? rightWidth : 0) >= 690);
+  const centerWidth = Math.max(
+    1,
+    screen - (useLeft ? leftWidth : 0) - (showChat ? rightWidth : 0),
+  );
+  const minPreview = Math.min(290, Math.floor(centerWidth * 0.42));
+  const maxPreview = Math.max(
+    minPreview,
+    centerWidth - Math.min(280, Math.floor(centerWidth * 0.39)),
+  );
+  const previewWidth = Math.max(
+    minPreview,
+    Math.min(maxPreview, Math.round(centerWidth * share)),
+  );
   const trustKey = ws.key + ":" + ws.entry + ":" + ws.generation;
 
   const lookup = Object.entries(sources)
@@ -271,7 +323,7 @@ export default function Writer({
   }, [ws.key]);
   useEffect(() => {
     if (active) view.current?.requestMeasure();
-  }, [active, side, preview, chat]);
+  }, [active, side, preview, chat, previewWidth]);
   useEffect(() => {
     if (!doc || folder || pane !== "versions") return;
     let live = true;
@@ -325,6 +377,10 @@ export default function Writer({
   }
   function openFile(path: string, n?: number) {
     compareEdits(undefined);
+    if (folder && !ws.entry && /(^|\/)main\.(tex|ltx)$/i.test(path)) {
+      void run("打开主文件", () => ws.selectEntry(path));
+      return;
+    }
     void ws.open(path, n).catch((e) => fail(err(e)));
   }
   function openFolder() {
@@ -384,7 +440,9 @@ export default function Writer({
   function newDraft() {
     name("");
     group(data?.project || "");
-    newName("main.tex");
+    newName(
+      folder && ws.entry ? parent(ws.entry) + "新稿/main.tex" : "main.tex",
+    );
     fail("");
     dialog("create");
   }
@@ -480,12 +538,12 @@ export default function Writer({
   const folderButton = (
     <button
       className="plain folderButton"
-      title={folder ? "关闭文件夹" : "打开文件夹 · ⇧ ⌘ O"}
+      title={folder ? "关闭文件夹" : "打开项目 · ⇧ ⌘ O"}
       disabled={!!running}
       onClick={openFolder}
     >
       {folder ? <ChevronLeft /> : <FolderOpen />}
-      <span>{folder ? "回到稿件" : "打开文件夹"}</span>
+      <span>{folder ? "回到稿件" : "打开项目"}</span>
     </button>
   );
   const matches = (a: Article, more = "") =>
@@ -667,7 +725,7 @@ export default function Writer({
     (folder
       ? ws.dirty.length
         ? ws.dirty.length + " 个未保存"
-        : "本地文件"
+        : "项目文件 · 手动保存"
       : session.changed
         ? "版本已变化"
         : session.saving
@@ -766,6 +824,21 @@ export default function Writer({
             {ws.undo && (
               <button title={"撤销" + ws.undo.label} onClick={undo}>
                 <Undo2 />
+              </button>
+            )}
+            {!folder && (
+              <button
+                className="saveMode"
+                aria-label="库内稿件停笔自动保存"
+                aria-pressed={session.autosave}
+                title={
+                  session.autosave
+                    ? "停笔 1.8 秒保存版本 · 点击切换为手动"
+                    : "⌘S 手动保存 · 切换、编译或关闭时仍保护草稿"
+                }
+                onClick={() => session.setAutosave(!session.autosave)}
+              >
+                {session.autosave ? "自动" : "手动"}
               </button>
             )}
             <small className="persist" title={status}>
@@ -1096,7 +1169,32 @@ export default function Writer({
                 )}
               </div>
             )}
-            <section className="texCenter">
+            <section
+              className="texCenter"
+              onKeyDownCapture={(e) => {
+                if (
+                  e.defaultPrevented ||
+                  e.nativeEvent.isComposing ||
+                  !view.current?.contentDOM.contains(e.target as Node)
+                )
+                  return;
+                if (
+                  !e.altKey &&
+                  e.metaKey !== e.ctrlKey &&
+                  !view.current.state.selection.main.empty &&
+                  ((!e.shiftKey && e.key.toLowerCase() === "t") ||
+                    (e.shiftKey && e.key.toLowerCase() === "l"))
+                ) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  translateSelection();
+                } else if (e.key === "Escape" && translated) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  translate("");
+                }
+              }}
+            >
               <FileTabs project={ws} open={(path) => openFile(path)} />
               {changeReview ||
                 (ws.active ? (
@@ -1154,7 +1252,36 @@ export default function Writer({
                         attach={include}
                       />
                     )}
+                    {translated && ws.editable && (
+                      <div
+                        className="editorTranslation"
+                        onMouseDown={(e) => e.preventDefault()}
+                      >
+                        <SelectionTranslation
+                          text={translated}
+                          manual
+                          close={() => translate("")}
+                        />
+                      </div>
+                    )}
                     <div className="wbar wStatus">
+                      {ws.editable && (
+                        <button
+                          type="button"
+                          className="translateSelection"
+                          title="翻译所选文字 · ⌘T / Ctrl+T"
+                          aria-keyshortcuts="Meta+T Control+T Meta+Shift+L Control+Shift+L"
+                          aria-label="翻译所选文字"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={translateSelection}
+                        >
+                          <Languages />
+                          翻译
+                          <kbd aria-hidden="true">
+                            {/Mac/i.test(navigator.platform) ? "⌘T" : "Ctrl+T"}
+                          </kbd>
+                        </button>
+                      )}
                       <small title={ws.active}>
                         {ws.editable
                           ? "行 " + line + "，列 " + (cursor?.column || 1)
@@ -1235,6 +1362,13 @@ export default function Writer({
             {prev && build && (
               <TeXPreview
                 key={build.id}
+                sizing={{
+                  width: previewWidth,
+                  min: minPreview,
+                  max: maxPreview,
+                  onSize: (w) => splitPreview(w / centerWidth),
+                  reset: () => splitPreview(0.5),
+                }}
                 build={build}
                 discuss={(text, page) =>
                   include({

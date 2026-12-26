@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
+import { ModelPicker, modelLabel } from "./ModelPicker";
 import { createPortal } from "react-dom";
 import { ChatHistory, PersonalTerms, TermProposal } from "./ChatTools";
 import { paperClip, readingName, mayRead } from "./readingContext";
 import {
   ArrowUp,
   Check,
-  ChevronDown,
   Copy,
   Files,
   BookOpen,
@@ -521,7 +521,7 @@ export function WritingAssistant(host: AssistantProps) {
         )}
         {ui.missing && host.tools && (
           <button className="permissionHint" onClick={() => show("settings")}>
-            未检测到 {ui.provider === "agy" ? "agy" : "codex"} · 查看设置
+            未检测到 {ui.provider} · 查看设置
           </button>
         )}
         {menu === "attach" && (
@@ -615,21 +615,13 @@ export function WritingAssistant(host: AssistantProps) {
             >
               <Paperclip />
             </button>
-            <label className="chatSelect modelSelect">
-              <select
-                aria-label="写作助手"
-                disabled={ui.busy}
-                value={ui.provider}
-                onChange={(e) => ui.select(e.target.value as Provider)}
-              >
-                {Object.entries(providers).map(([k, v]) => (
-                  <option key={k} value={k}>
-                    {v}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown />
-            </label>
+            <ModelPicker
+              label="写作助手"
+              value={ui}
+              onChange={ui.selectModel}
+              disabled={ui.busy || !!ui.pending}
+              compact
+            />
             <span className="spacer" />
             {ui.direct && (
               <button
@@ -770,7 +762,7 @@ export function WritingAssistant(host: AssistantProps) {
         <Modal title="聊天设置与权限" close={close}>
           <div className="formBody">
             <label>
-              模型
+              服务商
               <select
                 value={ui.provider}
                 disabled={ui.busy}
@@ -784,6 +776,14 @@ export function WritingAssistant(host: AssistantProps) {
                 ))}
               </select>
             </label>
+            <ModelPicker
+              label="聊天模型"
+              singleProvider
+              value={ui}
+              onChange={ui.selectModel}
+              disabled={ui.busy || !!ui.pending}
+              refresh
+            />
             {ui.direct && (
               <button className="plain" disabled={ui.busy} onClick={ui.revoke}>
                 恢复逐次确认发送
@@ -822,7 +822,9 @@ export function WritingAssistant(host: AssistantProps) {
             <p>
               {ui.provider === "agy"
                 ? "使用 Antigravity CLI 的 Google 登录。只会选择 Gemini，无法确认时停止。"
-                : "使用 Codex CLI 的 ChatGPT 账号登录。检测到 API 密钥登录时停止。"}
+                : ui.provider === "claude"
+                  ? "使用 Claude Code 的 Claude 订阅。禁用工具与 MCP，不保存 CLI 会话。"
+                  : "使用 Codex CLI 的 ChatGPT 账号登录。检测到 API 密钥登录时停止。"}
             </p>
             <p>
               每轮独立请求，重复附上的内容可能再次计入用量。命令行工具在临时目录运行。请核对外发内容和账号额度。
@@ -858,7 +860,9 @@ export function WritingAssistant(host: AssistantProps) {
                 没有检测到{" "}
                 {ui.provider === "agy"
                   ? "agy 命令。Antigravity 需要单独的 CLI 和 ACP 登录。"
-                  : "codex 命令。请检查 Codex CLI。"}
+                  : ui.provider === "claude"
+                    ? "Claude Code。请安装并用 Claude 订阅登录。"
+                    : "codex 命令。请检查 Codex CLI。"}
               </p>
             ) : (
               <button
@@ -891,9 +895,7 @@ export function WritingAssistant(host: AssistantProps) {
       )}
       {ui.pending && (
         <Modal
-          title={
-            "核对发送给 " + providers[ui.pending.state.provider] + " 的请求"
-          }
+          title={"核对发送给 " + modelLabel(ui) + " 的请求"}
           close={ui.decline}
           large
         >

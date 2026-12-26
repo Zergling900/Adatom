@@ -67,6 +67,8 @@ export async function addSamples(snap: Snapshot) {
   const paper = {
     ...a.data,
     title: "Surface diffusion and the stability of adatoms on tungsten",
+    titleZh: "钨表面扩散与吸附原子的稳定性",
+    abstractZh: "合成示例比较两个表面位点。",
     authors: ["Demo, Ada", "Sample, Kai", "Lin, Ming"],
     year: "2026",
     journal: "Materials · Sample",
@@ -240,6 +242,28 @@ export async function interact() {
     query(".listRow.selected .rowTitle")?.textContent?.includes("tungsten"),
   );
   await shot("shelf");
+  const selectedTitle = query(".listRow.selected .rowTitleZh");
+  if (!selectedTitle?.textContent?.includes("钨表面"))
+    throw Error("Chinese title missing");
+  const face = selectedTitle.closest<HTMLElement>(".swipeFace")!;
+  face.dispatchEvent(
+    new WheelEvent("wheel", {
+      deltaX: 52,
+      deltaY: 1,
+      cancelable: true,
+      bubbles: true,
+    }),
+  );
+  await until("trackpad reveal", () => query(".swipeRow .trashAction:enabled"));
+  document.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+  );
+  await until(
+    "cancel without deletion",
+    () =>
+      !query(".swipeRow .trashAction:enabled") && query(".listRow.selected"),
+  );
+  await trace("bilingual row and reversible swipe reveal");
   function setQuery(value: string) {
     const field = document.querySelector<HTMLInputElement>(
       'input[aria-label="搜索文献"]',
@@ -567,6 +591,23 @@ export async function interact() {
       throw Error("compiled PDF must be local");
     await click('.texPreview button[title="关闭译文"]');
     await trace("compiled PDF local selection");
+    const handle = await until("compiled preview divider", () =>
+      query('.texPreview [role="separator"]'),
+    );
+    const original = query(".texPreview")!.offsetWidth;
+    handle.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }),
+    );
+    await until(
+      "larger compiled preview",
+      () => query(".texPreview")!.offsetWidth > original,
+    );
+    handle.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+    await until(
+      "restore compiled preview",
+      () => Math.abs(query(".texPreview")!.offsetWidth - original) < 2,
+    );
+    await trace("compiled preview divider and reset");
     await button("定位", ".texPreview");
     await until("forward sync", () => query(".texDot"));
   } else {
@@ -728,7 +769,7 @@ export async function interact() {
   if (JSON.stringify(threads()).includes("仅此窗口的临时提问"))
     throw Error("temporary answer persisted");
   await trace("temporary discussion excluded from the local archive");
-  await button("打开文件夹", ".writer .tools");
+  await button("打开项目", ".writer .tools");
   await until(
     "working directory",
     () =>
@@ -956,15 +997,83 @@ export async function interact() {
       v.state.doc.toString().endsWith(marker)
     );
   });
+  const tempView = activeEditor();
+  const word = "work function";
+  tempView.dispatch({
+    changes: { from: at, to: at + marker.length, insert: word },
+    selection: { anchor: at, head: at + word.length },
+  });
+  await wait(160);
+  await click('button[aria-label="翻译所选文字"]');
+  // The reading test approved 逸出功 in the personal dictionary.
+  await until("editor personal term translation", () =>
+    query(".editorTranslation")?.textContent?.includes("逸出功"),
+  );
+  await click('.editorTranslation button[aria-label="关闭译文"]');
+  await until(
+    "editor translation dismissed",
+    () => !query(".editorTranslation"),
+  );
+  for (const shortcut of [
+    { key: "t", metaKey: true },
+    { key: "t", ctrlKey: true },
+    { key: "L", metaKey: true, shiftKey: true },
+  ]) {
+    tempView.focus();
+    const event = new KeyboardEvent("keydown", {
+      ...shortcut,
+      bubbles: true,
+      cancelable: true,
+    });
+    tempView.contentDOM.dispatchEvent(event);
+    if (!event.defaultPrevented)
+      throw Error("translation shortcut not handled");
+    await until("editor shortcut personal term translation", () =>
+      query(".editorTranslation")?.textContent?.includes("逸出功"),
+    );
+    await click('.editorTranslation button[aria-label="关闭译文"]');
+    await until(
+      "editor shortcut translation dismissed",
+      () => !query(".editorTranslation"),
+    );
+    if (
+      tempView.state.sliceDoc(at, at + word.length) !== word ||
+      tempView.state.selection.main.empty
+    )
+      throw Error("translation changed selection");
+  }
+  await trace(
+    "Cmd+T, Ctrl+T and legacy translation shortcut preserved selection",
+  );
+  tempView.dispatch({
+    changes: { from: at, to: at + word.length, insert: marker },
+    selection: { anchor: at, head: at + marker.length },
+  });
+  await wait(150);
+  await trace("editor local translation with unsaved selection");
   const modelMenu = document.querySelector<HTMLSelectElement>(
     'select[aria-label="写作助手"]',
   );
   if (
     !modelMenu ||
     modelMenu.value !== "codex" ||
-    [...modelMenu.options].map((v) => v.value).join(",") !== "codex,agy"
+    [...modelMenu.options]
+      .filter((v) => !v.value.includes(":"))
+      .map((v) => v.value)
+      .join(",") !== "codex,agy,claude" ||
+    !modelMenu.querySelector('option[value="codex:gpt-6.3-astra"]')
   )
     throw Error("unexpected writing provider");
+  modelMenu.value = "codex:gpt-6.3-astra";
+  modelMenu.dispatchEvent(new Event("change", { bubbles: true }));
+  const level = await until("model efforts", () =>
+    document.querySelector<HTMLSelectElement>(
+      'select[aria-label="写作助手思考强度"]:enabled',
+    ),
+  );
+  level.value = "low";
+  level.dispatchEvent(new Event("change", { bubbles: true }));
+  await until("explicit effort", () => level.value === "low");
   await shot("selection");
   await chatMessage("请核对所选文字里的编号。");
   const outgoing = await until(
@@ -1026,7 +1135,7 @@ export async function interact() {
   }
   await button("关闭文件夹", ".explorer");
   await until("folder closed", () => !query(".folderName"));
-  await button("打开文件夹", ".writer .tools");
+  await button("打开项目", ".writer .tools");
   await until(
     "saved chapter tree",
     () =>
@@ -1170,6 +1279,17 @@ export async function interact() {
   if (snap.progress[0]?.page !== 1 || snap.progress[0]?.zoom !== 125)
     throw Error("progress not saved by reader");
   await click('button[title="每日发现"]');
+  const service = document.querySelector<HTMLSelectElement>(
+    'select[aria-label="发现服务商"]',
+  )!;
+  service.value = "claude";
+  service.dispatchEvent(new Event("change", { bubbles: true }));
+  await until(
+    "discovery provider",
+    () =>
+      document.querySelector<HTMLSelectElement>('select[aria-label="发现模型"]')
+        ?.value === "claude",
+  );
   await shot("discovery");
   await click('dialog[open] button[aria-label="关闭对话框"]');
   await click('button[aria-label="同步与冲突管理"]');

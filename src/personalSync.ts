@@ -57,7 +57,7 @@ function restore(s: Story, id: string): Thread {
     !uuid(s.line) ||
     !s.title?.trim() ||
     !Number.isSafeInteger(s.updated) ||
-    !["codex", "agy"].includes(s.provider) ||
+    !["codex", "agy", "claude"].includes(s.provider) ||
     !s.items.length ||
     s.items.length > 24
   )
@@ -71,7 +71,12 @@ function restore(s: Story, id: string): Thread {
     items: s.items.map((m, i) => {
       if (!m.question.trim() || !m.answer.trim() || !Array.isArray(m.sources))
         throw Error("对话内容不完整");
-      const model = s.provider === "codex" ? "Codex" : "Gemini";
+      const model =
+        s.provider === "codex"
+          ? "Codex"
+          : s.provider === "claude"
+            ? "Claude"
+            : "Gemini";
       return {
         id: i + 1,
         question: m.question,

@@ -1,4 +1,5 @@
 import { bindDevice } from "./localKeys";
+import { PaperTools, PaperSettings } from "./PaperTools";
 import { SelectionContext } from "./SelectionTranslation";
 import { Backups } from "./Backups";
 import { Profiles } from "./Profiles";
@@ -373,16 +374,16 @@ function App() {
       })
       .catch(() => {});
   }
-  function archive() {
-    if (!active) return;
+  function archive(article = active) {
+    if (!article) return;
     void save(
-      [change(active, { deleted: !active.data.deleted })],
-      active.data.deleted ? "已恢复文献" : "已移至回收站，可在回收站恢复",
+      [change(article, { deleted: !article.data.deleted })],
+      article.data.deleted ? "已恢复文献" : "已移至回收站，可在回收站恢复",
     )
       .then(() => {
-        setTabs((ts) => ts.filter((t) => t.doc !== active.doc));
-        activate("");
-        select("");
+        setTabs((ts) => ts.filter((t) => t.doc !== article.doc));
+        if (activeTab?.doc === article.doc) activate("");
+        select((id) => (id === article.doc ? "" : id));
       })
       .catch(() => {});
   }
@@ -585,6 +586,7 @@ function App() {
           />
         ) : (
           <Shelf
+            archive={archive}
             rows={rows}
             snap={snap}
             active={active}
@@ -645,7 +647,7 @@ function App() {
             attach={() => pick(active.doc)}
             repair={(source) => pick(active.doc, { source, rev: active.rev })}
             exportOne={() => show({ type: "export", papers: [active.data] })}
-            archive={archive}
+            archive={() => archive()}
             project={(s) => {
               activate("");
               setFilter({ key: "project", value: s });
@@ -777,7 +779,9 @@ function App() {
         autoTranslate: engine.config.autoTranslate,
       }}
     >
-      {view}
+      <PaperTools key={snap.device} snap={snap} editor={editor}>
+        {view}
+      </PaperTools>
     </SelectionContext>
   );
 }
@@ -842,6 +846,7 @@ function Settings({
           <FileSearch />
           补建全文索引（{remaining.length}）
         </button>
+        <PaperSettings />
         <RecognitionSettings
           version={snap.indexed.length + "/" + snap.available.length}
           busy={busy}

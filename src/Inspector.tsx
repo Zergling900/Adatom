@@ -1,3 +1,4 @@
+import { ArticleActions } from "./PaperTools";
 import { useState } from "react";
 import { Modal } from "./Forms";
 import {
@@ -269,6 +270,9 @@ export function Inspector({
           </button>
         </div>
         <h2 className="paperTitle">{p.title}</h2>
+        {p.titleZh && p.titleZh !== p.title && (
+          <p className="paperTitleZh">{p.titleZh}</p>
+        )}
         {panel === "research" ? (
           <>
             <button className="plain full" onClick={() => tab("ai")}>
@@ -289,6 +293,7 @@ export function Inspector({
                 导出
               </button>
             </div>
+            <ArticleActions article={article} editor={editor} />
             <section>
               <div className="miniLine">
                 <h3>附件</h3>
@@ -444,6 +449,13 @@ export function Inspector({
                 <small>尚未分类</small>
               )}
             </section>
+            {p.abstractZh && (
+              <section>
+                <h3>中文摘要</h3>
+                <p className="prose">{p.abstractZh}</p>
+                <small>依据作者摘要整理 · {p.zhModel || "中文书目"}</small>
+              </section>
+            )}
             {p.abstract && (
               <section>
                 <h3>作者摘要</h3>

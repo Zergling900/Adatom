@@ -537,3 +537,80 @@
     padding: 4px;
   }
 }
+
+.writer .texPreview,
+.writer .texCenter {
+  position: relative;
+  container-type: inline-size;
+}
+.writer .texPreview > .railDrag {
+  left: -4px;
+  right: auto;
+  width: 8px;
+  z-index: 6;
+}
+.writer .texPreview > .railDrag::after {
+  content: "";
+  position: absolute;
+  top: calc(50% - 20px);
+  height: 40px;
+  left: 2px;
+  width: 4px;
+  border-radius: 3px;
+  background: #92a89f;
+}
+.writer .texPreview > .railDrag:hover::after,
+.writer .texPreview > .railDrag:focus-visible::after {
+  background: var(--brand);
+}
+.writer .texPreview > .wbar {
+  overflow-x: auto;
+  scrollbar-width: thin;
+  white-space: nowrap;
+}
+.writer .editorTranslation {
+  position: absolute;
+  bottom: 40px;
+  left: 14px;
+  right: 14px;
+  max-width: 580px;
+  margin-inline: auto;
+  background: white;
+  border: 1px solid #d4e4de;
+  box-shadow: 0 6px 23px #162b241e;
+  z-index: 5;
+  border-radius: 12px;
+  overflow: hidden;
+}
+.writer .translateSelection {
+  color: var(--brand);
+  flex-shrink: 0;
+}
+.writer .translateSelection kbd {
+  color: var(--brand);
+  font: inherit;
+  font-size: 10px;
+  opacity: 0.8;
+}
+@container (max-width: 350px) {
+  .writer .translateSelection kbd {
+    display: none;
+  }
+}
+.writer .wStatus {
+  overflow-x: auto;
+  white-space: nowrap;
+  scrollbar-width: thin;
+}
+@container (max-width: 425px) {
+  .writer .texPreview > .wbar button {
+    padding: 3px;
+    gap: 2px;
+  }
+  .writer .wStatus small:nth-of-type(2) {
+    display: none;
+  }
+  .writer .translatedLine {
+    flex-wrap: wrap;
+  }
+}

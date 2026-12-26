@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import { ResizeHandle } from "./Explorer";
 import { invoke } from "@tauri-apps/api/core";
 import {
   ChevronRight,
@@ -16,6 +17,7 @@ import type { Build } from "./writing";
 
 export function TeXPreview({
   build,
+  sizing,
   discuss,
   source,
   jump,
@@ -24,6 +26,13 @@ export function TeXPreview({
   stale,
 }: {
   build: Build;
+  sizing?: {
+    width: number;
+    min: number;
+    max: number;
+    onSize: (width: number) => void;
+    reset: () => void;
+  };
   discuss?: (text: string, page: number) => void;
   source?: string;
   jump: (line: number, path: string) => void;
@@ -116,7 +125,12 @@ export function TeXPreview({
     }
   }
   return (
-    <section className="texPreview" aria-label="排版预览">
+    <section
+      className="texPreview"
+      aria-label="排版预览"
+      style={sizing ? { flex: "0 0 " + sizing.width + "px" } : undefined}
+    >
+      {sizing && <ResizeHandle name="排版 PDF 预览宽度" {...sizing} />}
       <div className="wbar">
         <button
           title="上一页"

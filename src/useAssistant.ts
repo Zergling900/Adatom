@@ -1,3 +1,10 @@
+import {
+  names,
+  savedChoice,
+  rememberChoice,
+  type Choice,
+  type Selection,
+} from "./ModelPicker";
 import { useState, useRef, useEffect, type RefObject } from "react";
 import {
   api,
@@ -65,7 +72,12 @@ export type AssistantProps = {
   editor: Editor;
   rows: Row[];
   papers: Article[];
-  tools?: { codex: boolean; agy: boolean; agyScoped?: boolean };
+  tools?: {
+    codex: boolean;
+    agy: boolean;
+    claude?: boolean;
+    agyScoped?: boolean;
+  };
   library: (a: Article, page?: number, hash?: string) => void;
   navigate: (
     page: "library" | "add" | "settings" | "evidence" | "semantic",
@@ -84,10 +96,7 @@ export type AssistantProps = {
   preview?: (files?: FileEdit[], index?: number) => void;
   createDraft: (m: Manuscript, seed: ChatSeed) => Promise<void>;
 };
-export const providers: Record<Provider, string> = {
-  codex: "Codex",
-  agy: "Gemini",
-};
+export const providers = names;
 export const scopes: Record<Scope, string> = {
   auto: "跟随编辑器",
   file: "当前文件",
@@ -140,6 +149,16 @@ export function useAssistant(props: AssistantProps) {
   const [temporary, makeTemporary] = useState(props.seed?.temporary ?? false);
   const [shared, markShared] = useState(false);
   const [provider, pick] = useState<Provider>(props.seed?.provider ?? "codex");
+  const [choice, setChoice] = useState<Choice>(() =>
+    savedChoice("writing", provider),
+  );
+  function selectModel(v: Selection) {
+    if (busy || pending) return;
+    if (v.provider !== provider) select(v.provider);
+    setChoice(v.choice);
+    rememberChoice("writing", v);
+    revoke();
+  }
   const [useHistory, includeHistory] = useState(props.seed?.useHistory ?? true);
   const [writingScope, setWritingScope] = useState<Scope>("auto");
   const [readingScope, setReadingScope] = useState<Scope>("auto");
@@ -299,6 +318,7 @@ export function useAssistant(props: AssistantProps) {
     clear();
     changeThread(t.id);
     pick(t.provider);
+    setChoice(savedChoice("writing", t.provider));
     // Keep IDs monotonic so late answers can never patch a restored turn.
     setItems(t.items.map((m) => ({ ...m, id: ++last.current })));
   }
@@ -342,6 +362,7 @@ export function useAssistant(props: AssistantProps) {
     if (v === provider || busy || pending || !Object.hasOwn(providers, v))
       return;
     pick(v);
+    setChoice(savedChoice("writing", v));
     revoke();
     fail("");
     // Keep an outstanding review visible locally, but never carry the previous
@@ -653,6 +674,7 @@ export function useAssistant(props: AssistantProps) {
         ? (await import("./qaInteractions")).fixtureReply()
         : await api<string>("writingAgent", {
             provider: state.provider,
+            choice,
             sources: input.sources,
             consent: true,
             text: input.request,
@@ -870,6 +892,8 @@ export function useAssistant(props: AssistantProps) {
   }
   return {
     provider,
+    choice,
+    selectModel,
     thread,
     temporary,
     shared,

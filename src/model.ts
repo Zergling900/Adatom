@@ -20,6 +20,10 @@ export interface Paper extends Base {
   year: string;
   doi: string;
   abstract: string;
+  titleZh?: string;
+  abstractZh?: string;
+  zhSource?: string;
+  zhModel?: string;
   volume: string;
   issue: string;
   pages: string;
@@ -135,6 +139,7 @@ export type Candidate = Base & {
   score: number;
   reason: string;
   explanation?: string;
+  explanationModel?: string;
   discovered: number;
 };
 export type Manuscript = Base & {
@@ -323,6 +328,8 @@ export function searchText(paper: Paper, aux: string[]) {
   return compact(
     [
       p.title,
+      p.titleZh,
+      p.abstractZh,
       p.authors.join(" "),
       p.year,
       p.journal,

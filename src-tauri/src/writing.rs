@@ -152,8 +152,18 @@ pub fn executable(name: &str) -> Option<PathBuf> {
         "/opt/homebrew/bin",
         "/usr/local/bin",
     ];
-    candidates
+    // A GUI launch can inherit a user's TeX tree. Its configuration is not
+    // readable inside the build sandbox. Prefer the dedicated installation
+    // for TeX tools only, without modifying PATH or expanding the sandbox.
+    let private_tex = (cfg!(target_os = "macos")
+        && matches!(
+            name,
+            "pdflatex" | "xelatex" | "latexmk" | "bibtex" | "biber" | "synctex"
+        ))
+    .then_some("/opt/homebrew/share/adatom-tinytex/bin/universal-darwin");
+    private_tex
         .into_iter()
+        .chain(candidates)
         .map(PathBuf::from)
         .chain(env::split_paths(&path))
         .filter(|p| p.is_absolute())
@@ -163,7 +173,9 @@ pub fn executable(name: &str) -> Option<PathBuf> {
 
 pub fn tools() -> Value {
     let mut v = json!({});
-    for cmd in ["pdflatex", "xelatex", "bibtex", "latexmk", "synctex", "git"] {
+    for cmd in [
+        "pdflatex", "xelatex", "bibtex", "biber", "latexmk", "synctex", "git",
+    ] {
         v[cmd] = json!(executable(cmd).is_some());
     }
     v
@@ -429,7 +441,21 @@ fn typeset(p: &Project) -> Result<(TempDir, Vec<String>)> {
             read_limited(root, &aux.to_string_lossy(), 2 * 1024 * 1024)
                 .is_ok_and(|bytes| String::from_utf8_lossy(&bytes).contains("\\citation{"))
         });
-    if aux.contains("\\bibdata{") && (aux.contains("\\citation{") || chapter_citations) {
+    if root.join("main.bcf").try_exists()? {
+        // BibLaTeX with backend=biber writes a control file on the first
+        // pass. Like BibTeX, Biber runs only inside the isolated build.
+        read_limited(root, "main.bcf", 16 * 1024 * 1024)?;
+        let biblog = run(root, "biber", &["main"])?;
+        warnings.extend(
+            biblog
+                .lines()
+                .filter(|line| line.starts_with("WARN -"))
+                .map(str::to_owned)
+                .take(18),
+        );
+        typeset()?;
+        log = typeset()?;
+    } else if aux.contains("\\bibdata{") && (aux.contains("\\citation{") || chapter_citations) {
         let biblog = run(root, "bibtex", &["main"])?;
         warnings.extend(
             biblog
@@ -828,6 +854,36 @@ Second page for the test.
             use std::os::unix::fs::PermissionsExt;
             assert_eq!(b.metadata()?.permissions().mode() & 0o777, 0o700);
         }
+        Ok(())
+    }
+    #[test]
+    #[ignore = "requires XeLaTeX and Biber"]
+    fn installed_xelatex_biber() -> Result<()> {
+        let mut p = sample();
+        p.engine = "xelatex".into();
+        p.tex = r#"\documentclass{article}
+\usepackage[backend=biber,style=numeric]{biblatex}
+\addbibresource{references/refs.bib}
+\begin{document}
+\input{chapters/intro}
+\printbibliography
+\end{document}"#
+            .into();
+        p.files
+            .insert("references/refs.bib".into(), std::mem::take(&mut p.bib));
+        p.files
+            .insert("chapters/intro.tex".into(), r"Test \cite{example}.".into());
+        let (work, warnings) = typeset(&p)?;
+        ensure!(
+            fs::read_to_string(work.path().join("main.bbl"))?.contains("Example article"),
+            "Biber did not resolve the cited paper"
+        );
+        ensure!(
+            !warnings
+                .iter()
+                .any(|line| line.contains("undefined") || line.contains("rerun Biber")),
+            "Biber unresolved"
+        );
         Ok(())
     }
     #[test]

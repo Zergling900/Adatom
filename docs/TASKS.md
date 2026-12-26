@@ -1,5 +1,13 @@
 # 任务与验证对应表
 
+## 0.4 本机新增功能
+
+| 目标 | 主要实现和回归检查 |
+|---|---|
+| 一篇一目录、双语书目、左滑删除 | `articles.rs`、`paper_ai.rs`、`PaperTools.tsx`、`SwipeRow.tsx`、`controls.spec.tsx` |
+| 项目根目录、预览宽度、选段翻译、手动保存 | `workspace.rs`、`project.test.mjs`、`writer.spec.tsx`、`qaInteractions.ts` |
+| 模型和思考强度、Claude 会话、每日发现 | `agents.rs`、`ModelPicker.tsx`、`personal.spec.tsx`、`Discovery.tsx` |
+
 用户已将 M0 到 M6 作为一项连续工作授权。以下表格追踪结果与可以复跑的验证，便于在其他机器上定位问题。实测数据和未覆盖项目见[验收记录](VALIDATION.md)。
 
 | 任务 | 完成内容 | 可复核证据 |
@@ -22,7 +30,7 @@
 | 5.1 | 跨日期发现、去重与反馈、断线补跑、主机卷标和空间预检 | `crates/station`、`archive.rs`、`capacity.rs` |
 | 6.1 | 五套 TeX 模板、引用插入、编译与退出清理、SyncTeX、稿件恢复、助手协议、证据表和数据导出 | `writing.rs`、`scripts/test-tex-exit.swift`、`agents.rs`、`research.rs`、`evidence.test.mjs` |
 | 6.2 | 本地项目目录、分章、标签页、冲突恢复、编译映射、表格和 PDF 选页 | `workspace.rs`、`project.test.mjs`、`project.spec.tsx`、`table.test.mjs`、`offline.rs`、`qaInteractions.ts` |
-| 6.3 | Codex 和 Gemini 订阅助手，自然对话、当前选区、补读上限、撤权、原文对照与整批审核 | `agents.rs`、`assistant.test.mjs`、`project.spec.tsx`、[项目指南](PROJECT_WORKSPACE.md) |
+| 6.3 | Codex、Gemini 和 Claude 订阅助手，自然对话、当前选区、补读上限、撤权、原文对照与整批审核 | `agents.rs`、`assistant.test.mjs`、`project.spec.tsx`、[项目指南](PROJECT_WORKSPACE.md) |
 | 6.4 | 阅读与写作接续、当前文献关键词定位与分次补读、本机历史和术语确认 | `readingContext.ts`、`chatHistory.ts`、`reading.test.mjs`、`chat.spec.tsx`、`qaInteractions.ts` |
 
 `scripts/dev npm run check` 覆盖不依赖账号的自动化测试。原生应用、附加工具和其他平台的命令见[测试策略](TEST_STRATEGY.md)。

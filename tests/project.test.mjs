@@ -186,3 +186,37 @@ test("validate one complete edit plan before staging any file", () => {
     /新建/,
   );
 });
+
+test("a lazy research tree resolves chapter, figures and bibliography beside the entry", async () => {
+  const base = "Write/article/tex/";
+  const { source, reads } = fixture(
+    {
+      [base + "main.tex"]:
+        "\\documentclass{article}\n\\begin{document}\\input{chapters/one}\\bibliography{refs/cited}\\end{document}",
+      [base + "chapters/one.tex"]: "Hello \\includegraphics{figures/demo.png}",
+      [base + "figures/demo.png"]: "image",
+      [base + "refs/cited.bib"]: "@article{demo,title={Sample}}",
+      "raw/out.csv": "private",
+    },
+    base + "main.tex",
+  );
+  const all = source.entries;
+  source.entries = all.slice(0, 1);
+  const requested = [];
+  source.loadParent = async (dir) => {
+    requested.push(dir);
+    return all.filter((e) => e.path.startsWith(dir + "/"));
+  };
+  const bundle = await assemble(source, []);
+  assert.deepEqual(requested, [
+    base + "chapters",
+    base + "figures",
+    base + "refs",
+  ]);
+  assert.equal(
+    bundle.project.linked["figures/demo.png"].path,
+    base + "figures/demo.png",
+  );
+  assert.ok(!reads.includes("raw/out.csv"));
+  assert.ok(!reads.includes(base + "figures/demo.png"));
+});

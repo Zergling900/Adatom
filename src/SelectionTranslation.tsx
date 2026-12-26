@@ -86,7 +86,12 @@ export function useSelectionPosition(
 }
 
 export type SendSelection = (text: string) => Promise<Output>;
-type Props = { text: string; google?: SendSelection; close?: () => void };
+type Props = {
+  text: string;
+  google?: SendSelection;
+  close?: () => void;
+  manual?: boolean;
+};
 
 function Result({ output }: { output: Output }) {
   const [copy, status] = useState("");
@@ -113,12 +118,12 @@ function Result({ output }: { output: Output }) {
 // Selections during a long first launch collapse into the newest one.
 let pending = Promise.resolve();
 
-function TranslationBody({ text, google, close }: Props) {
+function TranslationBody({ text, google, close, manual = false }: Props) {
   const settings = useContext(SelectionContext);
   const { language, glossary, personal, autoTranslate, appleTranslation } =
     settings;
   const exact =
-    autoTranslate &&
+    (manual || autoTranslate) &&
     targetCode(language) === "zh-Hans" &&
     currentDefinition(text, settings);
   const [local, setLocal] = useState<Output | undefined>(() =>
@@ -130,7 +135,9 @@ function TranslationBody({ text, google, close }: Props) {
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
   const [automatic, setAutomatic] = useState(
-    () => autoTranslate && !exact && !!appleTranslation && !isPaused(language),
+    () =>
+      !exact &&
+      (manual || (autoTranslate && !!appleTranslation && !isPaused(language))),
   );
   useEffect(() => {
     if (!automatic) return;
@@ -138,7 +145,7 @@ function TranslationBody({ text, google, close }: Props) {
     const timer = window.setTimeout(() => {
       pending = pending.then(async () => {
         if (!active) return;
-        if (isPaused(language)) {
+        if (!manual && isPaused(language)) {
           setAutomatic(false);
           return;
         }
@@ -151,7 +158,7 @@ function TranslationBody({ text, google, close }: Props) {
           });
           if (active) setLocal(output);
         } catch (e) {
-          pauseTranslation(language);
+          if (!manual) pauseTranslation(language);
           if (active) show(err(e));
         }
       });
@@ -190,7 +197,7 @@ function TranslationBody({ text, google, close }: Props) {
               {message ? (
                 <>
                   <span>{message}</span>{" "}
-                  此语言自动翻译已暂停，手动翻译成功后恢复。
+                  {!manual && "此语言自动翻译已暂停，手动翻译成功后恢复。"}
                 </>
               ) : (
                 "正在本机翻译…"
@@ -235,6 +242,7 @@ export function SelectionTranslation(props: Props) {
     <TranslationBody
       key={JSON.stringify([
         props.text,
+        props.manual,
         language,
         glossary,
         personal,

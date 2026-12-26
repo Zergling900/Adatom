@@ -1,4 +1,5 @@
 //! Offline library. Files are immutable and revisions use optimistic concurrency.
+mod articles;
 mod audit;
 pub use audit::Audit;
 mod backup;
@@ -149,6 +150,10 @@ impl Revision {
                     "journal",
                     "status",
                     "abstract",
+                    "titleZh",
+                    "abstractZh",
+                    "zhSource",
+                    "zhModel",
                     "citeKey",
                     "volume",
                     "issue",

@@ -417,3 +417,58 @@ test("conversation keeps the substance of the previous proposal and never treats
     ),
   );
 });
+
+test("the current manuscript owns relative chapter creation and auto context", () => {
+  const entry = "Write/English/tex/main.tex";
+  const paths = [
+    entry,
+    "Write/English/tex/chapters/intro.tex",
+    "Write/Archive/tex/main.tex",
+    "data/private.tex",
+  ];
+  const p = {
+    key: "root",
+    entry,
+    active: entry,
+    folder: {},
+    entries: paths.map((path) => ({ kind: "text", path, size: 20 })),
+    get: () => "draft",
+  };
+  const frame = createFrame(p, undefined, [], "auto", []);
+  assert.deepEqual([...frame.permitted], paths.slice(0, 2));
+  const plan = makePlan(
+    {
+      message: "new chapter",
+      actions: [
+        { op: "create", path: "chapters/new.tex", text: "next" },
+        { op: "open", path: "chapters/new.tex" },
+      ],
+    },
+    frame,
+  );
+  assert.equal(plan.edits[0].path, "Write/English/tex/chapters/new.tex");
+  assert.equal(plan.actions[0].path, plan.edits[0].path);
+  assert.ok(plan.manual);
+  assert.throws(() =>
+    makePlan(
+      {
+        message: "unsafe",
+        actions: [{ op: "create", path: "../chapter.tex", text: "bad" }],
+      },
+      frame,
+    ),
+  );
+  const prepared = prepareInput(
+    {
+      frame,
+      scope: "auto",
+      provider: "claude",
+      prompt: "Discuss",
+      clips: [],
+      history: [],
+      asked: [],
+    },
+    [],
+  );
+  assert.doesNotMatch(prepared.request, /Archive|private\.tex/);
+});

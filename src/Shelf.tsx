@@ -44,6 +44,7 @@ import {
   type Row,
   type Snapshot,
 } from "./model";
+import { SwipeRow } from "./SwipeRow";
 import type { Panel } from "./Inspector";
 import type { Jump } from "./Reader";
 
@@ -66,6 +67,7 @@ type Props = {
   choose: (a: Article | undefined, t?: Panel) => void;
   open: (a: Article, hash: string, jump?: Jump) => void;
   editor: Editor;
+  archive: (a: Article) => void;
   add: () => void;
   evidence: () => void;
   exportRows: (rows: Article[]) => void;
@@ -135,6 +137,7 @@ export function Shelf({
   choose,
   open,
   editor,
+  archive,
   add,
   exportRows,
   evidence,
@@ -145,6 +148,8 @@ export function Shelf({
   panel,
   toggle,
 }: Props) {
+  const [revealed, reveal] = useState("");
+  useEffect(() => reveal(""), [filter.key, filter.value, query]);
   const [sort, order] = useState("added");
   const [status, chooseStatus] = useState("");
   const [matches, setMatches] = useState<Hit[]>([]);
@@ -536,122 +541,145 @@ export function Shelf({
           {shown.map(({ a, p, flags, last, own, available }) => {
             const hits = p.files.flatMap((f) => byHash.get(f.hash) || []);
             return (
-              <div
-                role="listitem"
+              <SwipeRow
                 key={a.doc}
-                className={
-                  "listRow " + (active?.doc === a.doc ? "selected" : "")
+                title={p.title}
+                open={revealed === a.doc && !p.deleted}
+                disabled={p.deleted}
+                setOpen={(v) =>
+                  reveal((prev) => (v ? a.doc : prev === a.doc ? "" : prev))
                 }
-                onClick={() => choose(a)}
-                onDoubleClick={() => {
-                  if (available) open(a, available.hash);
+                remove={() => {
+                  mark((prev) => prev.filter((id) => id !== a.doc));
+                  archive(a);
                 }}
               >
-                <input
-                  type="checkbox"
-                  checked={marked.includes(a.doc)}
-                  aria-label={"选择 " + p.title}
-                  onClick={(e) => e.stopPropagation()}
-                  onChange={(e) =>
-                    mark(
-                      e.target.checked
-                        ? [...marked, a.doc]
-                        : marked.filter((id) => id !== a.doc),
-                    )
+                <div
+                  className={
+                    "listRow " + (active?.doc === a.doc ? "selected" : "")
                   }
-                />
-                <div className="rowText">
-                  <button
-                    className="rowTitle"
-                    title={p.title}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && available)
-                        open(a, available.hash);
-                    }}
-                  >
-                    {p.title}
-                  </button>
-                  <div className="byline">
-                    <span>
-                      {p.authors
-                        .slice(0, 2)
-                        .map((t) => t.split(",")[0])
-                        .join(", ") + (p.authors.length > 2 ? " et al." : "") ||
-                        "作者未录入"}
-                    </span>
-                    {p.year && (
-                      <>
-                        <b>·</b>
-                        <strong>{p.year}</strong>
-                      </>
-                    )}
-                    {p.journal && (
-                      <>
-                        <b>·</b>
-                        <em>{p.journal}</em>
-                      </>
-                    )}
-                  </div>
-                  <div className="signals">
-                    <span className={"state " + p.status}>
-                      {states[p.status]}
-                    </span>
-                    {last && <small>第 {last.page} 页</small>}
-                    {flags.includes("todo") && (
-                      <span className="pending">
-                        <Bookmark />
-                        待引用
-                      </span>
-                    )}
-                    {!!own.length && own.every((i) => i.data.cited) && (
-                      <span className="cited">
-                        <Quote />
-                        已引用
-                      </span>
-                    )}
-                    {p.tags.slice(0, 2).map((t) => (
-                      <span className="tag" key={t}>
-                        {t}
-                      </span>
-                    ))}
-                    {p.files.some((f) => !f.hash) ? (
-                      <small>来源缺件</small>
-                    ) : (
-                      !available && <small>无本地 PDF</small>
-                    )}
-                  </div>
-                  {!!hits.length && (
-                    <PageHits key={query} hits={hits} article={a} open={open} />
-                  )}
-                </div>
-                <div className="rowButtons">
-                  <button
-                    title={p.starred ? "取消收藏" : "收藏"}
-                    className={p.starred ? "starred" : ""}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      void editor
-                        .save([change(a, { starred: !p.starred })])
-                        .catch(() => {});
-                    }}
-                  >
-                    <Star fill={p.starred ? "currentColor" : "none"} />
-                  </button>
-                  {available && (
+                  onClick={() => choose(a)}
+                  onDoubleClick={() => {
+                    if (available) open(a, available.hash);
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={marked.includes(a.doc)}
+                    aria-label={"选择 " + p.title}
+                    onClick={(e) => e.stopPropagation()}
+                    onChange={(e) =>
+                      mark(
+                        e.target.checked
+                          ? [...marked, a.doc]
+                          : marked.filter((id) => id !== a.doc),
+                      )
+                    }
+                  />
+                  <div className="rowText">
                     <button
-                      className="openFile"
-                      title="打开 PDF 阅读"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        open(a, available.hash);
+                      className="rowTitle"
+                      title={p.title}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && available)
+                          open(a, available.hash);
                       }}
                     >
-                      <FileText />
-                      PDF
+                      {p.title}
                     </button>
-                  )}
+                    {p.titleZh && p.titleZh !== p.title && (
+                      <div className="rowTitleZh" title={p.titleZh}>
+                        {p.titleZh}
+                      </div>
+                    )}
+                    <div className="byline">
+                      <span>
+                        {p.authors
+                          .slice(0, 2)
+                          .map((t) => t.split(",")[0])
+                          .join(", ") +
+                          (p.authors.length > 2 ? " et al." : "") ||
+                          "作者未录入"}
+                      </span>
+                      {p.year && (
+                        <>
+                          <b>·</b>
+                          <strong>{p.year}</strong>
+                        </>
+                      )}
+                      {p.journal && (
+                        <>
+                          <b>·</b>
+                          <em>{p.journal}</em>
+                        </>
+                      )}
+                    </div>
+                    <div className="signals">
+                      <span className={"state " + p.status}>
+                        {states[p.status]}
+                      </span>
+                      {last && <small>第 {last.page} 页</small>}
+                      {flags.includes("todo") && (
+                        <span className="pending">
+                          <Bookmark />
+                          待引用
+                        </span>
+                      )}
+                      {!!own.length && own.every((i) => i.data.cited) && (
+                        <span className="cited">
+                          <Quote />
+                          已引用
+                        </span>
+                      )}
+                      {p.tags.slice(0, 2).map((t) => (
+                        <span className="tag" key={t}>
+                          {t}
+                        </span>
+                      ))}
+                      {p.files.some((f) => !f.hash) ? (
+                        <small>来源缺件</small>
+                      ) : (
+                        !available && <small>无本地 PDF</small>
+                      )}
+                    </div>
+                    {!!hits.length && (
+                      <PageHits
+                        key={query}
+                        hits={hits}
+                        article={a}
+                        open={open}
+                      />
+                    )}
+                  </div>
+                  <div className="rowButtons">
+                    <button
+                      title={p.starred ? "取消收藏" : "收藏"}
+                      className={p.starred ? "starred" : ""}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void editor
+                          .save([change(a, { starred: !p.starred })])
+                          .catch(() => {});
+                      }}
+                    >
+                      <Star fill={p.starred ? "currentColor" : "none"} />
+                    </button>
+                    {available && (
+                      <button
+                        className="openFile"
+                        title="打开 PDF 阅读"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          open(a, available.hash);
+                        }}
+                      >
+                        <FileText />
+                        PDF
+                      </button>
+                    )}
+                  </div>
                 </div>
-              </div>
+              </SwipeRow>
             );
           })}
           {!shown.length && (

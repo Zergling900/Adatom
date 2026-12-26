@@ -144,6 +144,7 @@ export function Metadata({
   const field = (
     key:
       | "title"
+      | "titleZh"
       | "doi"
       | "publisher"
       | "journal"
@@ -160,7 +161,7 @@ export function Metadata({
       {label}
       <input
         required={key === "title" || key === "citeKey"}
-        value={p[key]}
+        value={p[key] ?? ""}
         placeholder={hint}
         onChange={(e) => set({ ...p, [key]: e.target.value })}
       />
@@ -276,6 +277,7 @@ export function Metadata({
             <div className="notice">相同 DOI 已存在 · {dup.data.title}</div>
           )}
           {field("title", "题名")}
+          {field("titleZh", "中文题名", "原始题名将保留用于引用")}
           {bag("authors", "作者（姓, 名）")}
           <div className="line">
             {field("journal", "期刊 / 会议")}
@@ -333,8 +335,20 @@ export function Metadata({
               checked={p.localOnly !== false}
               onChange={(e) => set({ ...p, localOnly: e.target.checked })}
             />
-            仅本机处理此文献，禁止外发给聊天助手、翻译和摘要服务
+            仅本机处理，禁止向助手发送正文、选段和附件
           </label>
+          {p.localOnly !== false && (
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={p.localOnly === true}
+                onChange={(e) =>
+                  set({ ...p, localOnly: e.target.checked ? true : undefined })
+                }
+              />
+              同时禁止用题名和作者摘要生成中文书目
+            </label>
+          )}
           <label>
             作者摘要
             <textarea

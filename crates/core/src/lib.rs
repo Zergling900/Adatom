@@ -4,6 +4,7 @@ use std::time::Duration;
 #[derive(Debug, PartialEq, Eq)]
 pub enum Trigger {
     Open,
+    Publication,
     Manual,
     Idle,
 }
@@ -16,6 +17,7 @@ pub struct SyncGate {
     deadline: Option<Duration>,
     active: bool,
     manual_pending: bool,
+    publication_pending: bool,
 }
 
 impl SyncGate {
@@ -27,6 +29,7 @@ impl SyncGate {
                 deadline: None,
                 active: true,
                 manual_pending: false,
+                publication_pending: false,
             },
             Trigger::Open,
         )
@@ -41,6 +44,17 @@ impl SyncGate {
         if self.deadline.is_some() {
             self.user_input(now);
         }
+    }
+
+    /// A completed local metadata batch can produce revisions after the
+    /// user's one idle pass. Publish once, preserving unrelated input.
+    pub fn publication(&mut self) -> Option<Trigger> {
+        if self.active {
+            self.publication_pending = true;
+            return None;
+        }
+        self.active = true;
+        Some(Trigger::Publication)
     }
 
     pub fn manual(&mut self) -> Option<Trigger> {
@@ -71,8 +85,11 @@ impl SyncGate {
     pub fn finished(&mut self, now: Duration) -> Option<Trigger> {
         assert!(self.active, "no sync in flight");
         self.active = false;
+        let publish = std::mem::take(&mut self.publication_pending);
         if std::mem::take(&mut self.manual_pending) {
             self.manual()
+        } else if publish {
+            self.publication()
         } else {
             self.timer(now)
         }
@@ -91,6 +108,22 @@ mod tests {
         assert_eq!(cause, Open);
         assert_eq!(gate.finished(t(2)), None);
         gate
+    }
+    #[test]
+    fn publication_coalesces_without_consuming_input_or_polling() {
+        let mut gate = opened();
+        gate.user_input(t(2));
+        assert_eq!(gate.publication(), Some(Publication));
+        assert_eq!(gate.publication(), None);
+        assert_eq!(gate.publication(), None);
+        assert_eq!(gate.finished(t(3)), Some(Publication));
+        assert_eq!(gate.finished(t(4)), None);
+        assert_eq!(gate.next_deadline(), Some(t(302)));
+        assert_eq!(gate.timer(t(302)), Some(Idle));
+        assert_eq!(gate.finished(t(303)), None);
+        assert_eq!(gate.publication(), Some(Publication));
+        assert_eq!(gate.finished(t(312)), None);
+        assert_eq!(gate.next_deadline(), None);
     }
     #[test]
     fn open_then_leave_untouched() {

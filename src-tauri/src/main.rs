@@ -3,6 +3,7 @@
 mod agents;
 mod ai;
 mod ocr;
+mod paper_ai;
 mod profiles;
 #[cfg(all(debug_assertions, feature = "qa-views", target_os = "macos"))]
 mod qa;
@@ -64,7 +65,25 @@ enum Action {
         restore: bool,
     },
     WriteTools,
+    PaperAiStatus,
+    ArticleFolders {
+        doc: Option<String>,
+    },
+    SetPaperAi {
+        settings: paper_ai::Settings,
+        consent: bool,
+    },
+    RunPaperAi {
+        settings: paper_ai::Settings,
+        consent: bool,
+        doc: Option<String>,
+    },
+    AgentModels {
+        provider: agents::Provider,
+    },
     WritingAgent {
+        #[serde(default)]
+        choice: agents::Choice,
         provider: agents::Provider,
         sources: Vec<agents::Source>,
         text: Option<String>,
@@ -353,15 +372,69 @@ impl Library {
                 Ok(json!(r))
             }
             Action::Workspace { request } => workspace::run(self, request),
+            Action::ArticleFolders { doc } => {
+                static FOLDERS: Mutex<()> = Mutex::new(());
+                let _guard = FOLDERS
+                    .lock()
+                    .map_err(|_| anyhow::anyhow!("文献目录暂不可用"))?;
+                let paths = Store::open(&self.root)?.article_folders(doc.as_deref())?;
+                if doc.is_some() && !cfg!(feature = "qa-runner") {
+                    let program = if cfg!(target_os = "macos") {
+                        "/usr/bin/open"
+                    } else if cfg!(target_os = "windows") {
+                        "explorer.exe"
+                    } else {
+                        "xdg-open"
+                    };
+                    let _child = std::process::Command::new(program)
+                        .arg(&paths[0])
+                        .spawn()
+                        .context("无法打开文献目录")?;
+                    std::thread::spawn(move || {
+                        let mut child = _child;
+                        let _ = child.wait();
+                    });
+                }
+                Ok(json!(paths.len()))
+            }
+            Action::PaperAiStatus => paper_ai::status(&*self.lock()?),
+            Action::SetPaperAi { settings, consent } => {
+                paper_ai::configure(&*self.lock()?, &settings, consent)?;
+                Ok(Value::Null)
+            }
+            Action::RunPaperAi {
+                settings,
+                consent,
+                doc,
+            } => {
+                static RUNNING: Mutex<()> = Mutex::new(());
+                let _guard = RUNNING
+                    .try_lock()
+                    .map_err(|_| anyhow::anyhow!("当前正在整理文献"))?;
+                Ok(json!(paper_ai::step(
+                    &mut Store::open(&self.root)?,
+                    consent,
+                    doc.as_deref(),
+                    &settings
+                )?))
+            }
             Action::WriteTools => {
                 let mut tools = writing::tools();
                 tools["codex"] = json!(agents::installed(agents::Provider::Codex).is_some());
+                tools["claude"] = json!(agents::installed(agents::Provider::Claude).is_some());
                 let agy = agents::installed(agents::Provider::Agy);
                 tools["agyScoped"] = json!(agy.is_some() && agy == agents::local_agy_path());
                 tools["agy"] = json!(agy.is_some());
                 Ok(tools)
             }
+            Action::AgentModels { provider } => {
+                if cfg!(feature = "qa-runner") {
+                    return Ok(json!([]));
+                }
+                agents::models(provider)
+            }
             Action::WritingAgent {
+                choice,
                 provider,
                 sources,
                 text,
@@ -374,7 +447,7 @@ impl Library {
                 if !sources.is_empty() {
                     agents::check_sources(&*self.lock()?, &sources)?;
                 }
-                Ok(json!(agents::request(provider, text, consent)?))
+                Ok(json!(agents::request(provider, text, consent, choice)?))
             }
             Action::Typeset { mut project } => {
                 project.hydrate(self)?;

@@ -1,5 +1,6 @@
 import {
   checkPath,
+  parent,
   splitChapters,
   validateBatch,
   texFile,
@@ -18,7 +19,7 @@ import {
 } from "./model.ts";
 import type { Cursor } from "./TeXEditor.tsx";
 
-export type Provider = "codex" | "agy";
+export type Provider = "codex" | "agy" | "claude";
 export type Scope = "auto" | "file" | "tabs" | "project" | "none";
 export const views = [
   "files",
@@ -371,6 +372,22 @@ function substantial({ before, after }: FileEdit) {
 }
 
 export function makePlan(reply: Reply, frame: Frame): Plan {
+  const base = frame.folder ? parent(frame.entry || frame.active) : "";
+  if (base) {
+    const mapped = new Map<string, string>();
+    for (const a of reply.actions)
+      if (a.op === "create" && !a.path.startsWith(base))
+        mapped.set(a.path, checkPath(base + checkPath(a.path)));
+    if (mapped.size)
+      reply = {
+        ...reply,
+        actions: reply.actions.map((a) =>
+          (a.op === "create" || a.op === "open") && mapped.has(a.path)
+            ? { ...a, path: mapped.get(a.path)! }
+            : a,
+        ),
+      };
+  }
   const changed = new Map<string, FileEdit>();
   const labels: string[] = [],
     actions: Operation[] = [],

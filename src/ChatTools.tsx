@@ -68,7 +68,8 @@ export function ChatHistory({ ui, close }: { ui: UI; close: () => void }) {
         <small className="syncHint">
           已选 {chats.filter((t) => t.shared).length}{" "}
           个。勾选后同步已有及后续问答，最多最近 24
-          轮，可能含原文。请在各设备的“同步与冲突管理”中开启。取消勾选后保留各设备的本机记录。
+          轮，可能含原文。请在各设备的“同步与冲突管理”中开启。取消勾选后保留各设备的本机记录。同步含
+          Claude 消息的对话前，请先在各设备更新到 0.4 或更高版本。
         </small>
         {ui.hasReview && <small>请先处理待审修改，再切换对话。</small>}
         {ui.question && (

@@ -3,7 +3,7 @@ import type { ProjectState } from "./useProject.ts";
 import type { Article } from "./model.ts";
 import type { Cursor } from "./TeXEditor.tsx";
 import type { Attachment, CitationSource } from "./ProjectData.tsx";
-import { bytes, fileName, texFile } from "./project.ts";
+import { bytes, fileName, texFile, parent } from "./project.ts";
 import { rules } from "./semantic.ts";
 
 export type Turn = {
@@ -47,7 +47,12 @@ export function createFrame(
   // Auto shares the chapter index, never other chapter bodies without a separate preview.
   if (scope === "auto")
     for (const e of p.entries)
-      if (e.kind === "text" && texFile(e.path)) allowed.add(e.path);
+      if (
+        e.kind === "text" &&
+        texFile(e.path) &&
+        (!p.folder || e.path.startsWith(parent(p.entry || p.active)))
+      )
+        allowed.add(e.path);
   if (scope === "project") {
     for (const e of p.entries)
       if (["text", "data"].includes(e.kind)) allowed.add(e.path);
@@ -84,7 +89,7 @@ const base = [
   'For library changes alone use {"op":"note","key":"key","text":"note"} or intent/tag instead of note, or {"op":"status","key":"key","value":"reading"} with unread/reading/done. Use only real keys supplied by the user or in evidence.',
 ].join("\n");
 const writingFormat = [
-  'Edit files with {"op":"replace","path":"file","old":"unique exact text you saw","text":"replacement"}, {"op":"insert","text":"replacement for the current selection or insertion at cursor"}, {"op":"create","path":"new.tex","text":"complete source"}, {"op":"cite","key":"known key"}. Use relative paths. For an existing manuscript, {"op":"split"} alone separates its top-level chapters losslessly. {"op":"undo"} alone undoes the last batch.',
+  'Edit files with {"op":"replace","path":"file","old":"unique exact text you saw","text":"replacement"}, {"op":"insert","text":"replacement for the current selection or insertion at cursor"}, {"op":"create","path":"new.tex","text":"complete source"}, {"op":"cite","key":"known key"}. Use project-relative paths exactly as shown for existing files. New files belong beside the main file or under its directory. Use a path relative to the main file for new chapters. For an existing manuscript, {"op":"split"} alone separates its top-level chapters losslessly. {"op":"undo"} alone undoes the last batch.',
   "For a new paper, use create for main.tex and its chapter files in one response, linking them with LaTeX input commands. Follow the user’s decisions about structure, language, filenames and content.",
   'Navigate with {"op":"open","path":"file","line":1}, {"op":"show","view":"refs"} with files/refs/outline/versions/evidence/semantic/library/settings/add/compile/export/preview/save/new, {"op":"find","query":"keywords"} for local library results, {"op":"paper","key":"key","page":1}.',
 ].join("\n");
@@ -143,8 +148,8 @@ export function prepareInput(
   truncated: (path: string) => boolean = () => false,
 ): Input {
   const { frame, scope, provider, prompt } = state;
-  if (provider !== "codex" && provider !== "agy")
-    throw Error("请选择 Codex 或 Gemini");
+  if (provider !== "codex" && provider !== "agy" && provider !== "claude")
+    throw Error("请选择 Codex、Gemini 或 Claude");
   if (state.clips.some((a) => a.localOnly))
     throw Error("附件包含仅限本机的文献信息，请先移除该附件");
   if (frame.reading && (pins.length || state.asked.length || state.review))

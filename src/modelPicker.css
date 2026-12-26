@@ -1,0 +1,73 @@
+.modelPicker {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+.modelPicker label {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  flex: 1 1 115px;
+  margin: 0;
+}
+.modelPicker label:first-child {
+  flex: 1.45 1 145px;
+}
+.modelPicker select {
+  appearance: none;
+  -webkit-appearance: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+  width: 100%;
+  min-width: 0;
+  padding-right: 23px;
+  cursor: pointer;
+}
+.modelPicker label > svg.lucide {
+  width: 12px;
+  height: 12px;
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  color: #63786f;
+}
+.modelPicker.compact {
+  flex-wrap: nowrap;
+  flex: 1 1 210px;
+  gap: 1px;
+  max-width: 258px;
+}
+.modelPicker.compact label {
+  flex: 0 1 74px;
+  max-width: 85px;
+}
+.modelPicker.compact label:first-child {
+  flex: 1 1 135px;
+  max-width: 165px;
+}
+.modelPicker.compact select {
+  font-size: 12px;
+  font-weight: 500;
+  padding: 4px 15px 4px 4px;
+  border: 0;
+  background: transparent;
+  color: #455952;
+  border-radius: 5px;
+  line-height: 1.65;
+}
+.modelPicker.compact select:hover:not(:disabled) {
+  background: var(--quiet);
+}
+.modelPicker.compact label > svg.lucide {
+  right: 2px;
+}
+.modelPicker small {
+  flex-basis: 100%;
+  overflow-wrap: anywhere;
+}

@@ -1858,3 +1858,110 @@ dialog.wide:has(.evidenceLayout) {
   max-height: 200px;
   overflow-y: auto;
 }
+
+.paperList {
+  overscroll-behavior-x: contain;
+}
+.swipeRow {
+  overflow: hidden;
+  position: relative;
+  isolation: isolate;
+}
+.swipeFace {
+  background: var(--paper, #fff);
+  transition: transform 0.19s ease-out;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.swipeFace.dragging {
+  transition: none;
+  cursor: grabbing;
+}
+.swipeRow .trashAction,
+.swipeRow .trashAction:disabled {
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 84px;
+  border-radius: 0;
+  background: #c94a43;
+  color: white;
+  opacity: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  font-size: 12px;
+  z-index: -1;
+}
+.swipeRow .trashAction:hover:not(:disabled) {
+  background: #b33734;
+  color: #fff;
+}
+.swipeRow .trashAction:focus-visible {
+  outline-offset: -5px;
+  outline: 2px solid white;
+}
+.rowTitleZh {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #48665e;
+  letter-spacing: 0.02em;
+  margin: 3px 0 2px;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+.paperTitleZh {
+  color: #46665e;
+  font-size: 13px;
+  line-height: 1.55;
+  margin: 4px 0 12px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+@media (prefers-reduced-motion: reduce) {
+  .swipeFace {
+    transition: none;
+  }
+}
+
+.discoverAI {
+  padding: 10px 14px;
+  display: grid;
+  gap: 9px;
+  background: #f3f7f5;
+  border-radius: 10px;
+}
+.discoverAI .line > select {
+  width: auto;
+  max-width: 60%;
+  font-size: 12px;
+}
+.paperAiSettings {
+  display: grid;
+  gap: 10px;
+  padding: 12px 0;
+  border-block: 1px solid var(--line);
+}
+.paperAiSettings h3 {
+  margin: 0;
+}
+.paperAiSettings small {
+  line-height: 1.62;
+}
+.articleActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 9px 0;
+}
+.articleActions button {
+  font-size: 12px;
+}
+.articleActions .notice {
+  width: 100%;
+}

@@ -82,6 +82,8 @@ export function SyncControl({ snap, editor }: Props) {
   useEffect(() => {
     if (!connected) return;
     void dispatch("open");
+    const publish = () => void dispatch("publication");
+    window.addEventListener("adatom:metadata-ready", publish);
 
     function activity(e: Event) {
       if (!e.isTrusted) return;
@@ -92,6 +94,7 @@ export function SyncControl({ snap, editor }: Props) {
     for (const t of events)
       window.addEventListener(t, activity, { passive: true });
     return () => {
+      window.removeEventListener("adatom:metadata-ready", publish);
       window.clearTimeout(trailing.current);
       window.clearTimeout(timer.current);
       for (const t of events) window.removeEventListener(t, activity);

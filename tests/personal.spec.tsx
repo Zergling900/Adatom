@@ -362,3 +362,19 @@ test("local history rotation keeps chosen writing discussions, never opts in a n
   expect(state()).toContain("important");
   expect(state()).not.toContain("side question");
 });
+
+test("Claude conversations still need individual opt-in and preserve the provider", async () => {
+  saveThread("claude-thread", "claude", [
+    { ...sample("Sample", "Clarity"), provider: "Claude" },
+  ]);
+  await sync();
+  expect(files.size).toBe(0);
+  mark("claude-thread");
+  expect((await sync()).written).toBe(true);
+  pair("B");
+  await sync();
+  expect(threads()).toHaveLength(1);
+  expect(threads()[0].provider).toBe("claude");
+  expect(threads()[0].items[0].provider).toBe("Claude");
+  expect(threads()[0].items[0].answer).toBe("Clarity");
+});

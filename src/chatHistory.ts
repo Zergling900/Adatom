@@ -14,7 +14,7 @@ export type Thread = {
 };
 export const historyEvent = "adatom-history-refresh";
 const preference = () => localKey("rememberChats");
-const providerName = { codex: "Codex", agy: "Gemini" };
+const providerName = { codex: "Codex", agy: "Gemini", claude: "Claude" };
 const validString = (v: unknown): v is string =>
   typeof v === "string" && !!v.trim();
 
@@ -81,7 +81,9 @@ export function threads(): Thread[] {
       (t.shared !== undefined && !uuid(t.shared)) ||
       !!t.shared !== (!Array.isArray(book) && !!book.marks[i]) ||
       !Number.isSafeInteger(t.updated) ||
-      (t.provider !== "codex" && t.provider !== "agy") ||
+      (t.provider !== "codex" &&
+        t.provider !== "agy" &&
+        t.provider !== "claude") ||
       !Array.isArray(t.items)
     )
       throw Error("本机对话记录损坏，已保留原记录");

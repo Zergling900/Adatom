@@ -25,6 +25,7 @@ impl Scheduler {
     fn begin(&mut self, signal: &str) -> Result<Option<Trigger>> {
         let now = self.start.elapsed();
         Ok(match signal {
+            "publication" => self.gate.publication(),
             "open" | "manual" => self.gate.manual(),
             "input" => {
                 self.gate.user_input(now);

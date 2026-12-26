@@ -48,6 +48,7 @@ export function ResizeHandle({
   min,
   max,
   left,
+  reset,
   onSize,
 }: {
   name: string;
@@ -55,6 +56,7 @@ export function ResizeHandle({
   min: number;
   max: number;
   left?: boolean;
+  reset?: () => void;
   onSize: (width: number) => void;
 }) {
   const start = useRef<[number, number] | null>(null);
@@ -66,7 +68,8 @@ export function ResizeHandle({
       tabIndex={0}
       aria-label={name}
       aria-orientation="vertical"
-      title={"拖动调整" + name}
+      title={"拖动调整" + name + (reset ? " · 双击均分" : "")}
+      onDoubleClick={reset}
       aria-valuemin={min}
       aria-valuemax={max}
       aria-valuenow={width}
@@ -91,6 +94,9 @@ export function ResizeHandle({
         if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
           e.preventDefault();
           set(width + (e.key === "ArrowRight" ? 12 : -12) * (left ? 1 : -1));
+        } else if (e.key === "Enter" && reset) {
+          e.preventDefault();
+          reset();
         }
       }}
     />
@@ -232,7 +238,7 @@ export function Explorer({
           .filter(
             (e) =>
               e.kind === "dir" &&
-              e.path.includes("/") &&
+              (p.folder?.lazy || e.path.includes("/")) &&
               !/\/(chapters|sections)$/i.test(e.path) &&
               !p.active.startsWith(e.path + "/"),
           )
@@ -241,7 +247,15 @@ export function Explorer({
   );
   const treeBox = useRef<HTMLDivElement>(null);
   const shown = useMemo(
-    () => tree(p.entries, fold, query),
+    () =>
+      tree(
+        p.entries,
+        new Set([
+          ...fold,
+          ...p.entries.filter((e) => e.lazy).map((e) => e.path),
+        ]),
+        query,
+      ),
     [p.entries, fold, query],
   );
   const selected = shown.findIndex((v) => v.e.path === p.active);
@@ -261,6 +275,11 @@ export function Explorer({
       ?.scrollIntoView({ block: "nearest" });
   }, [selected, limit]);
   function toggle(path: string) {
+    if (p.entries.find((e) => e.path === path)?.lazy) {
+      set((prev) => new Set([...prev].filter((n) => n !== path)));
+      void p.expand(path);
+      return;
+    }
     const next = new Set(fold);
     if (next.has(path)) next.delete(path);
     else next.add(path);
@@ -285,7 +304,7 @@ export function Explorer({
         <Search />
         <input
           type="search"
-          placeholder="查找文件"
+          placeholder={p.folder?.lazy ? "查找已展开的文件" : "查找文件"}
           aria-label="查找项目文件"
           value={query}
           onChange={(e) => {
@@ -325,11 +344,12 @@ export function Explorer({
           if (ev.key === "ArrowDown") move(index + 1);
           if (ev.key === "ArrowUp") move(index - 1);
           if (ev.key === "ArrowRight" && curr?.kind === "dir") {
-            if (fold.has(curr.path)) toggle(curr.path);
+            if (curr.lazy || fold.has(curr.path)) toggle(curr.path);
             else move(index + 1);
           }
           if (ev.key === "ArrowLeft" && curr) {
-            if (curr.kind === "dir" && !fold.has(curr.path)) toggle(curr.path);
+            if (curr.kind === "dir" && !curr.lazy && !fold.has(curr.path))
+              toggle(curr.path);
             else
               move(
                 shown.findIndex((v) => v.e.path + "/" === parent(curr.path)),
@@ -340,7 +360,7 @@ export function Explorer({
         {shown.slice(0, limit).map(({ e, level }) => {
           const dir = e.kind === "dir",
             path = e.path,
-            expanded = !fold.has(path),
+            expanded = !e.lazy && !fold.has(path),
             primary = p.entry === path;
           const dirty = p.dirty.includes(path),
             changed = p.folder?.changed.includes(path);
@@ -419,6 +439,11 @@ export function Explorer({
           <div className="wBlank">{query ? "无匹配文件" : "文件夹为空"}</div>
         )}
       </div>
+      {p.folder?.lazy && (
+        <small className="explorerHint">
+          按需展开目录 · 选择主文件后记住排版设置
+        </small>
+      )}
       {p.folder && (p.folder.limited || p.folder.skipped > 0) && (
         <small className="explorerHint">
           {p.folder.limited ? "已达 10,000 项上限。" : ""}

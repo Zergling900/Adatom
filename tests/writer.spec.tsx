@@ -111,3 +111,32 @@ test("unsaved local draft reopens after interruption", () => {
   expect(next.result.current.current?.data.tex).toBe("after interruption");
   expect(next.result.current.dirty).toBe(true);
 });
+
+test("manual mode keeps a recoverable draft without idle versions until save", async () => {
+  vi.useFakeTimers();
+  try {
+    const first = setup();
+    act(() => {
+      first.result.current.setAutosave(false);
+      first.result.current.edit({ tex: "manual draft" });
+    });
+    await act(async () => vi.advanceTimersByTimeAsync(15000).then(() => {}));
+    expect(first.edits).toHaveLength(0);
+    first.unmount();
+    const reopened = setup();
+    expect(reopened.result.current.autosave).toBe(false);
+    expect(reopened.result.current.current?.data.tex).toBe("manual draft");
+    await act(async () => reopened.result.current.flush());
+    expect(reopened.edits).toHaveLength(1);
+    act(() => {
+      reopened.result.current.setAutosave(true);
+      reopened.result.current.edit({ tex: "next version" });
+    });
+    await act(async () => vi.advanceTimersByTimeAsync(1850).then(() => {}));
+    expect(reopened.edits).toHaveLength(2);
+    expect(reopened.result.current.dirty).toBe(false);
+    reopened.unmount();
+  } finally {
+    vi.useRealTimers();
+  }
+});

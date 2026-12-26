@@ -127,7 +127,7 @@ impl Snapshot {
                         valid_id(&c.line)
                             && short(&c.title, 160)
                             && c.updated <= MAX_SEQ
-                            && matches!(c.provider.as_str(), "codex" | "agy")
+                            && matches!(c.provider.as_str(), "codex" | "agy" | "claude")
                             && (1..=24).contains(&c.items.len()),
                         "对话信息不完整"
                     );
@@ -137,7 +137,12 @@ impl Snapshot {
                                 && short(&t.answer, 65536)
                                 && matches!(
                                     t.provider.as_str(),
-                                    "Codex" | "Gemini" | "Codex · 模拟" | "Gemini · 模拟"
+                                    "Codex"
+                                        | "Gemini"
+                                        | "Claude"
+                                        | "Codex · 模拟"
+                                        | "Gemini · 模拟"
+                                        | "Claude · 模拟"
                                 )
                                 && t.sources.len() <= 256,
                             "对话内容超限"

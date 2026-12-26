@@ -8,10 +8,13 @@ export type Entry = {
   kind: EntryKind;
   size: number;
   stamp?: string;
+  lazy?: boolean;
 };
 export type Listing = {
   id: string;
   title: string;
+  projectKey?: string;
+  lazy?: boolean;
   entries: Entry[];
   skipped: number;
   limited: boolean;
@@ -228,6 +231,7 @@ export function resolveFile(root: string, relative: string) {
   return checkPath(parts.join("/"), false);
 }
 export type Sources = {
+  loadParent?: (dir: string) => Promise<Entry[]>;
   entry: string;
   engine: Manuscript["engine"];
   entries: Entry[];
@@ -300,6 +304,7 @@ export async function assemble(
   const { entry, entries, engine, id, read } = source;
   if (!entry || !texFile(entry)) throw Error("请先选择主 TeX 文件");
   const index = new Map(entries.map((e) => [e.path, e]));
+  const loadedDirs = new Set([parent(entry).slice(0, -1)]);
   const files: Record<string, string> = Object.create(null);
   const linked: Project["linked"] = Object.create(null);
   const map: Record<string, string> = { "main.tex": entry },
@@ -354,6 +359,17 @@ export async function assemble(
           kind === "image"
             ? ["", ".pdf", ".png", ".jpg", ".jpeg"]
             : ["", extension];
+        const dir = parent(target).slice(0, -1);
+        if (
+          dir &&
+          source.loadParent &&
+          !suffixes.some((ext) => index.has(target + ext)) &&
+          !loadedDirs.has(dir)
+        ) {
+          loadedDirs.add(dir);
+          for (const file of await source.loadParent(dir))
+            index.set(file.path, file);
+        }
         const wanted = suffixes
           .map((ext) => target + ext)
           .find((p) => index.has(p) && index.get(p)?.kind !== "dir");
