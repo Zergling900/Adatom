@@ -282,6 +282,28 @@ fn backup_reports_zotero_placeholders_separately() {
 }
 
 #[test]
+fn snapshot_flush_and_reopen_from_unicode_path() -> anyhow::Result<()> {
+    let dir = tempdir()?;
+    let mut db = Store::open(dir.path().join("来源 01"))?;
+    db.edit(vec![Edit::new(json!({"kind":"paper","title":"封存时刻"}))])?;
+    let exported = db.backup(&dir.path().join("导出 02"))?;
+    db.edit(vec![Edit::new(
+        json!({"kind":"paper","title":"之后的写入"}),
+    )])?;
+    let copy = dir.path().join("重新打开 03");
+    Store::restore(
+        std::path::Path::new(exported["path"].as_str().unwrap()),
+        &copy,
+    )?;
+    let copy = Store::open(copy)?;
+    let restored = copy.heads()?;
+    assert_eq!(restored.len(), 1);
+    assert_eq!(restored[0].data["title"], "封存时刻");
+    assert_eq!(db.heads()?.len(), 2);
+    Ok(())
+}
+
+#[test]
 fn backup_restore_changes_device_and_rejects_damage() {
     let dir = tempdir().unwrap();
     let mut db = Store::open(dir.path().join("a")).unwrap();

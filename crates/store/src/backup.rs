@@ -204,8 +204,11 @@ impl Store {
             }
         }
         drop(snapshot);
-        let db_file = fs::File::open(path)?;
-        db_file.sync_all()?;
+        // Windows FlushFileBuffers requires a write-capable handle. This is the
+        // freshly created snapshot inside private_stage, never the live library.
+        // Do not recreate or truncate a missing snapshot before hashing it.
+        let db_file = fs::OpenOptions::new().read(true).write(true).open(path)?;
+        db_file.sync_all().context("刷新数据库备份副本失败")?;
         manifest.db_hash = transfer(db_file, regular(path, MAX_DATABASE)?, None)?;
         Ok(manifest)
     }

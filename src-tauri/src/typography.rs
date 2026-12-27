@@ -447,7 +447,11 @@ impl Fonts {
         // Clean up only app copies explicitly removed from this saved selection.
         for item in old.files {
             if !next.files.iter().any(|a| a.id == item.id) {
-                let _ = fs::remove_file(self.private_file(&item.id)?);
+                // If the file was replaced outside the app, forget it without deleting it.
+                let path = self.private_file(&item.id)?;
+                if read_bounded(&path, FILE_MAX).is_ok_and(|bytes| digest(&bytes) == item.id) {
+                    let _ = fs::remove_file(path);
+                }
             }
         }
         held.staged.clear();
@@ -580,6 +584,18 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "downloads only the three pinned open fonts, never run in offline CI"]
+    fn online_catalog_integrity_and_parsing() {
+        for (idx, source) in catalog().sources.iter().enumerate() {
+            let bytes = download(idx).unwrap();
+            let info = inspect(&bytes).unwrap();
+            assert_eq!(info.id, source.hash);
+            assert!(!info.families.is_empty());
+            assert!(info.families.iter().all(|face| face.index == 0));
+        }
+    }
+
+    #[test]
     fn installed_fonts_stage_roundtrip_and_remove_private_copy_only() {
         let mut db = fontdb::Database::new();
         db.load_system_fonts();
@@ -608,7 +624,8 @@ mod tests {
             }) else {
                 continue;
             };
-            let asset = fonts.stage(data).unwrap();
+            let asset = fonts.stage(data.clone()).unwrap();
+            let original = data;
             let face = asset.families.last().unwrap();
             let idx = face.index;
             let data = fonts.face(&asset.id, idx).unwrap();
@@ -628,6 +645,20 @@ mod tests {
             fonts
                 .commit(Library {
                     revision: saved.revision,
+                    ..Library::default()
+                })
+                .unwrap();
+            assert_eq!(fs::read(&local).unwrap(), b"invalid");
+            // A second, unmodified copy is removed normally on request.
+            let kept = fonts.library().unwrap();
+            let mut restored = kept;
+            restored.files.push(asset.clone());
+            let staged = fonts.stage(original).unwrap();
+            assert_eq!(staged, asset);
+            let revision = fonts.commit(restored).unwrap().revision;
+            fonts
+                .commit(Library {
+                    revision,
                     ..Library::default()
                 })
                 .unwrap();
