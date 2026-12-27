@@ -4,6 +4,8 @@
 
 在 Windows 上，备份刷新需要有写权限的句柄。只有私有暂存目录中新建的快照以读写方式重新打开，保留刷盘及回读校验。`snapshot_flush_and_reopen_from_unicode_path` 验证含空格和中文的路径，确认备份不混入后续写入。
 
+在 Windows 上观察到从写作页切回 PDF 时选段未出现在助手中。单独的回归测试 `tests/readerSelection.spec.tsx` 将文字层与画布完成时间错开，检验绘制过程中保留选段、取消选择、换页清除。桌面验收等待页面绘制完成，再验证单次发送的模拟请求只含选中文字，未附整页或后台文稿。
+
 使用项目内工具链运行 `scripts/dev npm run check`，原生合成库执行 `scripts/dev npm run qa`，具备本机模型与 TeX 的 Apple 芯片 Mac 再执行 `scripts/dev npm run qa -- --full --views`。两项桌面验证均通过 first、restart 和 reopen，覆盖字体预览、选择、重读及恢复。本机系统回归还覆盖离线翻译、摘要及 TeX，测试图仅在临时构建目录保留。测试不加载个人库、付费供应商或真实同步账号。
 
 CI 运行标准合成库流程和原生构建。Windows 的启动、安装与卸载以对应提交的 [Actions 记录](https://github.com/Zergling900/Adatom/actions) 为准。完整 Mac 端侧功能与第三方账户登录不属于 Windows 验收。安装与升级见 [Mac](MACOS.md) 和 [Windows](WINDOWS.md)。

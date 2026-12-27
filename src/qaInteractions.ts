@@ -262,6 +262,19 @@ function relative(rect: DOMRect) {
   return [rect.left - page.left, rect.top - page.top, rect.width, rect.height];
 }
 async function selectSample(scope: string, text: string) {
+  if (scope === ".paper") {
+    await until("painted reader page", () =>
+      query('.paper[aria-busy="false"] .textLayer span'),
+    );
+    // A programmatic range does not move focus from the previous chat input
+    // the way a pointer selection does in WebView2.
+    const input = document.activeElement;
+    if (
+      input instanceof HTMLTextAreaElement ||
+      input instanceof HTMLInputElement
+    )
+      input.blur();
+  }
   const span = await until("selectable text in " + scope, () =>
     [
       ...document.querySelectorAll<HTMLElement>(scope + " .textLayer span"),
@@ -827,9 +840,26 @@ export async function interact() {
     query(".paper .textLayer span")?.textContent?.includes("page 1"),
   );
   await selectSample(".paper", "work function");
-  await until("reading chip", () =>
-    query(".readerChat .contextChips")?.textContent?.includes("选段"),
-  );
+  try {
+    await until("reading chip", () =>
+      query(".readerChat .contextChips")?.textContent?.includes("选段"),
+    );
+  } catch (error) {
+    await trace(
+      "reader selection " +
+        JSON.stringify({
+          ready: query(".paper")?.getAttribute("aria-busy") === "false",
+          selected:
+            window.getSelection()?.toString().trim() === "work function",
+          popup: !!query(".clipBar"),
+          page: query(".readerChat .contextChips")?.textContent?.includes(
+            "当前页",
+          ),
+          focused: document.activeElement?.tagName,
+        }),
+    );
+    throw error;
+  }
   const reply = (message: string, actions: object[] = []) =>
     fixtureAnswers.push(JSON.stringify({ message, actions }));
   reply("物理学文献也常用「逸出功」。", [

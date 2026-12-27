@@ -322,7 +322,7 @@ export function Reader({
   useEffect(() => {
     let timer = 0;
     function capture() {
-      if (!view) return;
+      if (!view || !rendered.current) return;
       const selection = window.getSelection(),
         host = surface.current;
       if (
@@ -366,6 +366,10 @@ export function Reader({
       timer = window.setTimeout(capture, 80);
     }
     document.addEventListener("selectionchange", changed);
+    // The text layer may become selectable before the bitmap has finished.
+    // The browser does not repeat selectionchange when the viewport is ready.
+    // Read the live range again so a cancelled or detached range stays empty.
+    capture();
     return () => {
       clearTimeout(timer);
       document.removeEventListener("selectionchange", changed);
@@ -639,7 +643,7 @@ export function Reader({
           !pdf && <p className="muted">正在打开 PDF…</p>
         )}
         <div className="sheet">
-          <div className="paper" ref={surface} />
+          <div className="paper" ref={surface} aria-busy={!view && !error} />
           {view &&
             marks
               .filter(
