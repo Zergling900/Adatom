@@ -22,6 +22,9 @@ class PluginGuideTest(unittest.TestCase):
             self.assertEqual(body.count('id="plugins"'), 1)
             self.assertIn('href="#plugins"', body)
             self.assertNotIn("<script", body.lower())
+            # The CLI example splits one procedure into two HTML lists.
+            # Preserve step 3 so references to steps 1 and 4 stay meaningful.
+            self.assertRegex(body, r'<ol start="3">\s*<li>打开 <code>review\.md</code>')
             self.assertNotIn("```", body)
             blocks = [
                 unescape(data)

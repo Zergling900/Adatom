@@ -53,7 +53,10 @@ def render(platform="windows"):
                     body.append(f"</{active}>")
                 active = kind
                 if active:
-                    body.append(f"<{active}>")
+                    # A fenced example can interrupt a numbered procedure.
+                    start = line.split(".", 1)[0] if active == "ol" else "1"
+                    attr = f' start="{int(start)}"' if start != "1" else ""
+                    body.append(f"<{active}{attr}>")
             if not line:
                 continue
             if line.startswith(("# ", "## ")):
