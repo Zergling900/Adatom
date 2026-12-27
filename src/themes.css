@@ -66,7 +66,7 @@
 }
 .writer .editorPane .cm-editor .cm-scroller,
 .writer .diffEditor .cm-editor .cm-scroller {
-  font-size: var(--editor-size);
+  font-size: var(--picked-code-size, var(--editor-size));
 }
 .app .cm-editor .cm-content {
   caret-color: var(--ink);
@@ -256,8 +256,8 @@
   font-size: var(--reading-size);
 }
 .themePreview code {
-  font-family: ui-monospace, monospace;
-  font-size: var(--editor-size);
+  font-family: var(--picked-code, ui-monospace, monospace);
+  font-size: var(--picked-code-size, var(--editor-size));
 }
 .themePreview code span {
   color: var(--brand);

@@ -13,6 +13,9 @@ mod scheduler;
 #[cfg(feature = "qa-runner")]
 mod selftest;
 mod translation;
+mod typography;
+#[cfg(any(windows, test))]
+mod win_cli;
 mod workspace;
 mod writing;
 use adatom_store::{Edit, MAX_PDF, PersonalKind, PersonalSync, Store};
@@ -870,6 +873,7 @@ fn main() {
             fs::create_dir_all(&base)?;
             let (root, store) = profiles::initialize(&base)?;
             model_packs::init(&base, cfg!(feature = "qa-runner"));
+            app.manage(typography::Fonts::new(&base, cfg!(feature = "qa-runner")));
             let idle = store
                 .preference("idle")?
                 .and_then(|v| v.parse::<u32>().ok())
@@ -891,6 +895,12 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            typography::font_catalog,
+            typography::font_settings,
+            typography::font_stage,
+            typography::font_data,
+            typography::font_apply,
+            typography::font_discard,
             model_packs::pack_command,
             library,
             switch_library,

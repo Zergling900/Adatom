@@ -1,6 +1,6 @@
 [package]
 name = "adatom"
-version = "0.8.0"
+version = "0.9.0"
 edition = "2024"
 publish = false
 
@@ -25,6 +25,9 @@ windows-sys = { version = "0.61", optional = true, features = ["Win32_System_Pro
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+fontdb = { version = "0.23", default-features = false, features = ["fs"] }
+ttf-parser = "0.25"
+sha2 = "0.11"
 tauri = { version = "2", features = [] }
 adatom-store = { path = "../crates/store" }
 adatom-core = { path = "../crates/core" }

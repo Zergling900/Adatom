@@ -239,11 +239,8 @@
   outline: none;
 }
 .editorPane .cm-scroller {
-  font:
-    14px/1.78 "SFMono-Regular",
-    Consolas,
-    "Liberation Mono",
-    monospace;
+  font: 14px/1.78
+    var(--picked-code, "SFMono-Regular", Consolas, "Liberation Mono", monospace);
 }
 .editorPane .cm-content {
   padding: 16px 10px 160px;

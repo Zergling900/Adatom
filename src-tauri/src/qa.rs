@@ -25,6 +25,7 @@ pub async fn snapshot(app: &tauri::AppHandle, name: &str) -> Reply<()> {
         name,
         "shelf"
             | "themes"
+            | "fonts"
             | "theme-plugin"
             | "reading-sheet"
             | "dark-shelf"

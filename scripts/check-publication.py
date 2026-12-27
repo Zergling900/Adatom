@@ -35,11 +35,13 @@ def paths(ref):
 
 # Explicit source names. SQL is limited to checked-in schema / migration files.
 TOP = {
-    ".gitignore", "Cargo.toml", "Cargo.lock", "package.json", "package-lock.json",
+    ".gitignore", ".gitattributes", "Cargo.toml", "Cargo.lock", "package.json", "package-lock.json",
     "index.html", "rust-toolchain.toml", "tsconfig.json", "AGENTS.md", "ARCHITECTURE.md", "CHANGELOG.md",
     "DEVELOPMENT.md", "README.md", "ROADMAP.md",
 }
 EXACT = {
+    ".github/workflows/ci.yml", ".github/workflows/release.yml", "postcss.config.mjs",
+    "scripts/installer.iss", "src/font-sources.json",
     "crates/store/src/schema.sql", "crates/store/src/v2.sql", "scripts/dev",
     "scripts/linux/aarch64_unknown_linux_musl-cc",
     "scripts/linux/x86_64_unknown_linux_musl-cc", "scripts/linux/zig-ar",

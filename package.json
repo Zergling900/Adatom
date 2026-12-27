@@ -1,7 +1,7 @@
 {
   "name": "adatom",
   "private": true,
-  "version": "0.8.0",
+  "version": "0.9.0",
   "type": "module",
   "engines": {
     "node": ">=24.0.0 <25"
@@ -10,11 +10,11 @@
     "dev": "vite --host 127.0.0.1 --port 1420 --strictPort",
     "build": "tsc --noEmit && vite build",
     "tauri": "tauri",
-    "check": "npm run build && node --test tests/*.test.mjs && npm run test:ui && cargo fmt --all -- --check && cargo test --workspace --locked && cargo clippy --workspace --all-targets --locked -- -D warnings",
+    "check": "npm run build && node scripts/run-tests.mjs node && npm run test:ui && cargo fmt --all -- --check && cargo test --workspace --locked && cargo clippy --workspace --all-targets --locked -- -D warnings",
     "predev": "node scripts/pdf-assets.mjs",
     "prebuild": "node scripts/pdf-assets.mjs",
     "format": "prettier --write src tests scripts/*.mjs",
-    "test:ui": "vitest run tests/*.spec.tsx",
+    "test:ui": "node scripts/run-tests.mjs ui",
     "qa": "node scripts/qa.mjs"
   },
   "dependencies": {

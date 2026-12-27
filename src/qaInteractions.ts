@@ -1,3 +1,4 @@
+import { exercisePicker } from "./fontExercise";
 import { invoke } from "@tauri-apps/api/core";
 import {
   api,
@@ -313,6 +314,12 @@ export async function interact() {
     query(".listRow.selected .rowTitle")?.textContent?.includes("tungsten"),
   );
   await shot("shelf");
+  await click('button[aria-label="设置"]');
+  await exercisePicker(() => shot("fonts"));
+  await click(
+    'dialog[aria-label="文献库设置"] button[aria-label="关闭对话框"]',
+  );
+  await trace("font list, selection, persist and restore");
   const theme = async (name: string, save = true) => {
     await click('button[aria-label="设置"]');
     await click('button[aria-label="主题"]');

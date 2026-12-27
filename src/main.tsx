@@ -1,3 +1,5 @@
+import { FontButton } from "./FontPicker";
+import { restoreFonts } from "./typography";
 import { ModelPacks, refreshPacks } from "./ModelPacks";
 import { bindDevice } from "./localKeys";
 import { PaperTools, PaperSettings } from "./PaperTools";
@@ -838,6 +840,7 @@ function Settings({
     >
       <div className="formBody">
         <Themes />
+        <FontButton />
         <ModelPacks />
         <Profiles busy={busy} work={work} />
         <h3>本机存储</h3>
@@ -875,6 +878,7 @@ function Settings({
   );
 }
 void refreshPacks().catch(() => {});
+restoreFonts();
 createRoot(document.getElementById("root")!).render(<App />);
 
 if (import.meta.env.VITE_ADATOM_QA === "1")

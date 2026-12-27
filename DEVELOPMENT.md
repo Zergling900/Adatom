@@ -1,5 +1,9 @@
 # 构建与开发
 
+## 0.9 双平台入口
+
+当前打包说明和 Windows 复现实验见 [桌面构建向导](docs/DEVELOPMENT.md)。日常验证继续使用 `scripts/dev npm run check`。Mac 上用 `scripts/dev python3 scripts/verify.py --package` 串联校验、原生交互测试和安装包检查。较早的单平台自检或本地打包脚本继续用于补充检查。
+
 当前工具链使用 Node 24.24.0、Rust 1.101.0、Tauri 2、React 19、TypeScript 7 和 PDF.js 6。依赖以 `package-lock.json` 与 `Cargo.lock` 为准。工程根目录执行命令。macOS 下 `scripts/dev` 设置项目内的 Node、Cargo、rustup 和 npm 缓存目录，无需改动用户登录配置。交互式使用可以 `source scripts/env.sh`。
 
 选择性同步的本机合并代码使用现有前端依赖。`adatom-store` 直接引用锁文件中已有的 `flate2`。验证时使用单独的合成文献库和临时目录，参见[可复现测试](docs/TEST_STRATEGY.md)。

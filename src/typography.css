@@ -1,0 +1,330 @@
+/* Size the picker independently so a hard-to-read selection is reversible. */
+.ty-entry,
+dialog.ty-dialog {
+  --ty-paper: var(--surface, var(--paper, #fff));
+  --ty-ink: var(--ink, #172f3e);
+  --ty-main: var(--brand, var(--blue, var(--teal, #2457b9)));
+  --ty-dim: color-mix(in srgb, var(--ty-ink) 68%, var(--ty-paper));
+  --ty-line: color-mix(in srgb, var(--ty-ink) 15%, var(--ty-paper));
+  --ty-subtle: color-mix(in srgb, var(--ty-ink) 3%, var(--ty-paper));
+  --ty-wash: color-mix(in srgb, var(--ty-main) 10%, var(--ty-paper));
+}
+button.ty-entry {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  text-align: left;
+  gap: 10px;
+  font-weight: 520;
+  border: none;
+  border-radius: 8px;
+  background: none;
+  color: var(--ty-ink);
+  padding: 10px 12px;
+  min-height: 36px;
+}
+button.ty-entry span {
+  flex: 1;
+}
+button.ty-entry svg:first-child {
+  color: var(--ty-main);
+}
+button.ty-entry:hover {
+  background: var(--ty-wash);
+}
+dialog.ty-dialog {
+  background: var(--ty-paper);
+  color: var(--ty-ink);
+  font:
+    14px/1.5 system-ui,
+    "PingFang SC",
+    "Microsoft YaHei",
+    sans-serif;
+  padding: 0;
+  margin: auto;
+  width: min(770px, 95vw);
+  max-width: 95vw;
+  max-height: 94vh;
+  height: min(565px, 94vh);
+  border: 1px solid var(--ty-line);
+  border-radius: 16px;
+  box-shadow: 0 16px 65px #08193138;
+  overflow: hidden;
+}
+dialog.ty-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+dialog.ty-dialog::backdrop {
+  background: rgb(12 24 38 / 25%);
+  backdrop-filter: blur(3px);
+}
+.ty-dialog :is(button, input, textarea, select) {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  padding: 0;
+  margin: 0;
+  width: auto;
+  box-shadow: none;
+  outline-offset: 2px;
+  border: 0;
+  min-width: 0;
+  min-height: 0;
+  height: auto;
+}
+.ty-dialog button {
+  padding: 7px 10px;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  font-size: 13px;
+}
+.ty-dialog button:hover:not(:disabled) {
+  background: var(--ty-wash);
+  color: var(--ty-main);
+}
+.ty-dialog button[aria-pressed="true"] {
+  color: var(--ty-main);
+  background: var(--ty-wash);
+  font-weight: 600;
+}
+.ty-dialog button:disabled {
+  opacity: 0.46;
+  cursor: default;
+}
+.ty-dialog :is(svg, small) {
+  flex-shrink: 0;
+}
+.ty-title,
+.ty-footer,
+.ty-step,
+.ty-groups,
+.ty-tools,
+.ty-file,
+.ty-search,
+.ty-tabs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ty-title,
+.ty-footer {
+  padding: 11px 19px;
+  flex: 0 0 auto;
+}
+.ty-title {
+  font-size: 16px;
+  border-bottom: 1px solid var(--ty-line);
+}
+.ty-title > svg {
+  color: var(--ty-main);
+}
+.ty-title > button,
+.ty-step > b,
+.ty-footer button:first-child {
+  margin-right: auto;
+}
+.ty-title > button {
+  margin: 0 0 0 auto;
+}
+.ty-footer {
+  border-top: 1px solid var(--ty-line);
+}
+.ty-dialog button.ty-save {
+  padding-inline: 19px;
+  background: var(--ty-main);
+  color: var(--on-brand, #fff);
+}
+.ty-dialog button.ty-save:hover:not(:disabled) {
+  background: var(--ty-main);
+  color: var(--on-brand, #fff);
+  filter: brightness(1.08);
+}
+.ty-body {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(260px, 0.87fr) minmax(0, 1.2fr);
+  min-height: 0;
+}
+.ty-left,
+.ty-right {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.ty-left {
+  border-right: 1px solid var(--ty-line);
+  background: var(--ty-subtle);
+  padding: 16px 14px 8px;
+  gap: 8px;
+}
+.ty-right {
+  padding: 20px;
+  gap: 16px;
+  overflow: auto;
+}
+.ty-right > * {
+  flex-shrink: 0;
+}
+.ty-search {
+  color: var(--ty-dim);
+  padding: 0 10px;
+  border-radius: 8px;
+  background: var(--ty-paper);
+  border: 1px solid var(--ty-line);
+}
+.ty-search:focus-within {
+  border-color: var(--ty-main);
+  box-shadow: 0 0 0 3px var(--ty-wash);
+}
+.ty-dialog .ty-search input:focus {
+  border: 0;
+  box-shadow: none;
+  outline: 0;
+}
+.ty-dialog .ty-search input {
+  flex: 1;
+  padding: 8px 0;
+  outline: none;
+  color: var(--ty-ink);
+  font-size: 13px;
+}
+.ty-groups {
+  gap: 2px;
+}
+.ty-groups button {
+  flex: 1;
+  padding: 5px 2px;
+  font-size: 12px;
+}
+.ty-list {
+  flex: 1;
+  overflow: auto;
+  scrollbar-gutter: stable;
+}
+.ty-list button {
+  width: 100%;
+  text-align: left;
+  justify-content: flex-start;
+  min-height: 36px;
+  font-size: 14px;
+}
+.ty-list button:focus-visible {
+  outline-offset: -2px;
+}
+.ty-list button span,
+.ty-tabs small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  max-width: 100%;
+}
+.ty-list button span {
+  flex: 1;
+}
+.ty-list small {
+  color: var(--ty-dim);
+  font-size: 10px;
+}
+.ty-tabs button {
+  flex: 1;
+  align-items: flex-start;
+  flex-direction: column;
+  border: 1px solid var(--ty-line);
+  padding: 11px 13px;
+  gap: 3px;
+}
+.ty-tabs button[aria-pressed="true"] {
+  border-color: var(--ty-main);
+}
+.ty-tabs small {
+  font-size: 12px;
+  color: var(--ty-dim);
+  font-weight: 400;
+}
+.ty-step button,
+.ty-tools button,
+.ty-step select {
+  border: 1px solid var(--ty-line);
+  border-radius: 7px;
+  padding: 7px 10px;
+}
+.ty-step select option {
+  background: var(--ty-paper);
+  color: var(--ty-ink);
+}
+.ty-step select {
+  font-size: 13px;
+}
+.ty-step b {
+  font-size: 13px;
+  font-weight: 550;
+}
+.ty-dialog textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 100px;
+  resize: none;
+  flex: 1 0 100px;
+  padding: 14px 15px;
+  background: var(--ty-subtle);
+  border-radius: 10px;
+  line-height: 1.7;
+  border: 1px solid var(--ty-line);
+}
+.ty-sources {
+  padding: 9px 12px;
+  border: 1px solid var(--ty-line);
+  border-radius: 10px;
+}
+.ty-sources button {
+  font-size: 12px;
+  color: var(--ty-main);
+  padding: 4px 6px;
+}
+.ty-file {
+  justify-content: space-between;
+  color: var(--ty-dim);
+  font-size: 12px;
+}
+.ty-dialog p,
+.ty-status {
+  font:
+    12px/1.6 system-ui,
+    sans-serif;
+  color: var(--ty-dim);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.ty-status {
+  padding: 5px 20px;
+}
+.ty-dialog [role="alert"] {
+  color: var(--danger, #b6362a);
+}
+@media (max-width: 620px) {
+  .ty-body {
+    display: flex;
+    flex-direction: column;
+    overflow: auto;
+  }
+  .ty-left {
+    flex: none;
+    height: 195px;
+    border-right: 0;
+    border-bottom: 1px solid var(--ty-line);
+  }
+  .ty-right {
+    overflow: visible;
+    flex: none;
+    gap: 12px;
+    padding: 12px 15px;
+  }
+}

@@ -246,8 +246,14 @@ fn open_codex(id: &str) -> Result<Value> {
     let mut cmd = Command::new("/usr/bin/open");
     #[cfg(target_os = "windows")]
     let mut cmd = {
-        let mut c = Command::new("rundll32.exe");
-        c.arg("url.dll,FileProtocolHandler");
+        use std::os::windows::process::CommandExt;
+        let system = std::env::var_os("SystemRoot")
+            .map(std::path::PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .context("无法确认 Windows 系统目录")?;
+        let mut c = Command::new(system.join("System32/rundll32.exe"));
+        c.creation_flags(0x08000000)
+            .arg("url.dll,FileProtocolHandler");
         c
     };
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]

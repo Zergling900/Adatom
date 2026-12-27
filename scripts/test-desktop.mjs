@@ -67,6 +67,7 @@ try {
       for (const name of [
         "shelf",
         "themes",
+        "fonts",
         "theme-plugin",
         "reading-sheet",
         "dark-shelf",

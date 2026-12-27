@@ -344,9 +344,7 @@
   font-size: 12px;
 }
 .answer pre {
-  font:
-    11px/1.5 ui-monospace,
-    monospace;
+  font: 11px/1.5 var(--picked-code, ui-monospace, monospace);
   margin: 0;
   overflow: auto;
   max-height: 220px;

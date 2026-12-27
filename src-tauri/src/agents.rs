@@ -90,6 +90,7 @@ impl Choice {
     }
 }
 
+#[cfg(not(windows))]
 fn claude_desktop(home: &Path) -> Option<PathBuf> {
     if !cfg!(target_os = "macos") || !home.is_absolute() || cfg!(feature = "qa-runner") {
         return None;
@@ -167,6 +168,7 @@ pub fn local_agy_path() -> Option<PathBuf> {
         home.join("Library/Application Support/io.github.zergling900.adatom/assistants/agy")
     })
 }
+#[cfg(not(windows))]
 fn verified_agy(exe: PathBuf) -> Option<PathBuf> {
     if !cfg!(target_os = "macos") || cfg!(feature = "qa-runner") || !exe.is_absolute() {
         return None;
@@ -197,12 +199,21 @@ pub fn installed(provider: Provider) -> Option<PathBuf> {
         Provider::Claude => "claude",
         Provider::Custom => return None,
     };
+    #[cfg(windows)]
+    {
+        crate::win_cli::resolve("ADATOM", name)
+    }
+    #[cfg(not(windows))]
+    {
+        local_client(name, provider)
+    }
+}
+#[cfg(not(windows))]
+fn local_client(name: &str, provider: Provider) -> Option<PathBuf> {
     if let Some(exe) = crate::writing::executable(name) {
         return Some(exe);
     }
-    let home = std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .unwrap_or_default();
+    let home = std::env::home_dir().unwrap_or_default();
     let app_data = std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .unwrap_or_default();
@@ -847,6 +858,11 @@ fn clean_env(cmd: &mut Command) {
 // Only a logged-in, first-party Claude subscription may service this adapter.
 fn claude_account(exe: &Path, root: &Path) -> Result<()> {
     let mut cmd = Command::new(exe);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000);
+    }
     clean_env(&mut cmd);
     let mut child = cmd
         .args(["auth", "status", "--json"])

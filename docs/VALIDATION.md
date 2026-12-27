@@ -1,5 +1,11 @@
 # Adatom 验收记录
 
+## 0.9.0 字体与双平台发行
+
+使用项目内工具链运行 `scripts/dev npm run check`，原生合成库执行 `scripts/dev npm run qa`，具备本机模型与 TeX 的 Apple 芯片 Mac 再执行 `scripts/dev npm run qa -- --full --views`。两项桌面验证均通过 first、restart 和 reopen，覆盖字体预览、选择、重读及恢复。本机系统回归还覆盖离线翻译、摘要及 TeX，测试图仅在临时构建目录保留。测试不加载个人库、付费供应商或真实同步账号。
+
+CI 运行标准合成库流程和原生构建。Windows 的启动、安装与卸载以对应提交的 [Actions 记录](https://github.com/Zergling900/Adatom/actions) 为准。完整 Mac 端侧功能与第三方账户登录不属于 Windows 验收。安装与升级见 [Mac](MACOS.md) 和 [Windows](WINDOWS.md)。
+
 ## 0.8.0 · 构建 11 · 模型导入
 
 - 在 Apple Silicon Mac 上运行 `scripts/dev npm run check`。Node 75 项、Vitest 100 项、Rust 99 项，共 274 项通过。TypeScript、前端生产构建、Rust 格式与 Clippy 通过。模型目录测试含并发保存保护。

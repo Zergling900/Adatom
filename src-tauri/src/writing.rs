@@ -307,11 +307,20 @@ fn run(root: &Path, tool: &str, args: &[&str]) -> Result<String> {
     #[cfg(not(target_os = "macos"))]
     let mut cmd = Command::new(&exe);
     let mut out = tempfile::tempfile()?;
+    #[cfg(not(windows))]
     let paths = env::join_paths([
         exe.parent().unwrap(),
         Path::new("/usr/bin"),
         Path::new("/bin"),
     ])?;
+    #[cfg(windows)]
+    let paths = {
+        let system = env::var_os("SystemRoot")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute())
+            .context("无法确认 Windows 系统目录")?;
+        env::join_paths([exe.parent().unwrap(), &system.join("System32"), &system])?
+    };
     cmd.env_clear()
         .current_dir(root)
         .args(args)

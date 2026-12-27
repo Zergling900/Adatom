@@ -1,6 +1,12 @@
 # Adatom
 
-为个人研究设计的离线文献工作台。当前版本为 **0.8.0**（macOS 构建 11，本机构建）。导入 PDF 和 Zotero 书目后，可以在阅读时留下一条待引用记录，从证据表回到原页，再在稿件中插入稳定的引用键。
+为个人研究设计的离线文献工作台。当前版本为 **0.9.0**（Mac 构建 12、Windows x64）。导入 PDF 和 Zotero 书目后，可以在阅读时留下一条待引用记录，从证据表回到原页，再在稿件中插入稳定的引用键。
+
+## 下载与安装
+
+[发行版本](https://github.com/Zergling900/Adatom/releases) · [Mac](docs/MACOS.md) · [Windows](docs/WINDOWS.md) · [使用手册](docs/USER_GUIDE.md) · [构建与测试](docs/DEVELOPMENT.md) · [发布流程](docs/RELEASE.md)
+
+文献库设置中新增[字体与字号](docs/FONTS.md)。可按中文别名搜索、分别选择界面与代码字体、预览和导入副本。安装包只含程序、离线帮助和必要资源，不带个人资料或客户端登录。升级前请完整退出并备份数据。
 
 ## 0.8 的自定义模型
 
