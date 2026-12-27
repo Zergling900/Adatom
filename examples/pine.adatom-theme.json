@@ -1,0 +1,19 @@
+{
+  "schema": "adatom.theme.v1",
+  "id": "studio.pine",
+  "name": "松林",
+  "version": "1.0.0",
+  "author": "Studio",
+  "mode": "light",
+  "colors": {
+    "surface": "#FBFDFB",
+    "quiet": "#F0F5F2",
+    "ink": "#1A2C27",
+    "muted": "#445C54",
+    "brand": "#175649",
+    "onBrand": "#FFFFFF",
+    "tint": "#DFEFE8"
+  },
+  "radius": 10,
+  "readingFont": "system"
+}

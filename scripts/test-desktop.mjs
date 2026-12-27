@@ -68,6 +68,7 @@ try {
         "shelf",
         "themes",
         "fonts",
+        "plugins",
         "theme-plugin",
         "reading-sheet",
         "dark-shelf",

@@ -1,1 +1,1 @@
-{"bundle":{"macOS":{"minimumSystemVersion":"13.0","bundleVersion":"12"},"externalBin":["binaries/adatom-apple"]}}
+{"bundle":{"macOS":{"minimumSystemVersion":"13.0","bundleVersion":"13"},"externalBin":["binaries/adatom-apple"]}}

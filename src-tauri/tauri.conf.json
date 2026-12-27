@@ -1,6 +1,6 @@
 {
   "productName": "Adatom",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "identifier": "io.github.zergling900.adatom",
   "build": {
     "beforeDevCommand": "npm run dev",

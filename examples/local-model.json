@@ -1,0 +1,11 @@
+{
+  "schema": "model-pack.v1",
+  "models": [
+    {
+      "protocol": "openai",
+      "name": "示例 · 本机文字模型",
+      "baseUrl": "http://127.0.0.1:11434/v1",
+      "model": "demo-chat"
+    }
+  ]
+}

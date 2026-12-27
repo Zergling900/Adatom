@@ -1,0 +1,32 @@
+"""The shipping guide keeps JSON samples exact and can be read without a connection."""
+
+from html import unescape
+from pathlib import Path
+import json
+import re
+import sys
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+from guide import render
+
+
+class PluginGuideTest(unittest.TestCase):
+    def test_offline_plugin_examples(self):
+        source = (ROOT / "docs/PLUGINS.md").read_text(encoding="utf-8")
+        examples = re.findall(r"^```json\n(.*?)\n```$", source, re.DOTALL | re.MULTILINE)
+        self.assertGreaterEqual(len(examples), 1)
+        for platform in ("windows", "macos"):
+            body = render(platform)
+            self.assertEqual(body.count('id="plugins"'), 1)
+            self.assertIn('href="#plugins"', body)
+            self.assertNotIn("<script", body.lower())
+            self.assertNotIn("```", body)
+            blocks = [
+                unescape(data)
+                for data in re.findall(r"<pre><code>(.*?)</code></pre>", body, re.DOTALL)
+            ]
+            for raw in examples:
+                self.assertIsInstance(json.loads(raw), dict)
+                self.assertIn(raw, blocks)

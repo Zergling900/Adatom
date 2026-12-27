@@ -1,3 +1,4 @@
+import { PluginGuide } from "./PluginGuide";
 import { FontButton } from "./FontPicker";
 import { restoreFonts } from "./typography";
 import { ModelPacks, refreshPacks } from "./ModelPacks";
@@ -842,6 +843,7 @@ function Settings({
         <Themes />
         <FontButton />
         <ModelPacks />
+        <PluginGuide />
         <Profiles busy={busy} work={work} />
         <h3>本机存储</h3>
         <p>

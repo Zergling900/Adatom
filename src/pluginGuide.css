@@ -1,0 +1,109 @@
+.plugin-guide {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  flex: none;
+  margin: 8px 0 12px;
+  border: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+  border-radius: 10px;
+  color: inherit;
+  font-size: 13px;
+  text-align: left;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.plugin-guide > summary {
+  list-style: none;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.plugin-guide summary {
+  font-weight: 600;
+  padding: 10px 12px;
+  cursor: pointer;
+  border-radius: 9px;
+}
+.plugin-guide > summary::-webkit-details-marker {
+  display: none;
+}
+.plugin-guide > summary > svg:last-child {
+  margin-left: auto;
+}
+.plugin-guide[open] > summary > svg:last-child {
+  transform: rotate(90deg);
+}
+.plugin-guide summary:hover,
+.plugin-guide summary:focus-visible {
+  background: color-mix(in srgb, currentColor 6%, transparent);
+}
+.plugin-guide details {
+  border-top: 1px solid color-mix(in srgb, currentColor 13%, transparent);
+}
+.plugin-guide > p,
+.plugin-guide .pg-intro,
+.plugin-guide .pg-section {
+  padding: 0 12px 12px;
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
+  font: inherit;
+  text-align: left;
+}
+.plugin-guide :is(.pg-intro, .pg-section) :is(p, ul, ol, blockquote) {
+  font: inherit;
+  color: inherit;
+  margin: 0 0 0.65em;
+}
+.plugin-guide .pg-intro p:last-child,
+.plugin-guide .pg-section > p:last-child {
+  margin: 0;
+}
+.plugin-guide :is(ol, ul) {
+  padding-left: 1.45em;
+}
+.plugin-guide li + li {
+  margin-top: 0.45em;
+}
+.plugin-guide code {
+  font: 0.95em/1.55 var(--mono, ui-monospace, monospace);
+  color: inherit;
+}
+.plugin-guide .pg-sample {
+  margin: 10px 0;
+  border-radius: 8px;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  padding: 10px;
+  min-width: 0;
+}
+.plugin-guide .pg-sample > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  font-size: 12px;
+}
+.plugin-guide .pg-sample button {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid color-mix(in srgb, currentColor 24%, transparent);
+  height: auto;
+  min-height: 26px;
+  border-radius: 6px;
+  padding: 2px 8px;
+  cursor: pointer;
+}
+.plugin-guide .pg-sample button:hover {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+.plugin-guide .pg-sample pre {
+  margin: 8px 0 0;
+  padding: 0;
+  color: inherit;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  font: inherit;
+  background: none;
+}

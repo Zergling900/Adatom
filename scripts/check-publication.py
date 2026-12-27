@@ -40,6 +40,7 @@ TOP = {
     "DEVELOPMENT.md", "README.md", "ROADMAP.md",
 }
 EXACT = {
+    "examples/local-model.json", "examples/pine.adatom-theme.json", "examples/review.mjs",
     ".github/workflows/ci.yml", ".github/workflows/release.yml", "postcss.config.mjs",
     "scripts/installer.iss", "src/font-sources.json",
     "crates/store/src/schema.sql", "crates/store/src/v2.sql", "scripts/dev",

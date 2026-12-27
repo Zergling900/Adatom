@@ -1,5 +1,10 @@
 # 任务与验证对应表
 
+## 插件开发文档与示例
+
+- 由 [指南](PLUGINS.md) 进入。主题与证据转换在 `tests/pluginExamples.test.mjs` 中用正式解析和导出路径验证。模型包在 `model_packs.rs` 的测试中直接读取发行样例。
+- `tests/pluginGuide.spec.tsx` 检查按需加载与复制失败提示，`scripts/test_plugin_guide.py` 检查两个离线手册，`src/guideExercise.ts` 检查真实窗口、面板和代码块宽度。
+
 ## 桌面 0.9
 
 - 字体与字号、预览、委托下载及恢复默认由组件测试、Rust 库回归与隔离桌面场景验证。双平台引擎共用字库格式，保存位置不参与个人同步。

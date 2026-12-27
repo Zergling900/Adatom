@@ -1,5 +1,9 @@
 # Adatom 验收记录
 
+## 0.9.1 插件开发指南
+
+开发者可运行 `scripts/dev node --test tests/pluginExamples.test.mjs`，然后用 `python3 -B -m unittest discover -s scripts -p test_plugin_guide.py` 核对安装包所用的离线 HTML。主题和模型包分别走程序原有校验。复核样例只读合成数据，验证原始精度、读图估计、空页码、敏感字段省略、重复键与拒绝覆盖。界面测试覆盖按需打开、复制和剪贴板被拒绝时手动选择。响应式宽度检查在隔离的标准与完整桌面流程中执行。
+
 ## 0.9.0 字体与双平台发行
 
 在 Windows 上，备份刷新需要有写权限的句柄。只有私有暂存目录中新建的快照以读写方式重新打开，保留刷盘及回读校验。`snapshot_flush_and_reopen_from_unicode_path` 验证含空格和中文的路径，确认备份不混入后续写入。

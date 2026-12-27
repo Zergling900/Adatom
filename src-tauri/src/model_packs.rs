@@ -572,6 +572,17 @@ pub async fn pack_command(request: Operation) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn manual_sample_is_importable_without_a_server() {
+        let source = include_str!("../../examples/local-model.json");
+        let imported = read_pack(source).expect("published model pack");
+        assert_eq!(imported.models.len(), 1);
+        let item = &imported.models[0];
+        assert!(item.local());
+        assert_eq!(item.model, "demo-chat");
+        assert_eq!(item.base_url, "http://127.0.0.1:11434/v1");
+    }
+
     fn pack() -> Value {
         json!({"schema":"model-pack.v1","models":[{"protocol":"openai","baseUrl":"http://127.0.0.1:11434/v1","model":"local:1","name":"Local"}]})
     }

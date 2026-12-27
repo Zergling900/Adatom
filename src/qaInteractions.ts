@@ -1,3 +1,4 @@
+import { exerciseGuide } from "./guideExercise";
 import { exercisePicker } from "./fontExercise";
 import { invoke } from "@tauri-apps/api/core";
 import {
@@ -329,6 +330,8 @@ export async function interact() {
   await shot("shelf");
   await click('button[aria-label="设置"]');
   await exercisePicker(() => shot("fonts"));
+  await exerciseGuide("adatom.theme.v1", () => shot("plugins"));
+  await trace("offline plugin guide and theme example");
   await click(
     'dialog[aria-label="文献库设置"] button[aria-label="关闭对话框"]',
   );
