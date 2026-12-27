@@ -1,3 +1,4 @@
+import { getPacks, modelTitle, usePacks } from "./ModelPacks";
 import { useState } from "react";
 import { ChevronDown, RefreshCw } from "lucide-react";
 import { api, err } from "./model";
@@ -9,12 +10,14 @@ export const names: Record<Provider, string> = {
   codex: "Codex",
   agy: "Gemini",
   claude: "Claude",
+  custom: "自定义",
 };
 export type Choice = { model: string; effort: string };
 export type Selection = { provider: Provider; choice: Choice };
 type Option = { id: string; name: string; efforts: string[] };
 const levels = ["low", "medium", "high", "xhigh"];
 const basic: Record<Provider, Option[]> = {
+  custom: [],
   codex: [
     "6.3-astra",
     "6.2-astra",
@@ -57,6 +60,12 @@ const labels: Record<string, string> = {
 };
 export const automatic: Choice = { model: "", effort: "" };
 function catalog(p: Provider): Option[] {
+  if (p === "custom")
+    return getPacks().map((row) => ({
+      id: row.id,
+      name: modelTitle(row),
+      efforts: [],
+    }));
   try {
     const data = JSON.parse(
       localStorage.getItem(localKey("catalog/" + p)) || "null",
@@ -78,6 +87,10 @@ function catalog(p: Provider): Option[] {
   return basic[p];
 }
 export function modelLabel({ provider: p, choice: c }: Selection) {
+  if (p === "custom") {
+    const m = getPacks().find((v) => v.id === c.model);
+    return m ? modelTitle(m) : "请先导入并选择模型";
+  }
   const model = c.model
     ? catalog(p).find((v) => v.id === c.model)?.name || c.model
     : names[p] + " 默认";
@@ -139,6 +152,7 @@ function ProviderOptions({
   label = "模型",
   refresh = false,
 }: ModelPickerProps) {
+  const packs = usePacks();
   const [loading, setLoading] = useState(false);
   const [status, report] = useState("");
   const { provider, choice } = value;
@@ -147,7 +161,9 @@ function ProviderOptions({
   const efforts = current?.efforts ?? [];
   const group = singleProvider
     ? [provider]
-    : (Object.keys(names) as Provider[]);
+    : (Object.keys(names) as Provider[]).filter(
+        (p) => p !== "custom" || packs.length || provider === "custom",
+      );
   async function reload() {
     setLoading(true);
     report("");
@@ -191,15 +207,23 @@ function ProviderOptions({
             <optgroup
               key={p}
               label={
-                p === "agy"
-                  ? "Gemini · Antigravity"
-                  : p === "claude"
-                    ? "Claude Code"
-                    : "Codex · ChatGPT"
+                p === "custom"
+                  ? "已导入的模型"
+                  : p === "agy"
+                    ? "Gemini · Antigravity"
+                    : p === "claude"
+                      ? "Claude Code"
+                      : "Codex · ChatGPT"
               }
             >
-              <option value={p}>
-                {singleProvider ? "默认模型" : names[p]}
+              <option value={p} disabled={p === "custom"}>
+                {p === "custom"
+                  ? packs.length
+                    ? "选择具体模型"
+                    : "请先导入配置"
+                  : singleProvider
+                    ? "默认模型"
+                    : names[p]}
               </option>
               {catalog(p).map((o) => (
                 <option key={o.id} value={p + ":" + o.id}>
@@ -208,7 +232,7 @@ function ProviderOptions({
               ))}
               {p === provider && choice.model && !current && (
                 <option value={p + ":" + choice.model}>
-                  {choice.model} · 待核对
+                  {p === "custom" ? "配置已移除" : choice.model} · 待核对
                 </option>
               )}
             </optgroup>
@@ -240,7 +264,8 @@ function ProviderOptions({
         </select>
         <ChevronDown />
       </label>
-      {refresh && (
+      {provider === "custom" && !compact && <small>{modelLabel(value)}</small>}
+      {refresh && provider !== "custom" && (
         <button
           type="button"
           className="plain"

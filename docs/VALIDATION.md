@@ -1,5 +1,12 @@
 # Adatom 验收记录
 
+## 0.8.0 · 构建 11 · 模型导入
+
+- 在 Apple Silicon Mac 上运行 `scripts/dev npm run check`。Node 75 项、Vitest 100 项、Rust 99 项，共 274 项通过。TypeScript、前端生产构建、Rust 格式与 Clippy 通过。模型目录测试含并发保存保护。
+- `scripts/dev cargo test -p adatom --locked model_packs::tests -- --ignored` 另外运行两项回环测试，使用合成服务验证本机列表、三种协议的请求路径和认证、重定向及错误处理。未接入真实第三方 API 账户。
+- `scripts/dev npm run qa` 和 `scripts/dev npm run qa -- --full --views` 分别通过首次启动、重启、再次打开。使用临时库。组件测试补充验证切换同名模型时完整目标地址可见、旧对话不回传、手选记录在模拟的第二台设备只恢复可读内容。
+- `scripts/build-macos.sh` 生成应用并通过本机签名验证。`scripts/cross-build.sh windows` 生成 x64 桌面、文献库和站点程序，检查 WebView2Loader。`scripts/cross-build.sh linux` 生成 ARM64 和 x64 的文献库和站点命令行程序。未在 Windows 或 Linux 运行本版，未构建 Linux 桌面包。没有启动远程构建。
+
 ## 0.7.0 · 构建 10 · Antigravity 桌面会话
 
 - 在 Apple Silicon Mac 上运行 `scripts/dev npm run check`。Node 74 项、Vitest 94 项、Rust 92 项，共 260 项通过。TypeScript、Vite、Rust 格式检查和 Clippy 通过。另单独运行 10 项可选测试，覆盖禁网助手握手、TeX 和 Git、加密备份与独立恢复，以及四项固定公开网络样例，均通过。

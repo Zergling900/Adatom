@@ -19,7 +19,7 @@ import {
 } from "./model.ts";
 import type { Cursor } from "./TeXEditor.tsx";
 
-export type Provider = "codex" | "agy" | "claude";
+export type Provider = "codex" | "agy" | "claude" | "custom";
 export type Scope = "auto" | "file" | "tabs" | "project" | "none";
 export const views = [
   "files",

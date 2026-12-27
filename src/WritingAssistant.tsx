@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { ModelPacks } from "./ModelPacks";
 import { ModelPicker, modelLabel } from "./ModelPicker";
 import { createPortal } from "react-dom";
 import { NativeBar, NativeLog } from "./NativeChats";
@@ -692,7 +693,7 @@ export function WritingAssistant(host: AssistantProps) {
               输入草稿、附件、待审建议和发送授权会清除。已应用的改动保留。
             </p>
             <p>
-              临时对话只留在当前窗口，切换对话或退出后不进历史、不参加同步。发给助手的内容仍由订阅服务处理。
+              临时对话只留在当前窗口，切换对话或退出后不进历史、不参加同步。发给助手的内容仍由所选模型服务处理。
             </p>
             <div className="nativeStart">
               <b>保留原生会话</b>
@@ -796,9 +797,11 @@ export function WritingAssistant(host: AssistantProps) {
               对长文件只附上部分文字，优先包含光标附近。
             </p>
             <p>
-              {ui.native
-                ? "原生会话可使用此前的记录。「不附文件」只限制本轮新增资料。若要隔离历史，请新建临时对话。"
-                : "可在聊天设置中关闭历史，或在历史对话中删除已保存的问答。文件和聊天不会在后台自动发送。"}
+              {ui.provider === "custom"
+                ? "凭据在关闭应用后清除。"
+                : ui.native
+                  ? "原生会话可使用此前的记录。「不附文件」只限制本轮新增资料。若要隔离历史，请新建临时对话。"
+                  : "可在聊天设置中关闭历史，或在历史对话中删除已保存的问答。文件和聊天不会在后台自动发送。"}
             </p>
             {active && p.get(p.active) !== undefined && p.editable && (
               <details>
@@ -862,6 +865,7 @@ export function WritingAssistant(host: AssistantProps) {
             ) : (
               !ui.temporary &&
               ui.remember &&
+              ui.provider !== "custom" &&
               ui.provider !== "claude" && (
                 <div className="nativeStart">
                   {ui.provider === "agy" && (
@@ -880,7 +884,7 @@ export function WritingAssistant(host: AssistantProps) {
                     className="plain"
                     disabled={ui.busy || !!ui.pending || ui.hasReview}
                     onClick={() => {
-                      if (ui.provider !== "claude")
+                      if (ui.provider !== "custom" && ui.provider !== "claude")
                         ui.newNative(ui.provider, true);
                       close();
                     }}
@@ -902,8 +906,10 @@ export function WritingAssistant(host: AssistantProps) {
             <label className="check">
               <input
                 type="checkbox"
-                checked={!!ui.native || ui.reviewAll}
-                disabled={ui.busy || !!ui.native}
+                checked={
+                  !!ui.native || ui.provider === "custom" || ui.reviewAll
+                }
+                disabled={ui.busy || !!ui.native || ui.provider === "custom"}
                 onChange={(e) => ui.setReviewAll(e.target.checked)}
               />
               小改动也先看对照
@@ -932,11 +938,13 @@ export function WritingAssistant(host: AssistantProps) {
             </small>
             {host.dictionary && <PersonalTerms dict={host.dictionary} />}
             <p>
-              {ui.provider === "agy"
-                ? "使用 Antigravity CLI 的 Google 登录。只会选择 Gemini，无法确认时停止。"
-                : ui.provider === "claude"
-                  ? "使用 Claude Code 的 Claude 订阅。禁用工具与 MCP，不保存 CLI 会话。"
-                  : "使用 Codex CLI 的 ChatGPT 账号登录。检测到 API 密钥登录时停止。"}
+              {ui.provider === "custom"
+                ? "按次核对发送目标，切换模型后不附带旧服务的记录。"
+                : ui.provider === "agy"
+                  ? "使用 Antigravity CLI 的 Google 登录。只会选择 Gemini，无法确认时停止。"
+                  : ui.provider === "claude"
+                    ? "使用 Claude Code 的 Claude 订阅。禁用工具与 MCP，不保存 CLI 会话。"
+                    : "使用 Codex CLI 的 ChatGPT 账号登录。检测到 API 密钥登录时停止。"}
             </p>
             <p>
               {ui.native
@@ -970,7 +978,10 @@ export function WritingAssistant(host: AssistantProps) {
                 </button>
               </div>
             )}
-            {ui.missing ? (
+            {!ui.native && <ModelPacks />}
+            {ui.provider === "custom" ? (
+              <small>测试连接和密钥设置请展开「导入模型」。</small>
+            ) : ui.missing ? (
               <p>
                 没有检测到{" "}
                 {ui.provider === "agy"
@@ -1020,10 +1031,10 @@ export function WritingAssistant(host: AssistantProps) {
                 ? reading
                   ? "助手希望补读 PDF，请核对下面的页码。"
                   : "助手希望补读文件，请核对下方范围。"
-                : "仅在发送时使用订阅助手，可能计入账号用量。"}
+                : "仅在发送时调用所选服务，可能计入账号用量。"}
               {reading
                 ? "阅读时不会附加后台稿件。术语在您确认后才会写入本机。"
-                : ui.reviewAll || ui.native
+                : ui.reviewAll || ui.native || ui.provider === "custom"
                   ? "编辑前会显示对照。"
                   : "助手可按要求直接执行可撤销的 TeX 小改动，较大修改先显示对照。"}
               {!reading && p.data && !p.folder
@@ -1061,7 +1072,13 @@ export function WritingAssistant(host: AssistantProps) {
                 。附件、研究数据与补读另行确认。
               </label>
             )}
-            {ui.missing && <p>未找到命令行工具。此处只能预览，不会发送。</p>}
+            {ui.missing && (
+              <p>
+                {ui.provider === "custom"
+                  ? "请先选择已导入的模型。此处只能预览，不会发送。"
+                  : "未找到命令行工具。此处只能预览，不会发送。"}
+              </p>
+            )}
           </div>
           <footer>
             <button onClick={ui.decline}>取消</button>

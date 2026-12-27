@@ -149,8 +149,13 @@ export function prepareInput(
   truncated: (path: string) => boolean = () => false,
 ): Input {
   const { frame, scope, provider, prompt } = state;
-  if (provider !== "codex" && provider !== "agy" && provider !== "claude")
-    throw Error("请选择 Codex、Gemini 或 Claude");
+  if (
+    provider !== "codex" &&
+    provider !== "agy" &&
+    provider !== "claude" &&
+    provider !== "custom"
+  )
+    throw Error("请选择 Codex、Gemini、Claude 或已导入的模型");
   if (state.clips.some((a) => a.localOnly))
     throw Error("附件包含仅限本机的文献信息，请先移除该附件");
   if (frame.reading && (pins.length || state.asked.length || state.review))

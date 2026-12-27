@@ -1,3 +1,4 @@
+import { refreshPacks } from "./ModelPacks";
 import {
   createContext,
   useContext,
@@ -129,6 +130,7 @@ export function PaperTools({
       hold(true);
       editor.notice("中文书目整理已暂停 · " + err(e), true);
     } finally {
+      if (settings.provider === "custom") void refreshPacks().catch(() => {});
       if (done > 0 && mounted.current)
         window.dispatchEvent(new Event("adatom:metadata-ready"));
       lock.current = false;
@@ -194,7 +196,13 @@ export function PaperSettings() {
           label="书目模型"
           refresh
           onChange={(v) => {
-            edit({ ...v, auto: settings.auto });
+            edit({
+              ...v,
+              auto:
+                v.provider === "custom" || settings.provider === "custom"
+                  ? false
+                  : settings.auto,
+            });
             ask(false);
           }}
           disabled={running}
@@ -213,7 +221,7 @@ export function PaperSettings() {
         </label>
         <small>
           仅向 {modelLabel(settings)}{" "}
-          发送题名和已有摘要，消耗所选订阅额度。没有作者摘要时只译题名。跳过明确禁止书目外发、冲突及回收站条目。此项不发送
+          发送题名和已有摘要，消耗所选模型额度。没有作者摘要时只译题名。跳过明确禁止书目外发、冲突及回收站条目。此项不发送
           PDF、笔记和作者名单。全文阅读另行授权。
         </small>
         <div className="line">

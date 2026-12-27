@@ -5,6 +5,7 @@ import {
   type Choice,
   type Selection,
 } from "./ModelPicker";
+import { usePacks, refreshPacks } from "./ModelPacks";
 import { useState, useRef, useEffect, type RefObject } from "react";
 import {
   api,
@@ -179,6 +180,11 @@ export function useAssistant(props: AssistantProps) {
     )
       return;
     if (v.provider !== provider) select(v.provider);
+    else if (provider === "custom" && choice.model !== v.choice.model) {
+      setItems((prev) =>
+        prev.map((m) => ({ ...m, history: false, proposed: undefined })),
+      );
+    }
     setChoice(v.choice);
     rememberChoice("writing", v);
     revoke();
@@ -226,8 +232,11 @@ export function useAssistant(props: AssistantProps) {
       !!m.frame.reading === !!reading,
   );
   const confirming = useRef<number | undefined>(undefined);
+  const packs = usePacks();
   const missing =
-    import.meta.env.VITE_ADATOM_QA !== "1" && !props.tools?.[provider];
+    provider === "custom"
+      ? !packs.some((m) => m.id === choice.model)
+      : import.meta.env.VITE_ADATOM_QA !== "1" && !props.tools?.[provider];
   const [committing, setCommitting] = useState(false);
   const busy = !!phase || committing || refreshing;
   const reviewOnly =
@@ -708,7 +717,9 @@ export function useAssistant(props: AssistantProps) {
     // A revised batch supersedes it, without applying either to the original.
     const pendingEdits = review?.plan && reviewFiles(review.plan).length;
     const auto =
-      !native && !plan.manual && !(files.length && (reviewAll || pendingEdits));
+      !native &&
+      !plan.manual &&
+      !(files.length && (reviewAll || provider === "custom" || pendingEdits));
     if (work && review && (files.length || !auto || plan.library.length)) {
       patch(review.id, {
         status: "cancelled",
@@ -761,6 +772,7 @@ export function useAssistant(props: AssistantProps) {
     if (!current(id)) return;
     patch(id, { labels: input.labels, sources: input.sources });
     const ordinary =
+      state.provider !== "custom" &&
       !activeNative.current &&
       !reading &&
       step === 0 &&
@@ -792,6 +804,7 @@ export function useAssistant(props: AssistantProps) {
     }
     if (
       import.meta.env.VITE_ADATOM_QA !== "1" &&
+      state.provider !== "custom" &&
       !app.current.tools?.[state.provider]
     )
       throw Error("未找到所选助手，请检查聊天设置");
@@ -817,6 +830,8 @@ export function useAssistant(props: AssistantProps) {
         sources: input.sources,
         consent: true,
         text: input.request,
+      }).finally(() => {
+        if (state.provider === "custom") void refreshPacks().catch(() => {});
       });
     }
     if (!current(id)) return;

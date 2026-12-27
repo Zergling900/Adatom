@@ -1,3 +1,4 @@
+import { ModelPacks, refreshPacks } from "./ModelPacks";
 import { bindDevice } from "./localKeys";
 import { PaperTools, PaperSettings } from "./PaperTools";
 import { Appearance, Themes } from "./ThemeStudio";
@@ -837,6 +838,7 @@ function Settings({
     >
       <div className="formBody">
         <Themes />
+        <ModelPacks />
         <Profiles busy={busy} work={work} />
         <h3>本机存储</h3>
         <p>
@@ -872,6 +874,7 @@ function Settings({
     </Modal>
   );
 }
+void refreshPacks().catch(() => {});
 createRoot(document.getElementById("root")!).render(<App />);
 
 if (import.meta.env.VITE_ADATOM_QA === "1")

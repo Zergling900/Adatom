@@ -1,3 +1,4 @@
+import { ModelPacks, usePacks, refreshPacks, modelTitle } from "./ModelPacks";
 import { ReadingBody } from "./ReadingSummary";
 import { localKey } from "./localKeys";
 import { termsEvent } from "./personalSync";
@@ -132,6 +133,7 @@ export function useResearch(
       fail(err(e));
       editor.notice(err(e), true);
     } finally {
+      if (config.provider === "pack") await refreshPacks().catch(() => {});
       if (config.provider === "https")
         await allowance().catch(() => setRemaining(0));
       running.current = false;
@@ -175,6 +177,7 @@ export function useResearch(
     if (
       !config.auto ||
       config.provider === "https" ||
+      config.provider === "pack" ||
       busy ||
       problem ||
       (config.provider === "apple" && !appleTranslation)
@@ -266,11 +269,22 @@ export function ResearchPanel({
 }) {
   const { config: c, busy, problem } = engine;
   const [approved, allow] = useState(false);
-  const remote = c.provider === "https";
+  const imported = c.provider === "pack";
+  const spec = usePacks().find((r) => r.id === c.model);
+  const left = imported
+    ? spec?.local
+      ? Infinity
+      : (spec?.remaining ?? 0)
+    : engine.remaining;
+  const target = imported
+    ? spec
+      ? modelTitle(spec)
+      : "请重新选择已导入的模型"
+    : c.base;
+  const remote = c.provider === "https" || imported;
   const protectedPaper = remote && a.data.localOnly !== false;
   const disabled =
-    !!busy ||
-    (remote && (!approved || protectedPaper || engine.remaining <= 0));
+    !!busy || (remote && (!approved || protectedPaper || left <= 0));
   const output =
     engine.translated?.doc === a.doc ? engine.translated : undefined;
   const highlights = selectRows(rows, "summary")
@@ -303,7 +317,7 @@ export function ResearchPanel({
   const current = hash || a.data.files.find((f) => f.hash)?.hash;
   useEffect(() => {
     allow(false);
-  }, [a.doc, c, selected]);
+  }, [a.doc, a.rev, c, selected, target]);
   const copy = (text: string) =>
     copyText(text)
       .then(() => editor.notice("已复制"))
@@ -332,7 +346,9 @@ export function ResearchPanel({
               : "Apple · 本机模型"
             : c.provider === "local"
               ? "本机服务 · " + c.model
-              : "外部服务 · " + c.model}
+              : imported
+                ? target
+                : "外部服务 · " + c.model}
         </small>
         <span className="spacer" />
         <button title="模型设置" onClick={settings}>
@@ -356,7 +372,7 @@ export function ResearchPanel({
         <p className="notice">
           该文献未授权手动发往外部服务。可切换到本机模型，或在编辑书目中变更权限。
         </p>
-      ) : remote && engine.remaining <= 0 ? (
+      ) : remote && left <= 0 ? (
         <p className="notice">
           本次启动的外部 API 可用次数为 0。请先调整模型设置。
         </p>
@@ -368,8 +384,10 @@ export function ResearchPanel({
               checked={approved}
               onChange={(e) => allow(e.target.checked)}
             />
-            允许将本次选段或作者摘要及提示词发送至 {c.base}
-            ，可能产生费用。当前剩余 {engine.remaining} 次。
+            允许将本次选段或作者摘要及提示词发送至 {target}。
+            {left === Infinity
+              ? "请确认本机服务的处理方式。"
+              : "可能产生费用，当前剩余 " + left + " 次。"}
           </label>
         )
       )}
@@ -520,6 +538,8 @@ export function ModelDialog({
   const [remaining, setLimit] = useState(engine.remaining);
   const [google, setGoogle] = useState(engine.google);
   const [info, report] = useState("");
+  const catalog = usePacks();
+  const pack = c.provider === "pack";
   const remote = c.provider === "https";
   const limit = (
     <label>
@@ -554,9 +574,9 @@ export function ModelDialog({
   return (
     <Modal title="模型与术语" close={close} large>
       <div className="formBody">
+        <ModelPacks />
         <small>
-          这里配置翻译、摘要和检索。阅读和写作共用的 Codex 或 Gemini
-          请在聊天侧栏选择。
+          导入后可在聊天、书目、全文阅读和每日发现中选择。下方也可单独指定翻译及作者摘要所用的模型。
         </small>
         <label>
           翻译与摘要
@@ -579,9 +599,44 @@ export function ModelDialog({
             </option>
             <option value="local">本机 OpenAI 兼容服务 · Ollama 等</option>
             <option value="https">外部 HTTPS 兼容服务 · 每次确认</option>
+            <option value="pack" disabled={!catalog.length && !pack}>
+              已导入的模型 · 每次确认
+            </option>
           </select>
         </label>
-        {c.provider === "apple" ? (
+        {pack ? (
+          <>
+            <label>
+              翻译及作者摘要模型
+              <select
+                aria-label="翻译及作者摘要模型"
+                value={c.model}
+                onChange={(e) =>
+                  set({
+                    ...c,
+                    model: e.target.value,
+                    auto: false,
+                    token: "",
+                    base: "",
+                  })
+                }
+              >
+                <option value="" disabled>
+                  请先选择模型
+                </option>
+                {catalog.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {modelTitle(r)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <small>
+              所选接口只处理逐次确认的选段或作者摘要。密钥与本次启动可用次数由「导入模型」管理。选中
+              PDF 时的自动翻译及检索仍在本机运行。
+            </small>
+          </>
+        ) : c.provider === "apple" ? (
           <div className="line">
             <small>
               {engine.appleTranslation
@@ -704,7 +759,7 @@ export function ModelDialog({
             onChange={(e) => set({ ...c, template: e.target.value })}
           />
         </label>
-        {!remote && (
+        {!remote && !pack && (
           <label className="check">
             <input
               type="checkbox"
@@ -741,6 +796,8 @@ export function ModelDialog({
                   token.length > 8192)
               )
                 throw Error("请检查 Google Cloud 项目 ID 与访问令牌");
+              if (pack && !catalog.some((r) => r.id === c.model))
+                throw Error("请重新选择翻译模型");
               const external = remote || !!token;
               if (
                 external &&
@@ -790,7 +847,7 @@ export function SemanticDialog({
   const papers = selectRows(rows, "paper");
   const c = engine.config;
   const local =
-    c.provider === "https"
+    c.provider === "https" || c.provider === "pack"
       ? { ...c, provider: "apple" as const, base: "", token: "" }
       : c;
   const candidates =

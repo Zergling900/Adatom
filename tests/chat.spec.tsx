@@ -6,8 +6,10 @@ import {
   fireEvent,
   waitFor,
   cleanup,
+  act,
 } from "@testing-library/react";
 import { useState } from "react";
+import { refreshPacks } from "../src/ModelPacks";
 import Writer from "../src/Writer";
 import { blank, type Article, type Edit, type Row } from "../src/model";
 import { saveThread, threads, removeThread } from "../src/chatHistory";
@@ -49,6 +51,65 @@ afterEach(() => {
   invoke.mockReset();
   localStorage.clear();
   bindDevice("unbound");
+});
+
+test("changing imported endpoints always previews a single request and excludes earlier history", async () => {
+  const { messages, replies, click, send } = fixture();
+  const core = invoke.getMockImplementation()!;
+  const entries = ["a", "b"].map((host) => ({
+    id: host.repeat(32),
+    hasKey: true,
+    remaining: 8,
+    local: false,
+    spec: {
+      name: "Sample",
+      model: "example",
+      protocol: "openai",
+      baseUrl: `https://${host}.invalid/v1`,
+    },
+  }));
+  Object.defineProperty(window, "__TAURI_INTERNALS__", {
+    configurable: true,
+    value: {},
+  });
+  invoke.mockImplementation((cmd, args) =>
+    cmd === "pack_command" ? Promise.resolve(entries) : core(cmd, args),
+  );
+  try {
+    await act(async () => {
+      await refreshPacks();
+    });
+    replies.push("Visible in A only", "Fresh context");
+    for (const [index, entry] of entries.entries()) {
+      fireEvent.change(screen.getByLabelText("写作助手"), {
+        target: { value: "custom:" + entry.id },
+      });
+      await send(index ? "Second request" : "First request");
+      expect(messages).toHaveLength(index);
+      expect(screen.queryByLabelText(/本次对话直接发送问题/)).toBeNull();
+      expect(
+        await screen.findByText(
+          new RegExp("核对发送给.*" + entry.spec.baseUrl),
+        ),
+      ).toBeTruthy();
+      await click("仅发送本轮");
+      await screen.findByText(index ? "Fresh context" : "Visible in A only");
+    }
+    expect(messages[1]).not.toMatch(/First request|Visible in A only/);
+    expect(messages[1]).toContain("Second request");
+    expect(
+      threads()[0].items.every((m) => m.provider === "自定义" && !m.history),
+    ).toBe(true);
+    expect(localStorage.getItem(localKey("conversations"))).not.toMatch(
+      /invalid\/v1/,
+    );
+  } finally {
+    entries.length = 0;
+    await act(async () => {
+      await refreshPacks();
+    });
+    Reflect.deleteProperty(window, "__TAURI_INTERNALS__");
+  }
 });
 
 function fixture() {

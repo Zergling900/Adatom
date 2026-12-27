@@ -21,6 +21,7 @@ pub enum Provider {
     Codex,
     Agy,
     Claude,
+    Custom,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
@@ -76,6 +77,12 @@ impl Choice {
                     || model.starts_with('o')
                     || model.starts_with("codex-"),
                 "请选择 OpenAI 模型"
+            ),
+            Provider::Custom => ensure!(
+                self.effort.is_empty()
+                    && model.len() == 32
+                    && model.bytes().all(|b| b.is_ascii_hexdigit()),
+                "请先选择已导入的模型"
             ),
             Provider::Agy => {}
         }
@@ -188,6 +195,7 @@ pub fn installed(provider: Provider) -> Option<PathBuf> {
         Provider::Codex => "codex",
         Provider::Agy => "agy",
         Provider::Claude => "claude",
+        Provider::Custom => return None,
     };
     if let Some(exe) = crate::writing::executable(name) {
         return Some(exe);
@@ -199,6 +207,7 @@ pub fn installed(provider: Provider) -> Option<PathBuf> {
         .map(PathBuf::from)
         .unwrap_or_default();
     let dirs = match provider {
+        Provider::Custom => return None,
         Provider::Codex => vec![
             PathBuf::from(
                 "/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS",
@@ -968,6 +977,16 @@ fn run(
             "对话与附件过长，请减少上下文"
         );
     }
+    if provider == Provider::Custom {
+        ensure!(
+            !cfg!(feature = "qa-runner") && matches!(mode, Mode::Temporary | Mode::Paper),
+            "自定义模型无法访问原生会话或诊断内容"
+        );
+        return crate::model_packs::request(
+            &choice.model,
+            text.as_deref().context("请在导入模型中测试连接")?,
+        );
+    }
     let exe = installed(provider).context("未检测到相应的助手 CLI")?;
     let work = tempfile::Builder::new()
         .prefix("adatom-selection-")
@@ -1028,6 +1047,7 @@ fn run(
             }
         }
         Provider::Agy => agy_args(&mut cmd, &mode),
+        Provider::Custom => bail!("自定义模型不是 CLI"),
     }
     #[cfg(unix)]
     {
@@ -1214,6 +1234,41 @@ mod tests {
             );
         }
         Ok(())
+    }
+    #[test]
+    fn custom_choices_are_explicit_and_cannot_be_cli_commands() {
+        let choice = Choice {
+            model: "a".repeat(32),
+            effort: String::new(),
+        };
+        assert!(choice.validate(Provider::Custom).is_ok());
+        for id in [
+            "",
+            "localhost",
+            "../abc",
+            "-flag",
+            "https://example.invalid",
+            &"g".repeat(32),
+        ] {
+            assert!(
+                Choice {
+                    model: id.to_owned(),
+                    effort: String::new()
+                }
+                .validate(Provider::Custom)
+                .is_err()
+            )
+        }
+        assert!(
+            Choice {
+                model: choice.model.clone(),
+                effort: "high".to_owned()
+            }
+            .validate(Provider::Custom)
+            .is_err()
+        );
+        assert!(request(Provider::Custom, Some("test".to_owned()), false, choice).is_err());
+        assert!(installed(Provider::Custom).is_none());
     }
     #[test]
     fn no_request_without_permission() {

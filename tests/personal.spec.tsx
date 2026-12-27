@@ -126,6 +126,29 @@ test("only explicitly selected text and provenance cross devices, never operatio
   );
 });
 
+test("a selected imported-model transcript syncs as text without sending permission", async () => {
+  const message = {
+    ...sample("How is the symbol defined?", "Its units are eV."),
+    provider: "自定义",
+    endpoint: "https://example.invalid/v1",
+    model: "private-example",
+    key: "memory-only",
+  };
+  saveThread("discussion", "custom", [message]);
+  mark("discussion");
+  expect((await sync()).written).toBe(true);
+  expect(state()).toContain("自定义");
+  expect(state()).not.toMatch(/example.invalid|private-example|memory-only/);
+  pair("B");
+  await sync();
+  expect(threads()[0]).toMatchObject({
+    provider: "custom",
+    items: [
+      { answer: "Its units are eV.", provider: "自定义", history: false },
+    ],
+  });
+});
+
 test("unselect retires known versions, preserves other computers' local copies and excludes later local questions", async () => {
   saveThread("orig", "codex", [sample("Title", "shared")]);
   mark("orig");

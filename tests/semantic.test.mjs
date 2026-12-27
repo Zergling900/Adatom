@@ -142,3 +142,31 @@ test("remote summaries reject protected abstracts and even single-page full text
     /外部服务/,
   );
 });
+
+test("an imported model requires explicit opt-in and cannot silently read pages, generate vectors or translate local-only data", async () => {
+  const { generate, summarize, defaultConfig } =
+    await import("../src/semantic.ts");
+  const c = { ...defaultConfig, provider: "pack", model: "b".repeat(32) };
+  const a = { data: { abstract: "generic", localOnly: false } };
+  await assert.rejects(
+    generate(c, "translate", "generic", false, a),
+    /未经授权/,
+  );
+  await assert.rejects(
+    generate(c, "translate", "generic", true, { data: { localOnly: true } }),
+    /未经授权/,
+  );
+  await assert.rejects(generate(c, "translate", "generic", true), /未经授权/);
+  await assert.rejects(
+    summarize(
+      c,
+      a,
+      ["generic"],
+      "doc",
+      true,
+      () => {},
+      () => false,
+    ),
+    /外部服务仅可单次/,
+  );
+});

@@ -12,7 +12,7 @@ import {
 } from "./model.ts";
 
 export type Config = {
-  provider: "apple" | "local" | "https";
+  provider: "apple" | "local" | "https" | "pack";
   model: string;
   base: string;
   version: string;
@@ -48,7 +48,7 @@ export function readConfig(): Config {
       ...defaultConfig,
       ...s,
       token: "",
-      auto: s.provider !== "https" && !!s.auto,
+      auto: (s.provider === "apple" || s.provider === "local") && !!s.auto,
     };
   } catch {
     return defaultConfig;
@@ -81,7 +81,7 @@ export function generate(
   article?: Article,
 ): Promise<Output> {
   if (
-    c.provider === "https" &&
+    (c.provider === "https" || c.provider === "pack") &&
     (!article || article.data.localOnly !== false || !consent)
   )
     return Promise.reject(Error("该文献的外部请求未经授权"));
@@ -410,7 +410,7 @@ export async function summarize(
   const inputHash = await fingerprint(original.join("\n"));
   const templateHash = await fingerprint(c.template + "\n" + c.glossary);
   if (
-    c.provider === "https" &&
+    (c.provider === "https" || c.provider === "pack") &&
     (pages || a.data.localOnly !== false || !consent || original.length > 1)
   )
     throw Error("外部服务仅可单次处理作者摘要或选段");

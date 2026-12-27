@@ -42,10 +42,14 @@ pub fn configure(db: &Store, job: Job, cfg: &Settings, consent: bool) -> Result<
     db.set_preference(&key(db, job)?, &serde_json::to_string(cfg)?)
 }
 fn model(cfg: &Settings) -> String {
+    if cfg.provider == Provider::Custom {
+        return "自定义模型".into();
+    }
     [
         match cfg.provider {
             Provider::Codex => "Codex",
             Provider::Claude => "Claude",
+            Provider::Custom => "自定义",
             Provider::Agy => "Gemini",
         },
         &cfg.choice.model,

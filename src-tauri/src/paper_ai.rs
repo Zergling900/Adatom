@@ -111,12 +111,17 @@ fn updates(rows: &[Revision], answer: &str, cfg: &Settings, replace: bool) -> Re
         Provider::Codex => "Codex",
         Provider::Agy => "Gemini",
         Provider::Claude => "Claude",
+        Provider::Custom => "自定义",
     };
-    let model = [label, &cfg.choice.model, &cfg.choice.effort]
-        .into_iter()
-        .filter(|s| !s.is_empty())
-        .collect::<Vec<_>>()
-        .join(" · ");
+    let model = if cfg.provider == Provider::Custom {
+        "自定义模型".to_string()
+    } else {
+        [label, &cfg.choice.model, &cfg.choice.effort]
+            .into_iter()
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · ")
+    };
     let mut edits = vec![];
     for (i, (v, r)) in values.iter().zip(rows).enumerate() {
         let title = v.title_zh.trim();

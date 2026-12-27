@@ -1,3 +1,4 @@
+import { refreshPacks, usePacks } from "./ModelPacks";
 import {
   createContext,
   useContext,
@@ -179,6 +180,8 @@ export function LiteratureTools({
           editor.notice(titles[next] + "已暂停 · " + why, true);
         }
       } finally {
+        if (next !== "index" && data[next]?.settings.provider === "custom")
+          void refreshPacks().catch(() => {});
         busy.current = false;
         if (live.current) start(undefined);
       }
@@ -212,6 +215,7 @@ export function LiteratureSettings({ job }: { job: Job }) {
   const ctx = useContext(Context);
   const [draft, edit] = useState<Settings>();
   const [saving, wait] = useState(false);
+  const catalog = usePacks();
   const status = ctx?.data[job];
   if (!status || !ctx) return null;
   const { settings, count } = status;
@@ -258,6 +262,11 @@ export function LiteratureSettings({ job }: { job: Job }) {
       ) : (
         <small>{modelLabel(selection)}</small>
       )}
+      {draft?.provider === "custom" && (
+        <small style={{ overflowWrap: "anywhere" }}>
+          {modelLabel(selection)}
+        </small>
+      )}
       <small>
         {full
           ? "仅发送普通文献 PDF 可提取的文字，按物理页阅读，长文分段。不发 PDF 文件、笔记、OCR 或稿件。自动处理已有及新增附件，保留作者摘要和历史版本。"
@@ -269,10 +278,16 @@ export function LiteratureSettings({ job }: { job: Job }) {
             <button
               type="button"
               className="primary"
-              disabled={saving}
+              disabled={
+                saving ||
+                (selection.provider === "custom" &&
+                  !catalog.some((r) => r.id === selection.choice.model))
+              }
               onClick={() => void update({ ...draft, auto: true })}
             >
-              允许自动发送并使用订阅
+              {selection.provider === "custom"
+                ? "确认按此地址自动发送"
+                : "允许自动发送并使用订阅"}
             </button>
             <button type="button" onClick={() => edit(undefined)}>
               取消

@@ -14,7 +14,12 @@ export type Thread = {
 };
 export const historyEvent = "adatom-history-refresh";
 const preference = () => localKey("rememberChats");
-const providerName = { codex: "Codex", agy: "Gemini", claude: "Claude" };
+const providerName = {
+  codex: "Codex",
+  agy: "Gemini",
+  claude: "Claude",
+  custom: "自定义",
+};
 const validString = (v: unknown): v is string =>
   typeof v === "string" && !!v.trim();
 
@@ -62,6 +67,7 @@ function transcript(
       labels: [],
       status: m.status === "done" ? "done" : "cancelled",
       history:
+        provider !== "custom" &&
         m.history === true &&
         (m.provider === providerName[provider] ||
           m.provider === providerName[provider] + " · 模拟"),
@@ -83,7 +89,8 @@ export function threads(): Thread[] {
       !Number.isSafeInteger(t.updated) ||
       (t.provider !== "codex" &&
         t.provider !== "agy" &&
-        t.provider !== "claude") ||
+        t.provider !== "claude" &&
+        t.provider !== "custom") ||
       !Array.isArray(t.items)
     )
       throw Error("本机对话记录损坏，已保留原记录");

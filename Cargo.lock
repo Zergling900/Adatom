@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "adatom"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "adatom-core",
  "adatom-station",
@@ -24,6 +24,7 @@ dependencies = [
  "tauri",
  "tauri-build",
  "tempfile",
+ "uuid",
  "wait-timeout",
  "windows-sys 0.61.2",
 ]

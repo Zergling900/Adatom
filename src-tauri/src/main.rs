@@ -3,6 +3,7 @@
 mod agents;
 mod ai;
 mod literature;
+mod model_packs;
 mod ocr;
 mod paper_ai;
 mod profiles;
@@ -323,13 +324,20 @@ impl Library {
                 Ok(json!(self.allowance.set_or_read(remaining)?))
             }
             Action::Model { request } => {
-                if request["provider"] == "https" {
+                if request["provider"] == "https" || request["provider"] == "pack" {
                     ensure!(request["consent"] == true, "未确认本次请求");
                     let doc = request["paper"]
                         .as_str()
                         .context("请在当前文献中确认外部请求")?;
                     let rev = request["revision"].as_str().context("请确认文献版本")?;
-                    self.authorize_external(doc, rev)?;
+                    if request["provider"] == "pack" {
+                        ensure!(
+                            self.lock()?.permits_model(doc, rev)?,
+                            "该文献仅限本机、已删除或版本有变，请重新检查"
+                        );
+                    } else {
+                        self.authorize_external(doc, rev)?;
+                    }
                 }
                 ai::model(request)
             }
@@ -861,6 +869,7 @@ fn main() {
             };
             fs::create_dir_all(&base)?;
             let (root, store) = profiles::initialize(&base)?;
+            model_packs::init(&base, cfg!(feature = "qa-runner"));
             let idle = store
                 .preference("idle")?
                 .and_then(|v| v.parse::<u32>().ok())
@@ -882,6 +891,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            model_packs::pack_command,
             library,
             switch_library,
             read_pdf,

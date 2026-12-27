@@ -1,0 +1,175 @@
+.mp {
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.6;
+  color: inherit;
+  min-width: 0;
+  max-width: 100%;
+  border: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.mp summary,
+.mp .mp-row,
+.mp .mp-bar,
+.mp .mp-import,
+.mp .mp-bar button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.mp summary {
+  padding: 12px 13px;
+  cursor: pointer;
+  list-style: none;
+  font-weight: 600;
+}
+.mp summary::-webkit-details-marker {
+  display: none;
+}
+.mp summary span {
+  font-weight: 400;
+  margin-left: auto;
+  opacity: 0.78;
+}
+.mp[open] > summary > svg:last-child,
+.mp-row[aria-expanded="true"] > svg:last-child {
+  transform: rotate(90deg);
+}
+.mp svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+.mp .mp-body {
+  padding: 0 13px 12px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+}
+.mp p,
+.mp small {
+  display: block;
+  line-height: 1.65;
+  margin: 0;
+  font-size: 12px;
+  color: inherit;
+  opacity: 0.86;
+}
+.mp .mp-bar {
+  flex-wrap: wrap;
+}
+.mp .mp-bar button,
+.mp .mp-import {
+  position: relative;
+  cursor: pointer;
+  min-height: 31px;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 500;
+  border-radius: 8px;
+  padding: 6px 10px;
+  border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+  background: transparent;
+  color: inherit;
+}
+.mp .mp-import input {
+  opacity: 0;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+}
+.mp .mp-import:focus-within {
+  outline: 2px solid currentColor;
+}
+.mp .mp-bar button.mp-accent {
+  background: #12635e;
+  color: #fff;
+}
+.mp .mp-row {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  color: inherit;
+  cursor: pointer;
+  font-size: 13px;
+  padding: 9px 5px;
+  justify-content: flex-start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  height: auto;
+}
+.mp .mp-row span:nth-last-child(2) {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.mp .mp-row:hover,
+.mp .mp-import:hover,
+.mp .mp-bar button:hover {
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+.mp .mp-bar button.mp-accent:hover {
+  background: #084c49;
+}
+.mp .mp-edit,
+.mp .mp-preview {
+  padding: 12px;
+  display: grid;
+  gap: 8px;
+  background: color-mix(in srgb, currentColor 4%, transparent);
+  border-radius: 9px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.mp .mp-edit label {
+  display: grid;
+  gap: 3px;
+  font-size: 12px;
+}
+.mp .mp-edit input,
+.mp .mp-edit select {
+  width: 100%;
+  box-sizing: border-box;
+  color: inherit;
+  outline-offset: 2px;
+  font: inherit;
+  border-radius: 7px;
+  background: transparent;
+  border: 1px solid color-mix(in srgb, currentColor 24%, transparent);
+  padding: 6px;
+  min-width: 0;
+}
+.mp small[role="alert"] {
+  color: #b44328;
+  opacity: 1;
+}
+.mp button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.mp .mp-preview {
+  max-height: min(43vh, 420px);
+  overflow: auto;
+}
+.mp .mp-select {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12px;
+  text-align: left;
+  line-height: 1.6;
+  cursor: pointer;
+  min-width: 0;
+}
+.mp .mp-select input[type="checkbox"] {
+  width: 14px;
+  height: 14px;
+  margin: 3px 0 0;
+  flex: none;
+}
+.mp .mp-select span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

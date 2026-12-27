@@ -57,7 +57,7 @@ function restore(s: Story, id: string): Thread {
     !uuid(s.line) ||
     !s.title?.trim() ||
     !Number.isSafeInteger(s.updated) ||
-    !["codex", "agy", "claude"].includes(s.provider) ||
+    !["codex", "agy", "claude", "custom"].includes(s.provider) ||
     !s.items.length ||
     s.items.length > 24
   )
@@ -85,6 +85,7 @@ function restore(s: Story, id: string): Thread {
         labels: [],
         status: m.cancelled ? "cancelled" : "done",
         history:
+          s.provider !== "custom" &&
           m.history === true &&
           (m.provider === model || m.provider === model + " · 模拟"),
         applied: m.applied === true,

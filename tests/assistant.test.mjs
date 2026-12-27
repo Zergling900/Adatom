@@ -154,14 +154,14 @@ test("project context reads only requested files and refuses repetitive or out-o
   await assert.rejects(collect(state, ["other.tex"], p));
   assert.throws(() => canReread(scenario().state, ["data/run.csv"]));
 });
-test("row selection replaces the implicit file, local-only evidence is blocked for both external providers", () => {
+test("row selection replaces the implicit file, local-only evidence is blocked for all providers", () => {
   const { state } = scenario("auto");
   state.clips = [{ name: "sample", path: "main.tex", text: "subset" }];
   const a = prepareInput(state, []);
   assert.match(a.payload, /subset/);
   assert.doesNotMatch(a.payload, /unsaved words/);
   state.clips[0].localOnly = true;
-  for (const provider of ["codex", "agy"])
+  for (const provider of ["codex", "agy", "claude", "custom"])
     assert.throws(() => prepareInput({ ...state, provider }, []), /仅限本机/);
 });
 test("bounded excerpts retain the cursor vicinity, valid UTF-8, and recent chat", () => {
@@ -175,7 +175,7 @@ test("bounded excerpts retain the cursor vicinity, valid UTF-8, and recent chat"
     user: "input-" + i,
     assistant: "previous-" + i,
   }));
-  for (const provider of ["codex", "agy"]) {
+  for (const provider of ["codex", "agy", "claude", "custom"]) {
     const input = prepareInput({ ...state, provider }, []);
     assert.ok(input.partial);
     assert.match(input.payload, /HERE/);
@@ -326,11 +326,11 @@ test("chat requires review for changed quantities, units and citation keys", () 
     /未完整/,
   );
 });
-test("only subscription adapters can assemble prompts, with bounded explicit additional requests", () => {
+test("only supported provider adapters can assemble prompts, with bounded explicit additional requests", () => {
   const { state } = scenario("project");
   for (const provider of ["apple", "local", "https", "unrecognized"])
     assert.throws(() => prepareInput({ ...state, provider }, []), /Codex/);
-  for (const provider of ["codex", "agy"]) {
+  for (const provider of ["codex", "agy", "claude", "custom"]) {
     const input = prepareInput({ ...state, provider }, []);
     assert.match(input.payload, /unsaved words/);
     assert.throws(() =>
