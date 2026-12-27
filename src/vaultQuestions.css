@@ -1,0 +1,46 @@
+.vaultQuestions {
+  font-size: 13px;
+  line-height: 1.52;
+}
+.vaultQuestions .vaultBar,
+.vaultBinding {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.vaultQuestions .vaultBar,
+.vaultFooter {
+  flex-wrap: wrap;
+}
+.vaultChoice {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+}
+.vaultWide {
+  grid-column: 1 / -1;
+}
+.vaultPreview {
+  background: var(--quiet);
+  border-left: 3px solid var(--brand);
+  padding: 9px 12px;
+  max-height: 130px;
+  overflow: auto;
+}
+.vaultBinding {
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+  padding: 8px 0;
+  margin-top: 5px;
+}
+.vaultBinding > div {
+  min-width: 0;
+}
+.vaultBinding p {
+  margin-top: 2px;
+  max-height: 92px;
+  overflow: auto;
+}
+.vaultFooter {
+  gap: 8px;
+}

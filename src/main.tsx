@@ -668,6 +668,7 @@ function App() {
       {dialog?.type === "evidence" && (
         <Suspense fallback={<div className="toast">正在整理证据…</div>}>
           <EvidenceTable
+            key={JSON.stringify([snap.device, snap.library])}
             rows={rows}
             editor={editor}
             snap={snap}

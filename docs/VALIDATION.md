@@ -1,5 +1,11 @@
 # Adatom 验收记录
 
+## Research Vault 联动试用分支
+
+- 在独立开发副本运行 `scripts/dev npm run check`。Node 79 项、Vitest 104 项、Rust 99 项，共 282 项通过。生产前端、TypeScript、Rust 格式与 Clippy 通过。开发时一项既有聊天历史时序用例首次未通过，单独和完整重跑均通过。未修改该模块。
+- `scripts/dev npm run qa` 与 `scripts/dev npm run qa -- --full --views` 的临时库均通过首次启动、重启和再次打开。应用本机签名验证通过。生产包仅在工作副本构建，沿用原应用标识，未覆盖安装或打开真实文献库。
+- [问题选择](VAULT.md)在前端组件和 Node 合成数据中检查。Research Vault 的 `tests/interop_adatom.py` 通过本分支的 TypeScript 模块，验证 2 个问题和 2 条证据回传后可按问题区分，失效问题保留待复核提示。桌面诊断的重启用例覆盖原有应用流程，新入口的关联恢复通过组件重新挂载测试。未通过真实桌面文件选择器导入个人资料，未在 Windows 或其他主机上运行本分支。
+
 ## 0.8.0 · 构建 11 · 模型导入
 
 - 在 Apple Silicon Mac 上运行 `scripts/dev npm run check`。Node 75 项、Vitest 100 项、Rust 99 项，共 274 项通过。TypeScript、前端生产构建、Rust 格式与 Clippy 通过。模型目录测试含并发保存保护。

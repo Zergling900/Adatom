@@ -1,5 +1,9 @@
 # 任务与验证对应表
 
+## Research Vault 联动试用
+
+- [选择并关联问题](VAULT.md)使用 `EvidenceTable.tsx`、`VaultQuestions.tsx` 和 `vaultLinks.ts`。合成回归使用 `tests/vaultLinks.test.mjs` 和 `tests/vaultQuestions.spec.tsx`，覆盖工作区和课题范围、问题缺席、待核对状态保留、修订变化、解除、默认导出与显式导出。
+
 ## 0.8 外部及本机文字模型
 
 | 目标 | 实现与验证 |

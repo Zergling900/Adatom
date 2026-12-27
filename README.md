@@ -2,6 +2,10 @@
 
 为个人研究设计的离线文献工作台。当前版本为 **0.8.0**（macOS 构建 11，本机构建）。导入 PDF 和 Zotero 书目后，可以在阅读时留下一条待引用记录，从证据表回到原页，再在稿件中插入稳定的引用键。
 
+## Research Vault 联动试用
+
+在证据表点击「关联问题」，选择 Vault 导出的 AILab3 问题清单。可为单条引用或单个数据摘录选择问题。只有明确导出关联 JSON 才包含问题编号。[操作、隐私与样例](docs/VAULT.md)
+
 ## 0.8 的自定义模型
 
 「模型与术语」和普通聊天设置都能展开「导入模型」。可手动填写、导入 JSON 或读取指定端口的本机模型列表。Chalk 与 Adatom 可交换同一份配置。支持 OpenAI Chat Completions、Responses 和 Anthropic Messages 兼容的文字服务。详见[操作指南与配置示例](docs/MODEL_PACKS.md)。

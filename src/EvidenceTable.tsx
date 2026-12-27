@@ -4,6 +4,7 @@ import {
   Copy,
   Download,
   FileText,
+  Link2,
   Search,
   X,
 } from "lucide-react";
@@ -33,6 +34,14 @@ import {
 import { observationCSV, observationJSON, observations } from "./observations";
 import type { Jump } from "./Reader";
 import type { Entry } from "./Inspector";
+import { VaultQuestions } from "./VaultQuestions";
+import {
+  readVault,
+  vaultKey,
+  stale,
+  type QuestionList,
+  type VaultLink,
+} from "./vaultLinks";
 
 type Props = {
   rows: Row[];
@@ -68,6 +77,26 @@ export default function EvidenceTable({
   const [limit, expand] = useState(60);
   const [marked, mark] = useState<string[]>([]);
   const [busy, wait] = useState(false);
+  const [vault, setVault] = useState(() => readVault(vaultKey(snap)));
+  const [list, onList] = useState<QuestionList>();
+  const [targets, inspect] = useState<string[]>();
+  const conflicts = useMemo(() => {
+    const seen = new Set<string>(),
+      dup = new Set<string>();
+    for (const r of snap.revisions) {
+      if (seen.has(r.doc)) dup.add(r.doc);
+      seen.add(r.doc);
+    }
+    return dup;
+  }, [snap.revisions]);
+  const byIntent = useMemo(() => {
+    const m = new Map<string, VaultLink[]>();
+    for (const link of vault.links) {
+      if (!m.has(link.intent)) m.set(link.intent, []);
+      m.get(link.intent)!.push(link);
+    }
+    return m;
+  }, [vault.links]);
   const shown = filterEvidence(all, kind, scope, query);
   const output = shown.filter(
     (e) => !marked.length || marked.includes(e.row.doc),
@@ -97,6 +126,23 @@ export default function EvidenceTable({
       return tell("本机没有此文件，请先补齐或连接交换目录");
     close();
     open(e.paper, e.hash, { page, hash: e.hash, rects: e.rects });
+  }
+  if (targets) {
+    const ids = new Set(targets);
+    return (
+      <VaultQuestions
+        all={all}
+        selected={all.filter(
+          (e) => ids.has(e.row.doc) && e.row.data.kind === "intent",
+        )}
+        conflicts={conflicts}
+        list={list}
+        onList={onList}
+        state={vault}
+        update={setVault}
+        close={() => inspect(undefined)}
+      />
+    );
   }
   return (
     <Modal title="证据表" close={close} large>
@@ -158,6 +204,14 @@ export default function EvidenceTable({
               ))}
             </select>
           )}
+          <button
+            className="plain"
+            disabled={busy}
+            onClick={() => inspect(marked)}
+          >
+            <Link2 />
+            AILab3 问题
+          </button>
         </div>
         <div className="evidenceNotice">
           {kind === "data"
@@ -193,6 +247,7 @@ export default function EvidenceTable({
             <tbody>
               {shown.slice(0, limit).map((e) => {
                 const d = e.row.data;
+                const links = byIntent.get(e.row.doc);
                 return (
                   <tr key={e.row.doc}>
                     <td>
@@ -320,6 +375,19 @@ export default function EvidenceTable({
                           第 {ref.page} 页
                         </button>
                       ))}
+                      {d.kind === "intent" && (
+                        <button
+                          className="accent"
+                          disabled={busy}
+                          onClick={() => inspect([e.row.doc])}
+                        >
+                          {links
+                            ? links.some((l) => stale(l, e, conflicts))
+                              ? "关联待核对"
+                              : "查看关联 · " + links.length
+                            : "关联问题"}
+                        </button>
+                      )}
                     </td>
                   </tr>
                 );
