@@ -13,6 +13,18 @@ from guide import render
 
 
 class PluginGuideTest(unittest.TestCase):
+    def test_resident_and_update_instructions(self):
+        label = "「文献库设置」"
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn(label + "中点「检查更新」", readme)
+        for platform in ("windows", "macos"):
+            with self.subTest(platform=platform):
+                body = render(platform)
+                self.assertIn(label + "中可以检查更新", body)
+                self.assertIn(label + "点「检查更新」", body)
+                self.assertIn("左键", body)
+                self.assertIn("右键", body)
+
     def test_offline_plugin_examples(self):
         source = (ROOT / "docs/PLUGINS.md").read_text(encoding="utf-8")
         examples = re.findall(r"^```json\n(.*?)\n```$", source, re.DOTALL | re.MULTILINE)
