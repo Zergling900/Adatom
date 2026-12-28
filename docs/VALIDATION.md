@@ -1,5 +1,14 @@
 # Adatom 验收记录
 
+## 0.9.7 项目助手
+
+Apple 芯片 Mac，macOS 27.2.1。验证只用临时生成的论文目录和独立测试库。
+
+- `scripts/dev npm run check` 通过，包括 Node 87 项、界面 149 项、Rust 122 项，另有 14 项 Rust 测试默认跳过。生产前端、格式检查和 Clippy 通过。
+- `scripts/dev npm run qa` 及 `scripts/dev npm run qa -- --full --views` 均通过三次启动。核对首次提示、授权标签、权限设置、降权、连续阅读、LaTeX、重启和对话输入恢复。首次检测发现从命令行启动时窗口可能未激活，验收程序会先激活自己的窗口，保留原有深色选区对比度断言。桌面验收中使用模拟回复。
+- 另行明确开启[单项真实调用](TEST_STRATEGY.md#项目助手)，通过本机 CLI 走项目助手的实际后端。Codex 使用 `gpt-6.1-terra` 低档，Claude Code 使用 `haiku` 默认档，Antigravity 使用 `gemini-4-neon` 低档。三者均根据两层规则及中文稿中的随机值更新英文稿，原中文稿不变。终端复测观察到命令类别的事件，报告的字节数与磁盘相符。Codex、Claude Code 没有为该项检查申请权限，Antigravity 对查找和统计分别申请单次许可。拒绝申请可能使模型无法继续。
+- 分层验证包括侧栏模拟审批、客户端协议样本、真实后端与本地 WebView。没有把私人会话接给真实模型，没有运行 Windows 实机、GitHub 工作流或发布打包。这些结果不代表任意客户端版本、文档格式、外部云盘或命令均可用。
+
 ## 0.9.5 驻留与恢复
 
 Apple 芯片 Mac 使用合成资料通过 `scripts/dev npm run check`、`scripts/dev npm run qa` 和 `scripts/dev npm run qa -- --full --views`。重开检查覆盖阅读页和缩放、批注、手稿、词典与历史。组件和原生单测另测临时会话隔离、保存失败、确认取消、独占写入与唤醒。托盘与外部下载需在发行构建中单独验收，Mac 结果不能替代 Windows 实机。

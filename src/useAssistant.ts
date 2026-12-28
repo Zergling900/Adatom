@@ -1,3 +1,11 @@
+import {
+  folderAccess,
+  saveAccess,
+  watchAgent,
+  type Access,
+  type Progress,
+  type ProjectRun,
+} from "./projectAgent";
 import { confirmOrdinary, setConfirmOrdinary } from "./chatBookmarks";
 import { useBeforeQuit } from "./desktopExit";
 import { restoreConversation, saveConversation } from "./resume";
@@ -146,6 +154,8 @@ export type Message = {
   sources?: Input["sources"];
   applied?: boolean;
   proposed?: Operation[];
+  agentUndo?: ProjectState["undo"];
+  projectReport?: string;
   terms?: Term[];
   previousTerms?: Term[];
 };
@@ -208,8 +218,8 @@ export function useAssistant(props: AssistantProps) {
   );
   const setScope = reading ? setReadingScope : setWritingScope;
   const [reviewAll, setReviewAll] = useState(seed?.reviewAll ?? false);
-  // A grant exists only for this conversation and provider, never in a
-  // manuscript revision, synced preference, or local storage.
+  // The preview waiver is per conversation and provider. It is distinct
+  // from the local, per-folder project tools preference below.
   const [confirmEach, requirePreview] = useState(confirmOrdinary);
   const [grant, permit] = useState<string>();
   const revoke = () => permit(undefined);
@@ -221,11 +231,50 @@ export function useAssistant(props: AssistantProps) {
   const [readingClips, addReading] = useState<Attachment[]>([]);
   const clips = reading ? readingClips : writingClips;
   const add = reading ? addReading : addWriting;
+  const folderIdentity = p.folder?.agentKey || "";
+  const [trusted, trust] = useState(() => ({
+    identity: folderIdentity,
+    value: folderAccess(folderIdentity),
+  }));
+  const access: Access =
+    trusted.identity === folderIdentity
+      ? trusted.value
+      : folderAccess(folderIdentity);
+  const supportsAgent = !!folderIdentity && !reading && provider !== "custom";
+  const hasReview = items.some(
+    (m) => m.status === "review" && m.frame && m.plan,
+  );
+  const projectAgent =
+    supportsAgent &&
+    access === "agent" &&
+    writingScope === "auto" &&
+    !reviewAll &&
+    !hasReview &&
+    !clips.some((c) => c.selectionOnly && !c.localFile);
+  const [progress, progressTo] = useState<Progress>();
+  const monitor = useRef<ReturnType<typeof watchAgent> | null>(null);
+  const cancelling = useRef(false);
+  function chooseAccess(value: Access) {
+    if (!supportsAgent || busy || pending || hasReview) return;
+    revoke();
+    if (value === "agent") {
+      setWritingScope("auto");
+      setReviewAll(false);
+    }
+    trust({ identity: folderIdentity, value });
+    try {
+      saveAccess(folderIdentity, value);
+    } catch {
+      fail("无法保存此项目的权限偏好，设置只在本次有效。");
+    }
+  }
   const scope = reading
     ? clips.some((c) => c.localFile)
       ? "none"
       : readingScope
-    : writingScope === "auto" && clips.some((c) => c.selectionOnly)
+    : !projectAgent &&
+        writingScope === "auto" &&
+        clips.some((c) => c.selectionOnly)
       ? "none"
       : writingScope;
   const direct =
@@ -252,9 +301,6 @@ export function useAssistant(props: AssistantProps) {
     app = useRef(props);
   app.current = props;
   const applying = useRef(new Set<number>());
-  const hasReview = items.some(
-    (m) => m.status === "review" && m.frame && m.plan,
-  );
   const review = items.findLast(
     (m) =>
       m.status === "review" &&
@@ -322,6 +368,7 @@ export function useAssistant(props: AssistantProps) {
   useEffect(
     () => () => {
       stopped.current = last.current;
+      monitor.current?.cancel();
     },
     [],
   );
@@ -403,6 +450,13 @@ export function useAssistant(props: AssistantProps) {
   }
   function stop() {
     if (committing) return;
+    if (monitor.current) {
+      cancelling.current = true;
+      progressTo(undefined);
+      report("正在停止并检查磁盘改动…");
+      monitor.current.cancel();
+      return;
+    }
     stopped.current = last.current;
     patch(last.current, {
       status: "cancelled",
@@ -414,7 +468,7 @@ export function useAssistant(props: AssistantProps) {
     report("");
   }
   function clear(asTemporary = false) {
-    if (committing || refreshing) return;
+    if (committing || refreshing || monitor.current) return;
     activeNative.current = undefined;
     setNative(undefined);
     makeTemporary(asTemporary);
@@ -625,7 +679,13 @@ export function useAssistant(props: AssistantProps) {
         column: head - line.from + 1,
       };
     }
-    const frame = createFrame(p, c, props.papers, scope, pins);
+    const frame = createFrame(
+      p,
+      c,
+      props.papers,
+      projectAgent ? "file" : scope,
+      pins,
+    );
     // A comparison may have replaced a table or PDF on screen. Never fall
     // back to the hidden data file when its selection reader unmounts.
     if (reviewOnly) {
@@ -869,7 +929,8 @@ export function useAssistant(props: AssistantProps) {
       !state.clips.length &&
       !pins.length &&
       !input.sources.length &&
-      (state.scope === "none" ||
+      (!!state.projectAgent ||
+        state.scope === "none" ||
         (state.scope === "auto" &&
           (!frame.entries.length ||
             !frame.active ||
@@ -887,7 +948,7 @@ export function useAssistant(props: AssistantProps) {
       !confirmEach &&
       !state.native &&
       state.provider !== "custom" &&
-      state.scope === "none" &&
+      (state.scope === "none" || !!state.projectAgent) &&
       !pins.length &&
       !state.asked.length &&
       !input.sources.length &&
@@ -924,28 +985,129 @@ export function useAssistant(props: AssistantProps) {
     }
     let answer: string;
     const linked = activeNative.current;
-    if (import.meta.env.VITE_ADATOM_QA === "1") {
-      answer = (await import("./qaInteractions")).fixtureReply();
-    } else if (linked) {
-      if (nativeEngine(linked.provider) !== state.provider || temporary)
-        throw Error("当前会话来源已变化，未发送");
-      const reply = await nativeTurn(linked, state.prompt, input, choice);
-      if (!current(id) || linked !== activeNative.current) return;
-      bindNative(reply.chat);
-      answer = reply.answer;
-    } else {
-      answer = await api<string>("writingAgent", {
-        provider: state.provider,
-        choice,
-        sources: input.sources,
-        consent: true,
-        text: input.request,
-      }).finally(() => {
-        if (state.provider === "custom") void refreshPacks().catch(() => {});
-      });
+    let run: ProjectRun | undefined;
+    try {
+      if (state.projectAgent) {
+        if (
+          !projectAgent ||
+          state.projectAgent !== folderIdentity ||
+          frame.key !== p.key
+        )
+          throw Error("请重新确认项目权限。");
+        if (
+          [...frame.sent].some(
+            ([path]) => p.get(path) !== frame.snapshots.get(path),
+          )
+        )
+          throw Error("预览后文件有变化，请核对再发。");
+        run = await p.startAgent(
+          state.projectAgent,
+          frame.active,
+          frame.entry,
+          pins,
+        );
+        if (!current(id)) return;
+        assertSurface();
+        cancelling.current = false;
+        monitor.current = watchAgent(
+          run,
+          (next) => {
+            if (!current(id) || cancelling.current) return;
+            progressTo(next);
+            report(next.approval ? "等待您审批…" : next.phase);
+          },
+          fail,
+        );
+      }
+      if (import.meta.env.VITE_ADATOM_QA === "1") {
+        answer = (await import("./qaInteractions")).fixtureReply();
+      } else if (linked) {
+        if (nativeEngine(linked.provider) !== state.provider || temporary)
+          throw Error("当前会话来源已变化，未发送");
+        const reply = await nativeTurn(
+          linked,
+          state.prompt,
+          input,
+          choice,
+          run,
+        );
+        if (!current(id) || linked !== activeNative.current) return;
+        bindNative(reply.chat);
+        answer = reply.answer;
+      } else {
+        answer = await api<string>("writingAgent", {
+          provider: state.provider,
+          choice,
+          sources: input.sources,
+          consent: true,
+          text: input.request,
+          ...(run ? { project: run } : {}),
+        }).finally(() => {
+          if (state.provider === "custom") void refreshPacks().catch(() => {});
+        });
+      }
+    } finally {
+      if (run) {
+        monitor.current?.close();
+        monitor.current = null;
+        progressTo(undefined);
+        try {
+          const { fresh, conflicts, undo } = await p.finishAgent(run);
+          if (current(id))
+            patch(id, {
+              agentUndo: undo,
+              projectReport: [
+                fresh.length
+                  ? "已从磁盘刷新 " +
+                    fresh.map(fileName).slice(0, 3).join("、") +
+                    (fresh.length > 3 ? " 等 " + fresh.length + " 个文件" : "")
+                  : "",
+                conflicts.length
+                  ? "保留本机版本，请比较磁盘更改 · " +
+                    conflicts.map(fileName).slice(0, 3).join("、")
+                  : "",
+              ]
+                .filter(Boolean)
+                .join("。"),
+            });
+        } catch (e) {
+          if (current(id))
+            fail("项目助手可能已经写入文件，刷新失败，请核对磁盘。" + err(e));
+        }
+        if (cancelling.current && current(id)) {
+          patch(id, {
+            status: "cancelled",
+            answer: "已停止。停止前写入磁盘的文件仍会保留，请核对项目。",
+          });
+          stopped.current = id;
+          report("");
+        }
+      }
     }
     if (!current(id)) return;
-    const decoded = decodeAnswer(answer);
+    // Project tools have already run in the provider. Never interpret a
+    // command, edit or JSON example in its final prose as an Adatom action.
+    let decoded: Reply;
+    if (state.projectAgent) {
+      decoded = { message: answer, actions: [] };
+      if (state.uploads?.length && answer.includes("readAttachment")) {
+        try {
+          const v = decodeAnswer(answer);
+          if (
+            v.actions.length &&
+            v.actions.every((a) => a.op === "readAttachment")
+          )
+            decoded = v;
+        } catch {
+          /* Plain text response. */
+        }
+      }
+      if (!decoded.actions.length) {
+        patch(id, { answer: answer.trim(), status: "done", history: true });
+        report("");
+        return;
+      }
+    } else decoded = decodeAnswer(answer);
     if (decoded.actions.some((a) => a.op !== "term")) assertSurface();
     const reads = decoded.actions.flatMap((a) =>
       a.op === "readAttachment" ? [a] : [],
@@ -1066,10 +1228,30 @@ export function useAssistant(props: AssistantProps) {
     approve(undefined);
     report("");
   }
-  async function submit(override?: string) {
+  async function submit(override?: string, saveFirst = false) {
     const prompt = (override ?? question).trim();
     if (!prompt || busy || pending) return;
     fail("");
+    if (projectAgent && p.dirty.length) {
+      if (!saveFirst) {
+        fail("项目助手使用磁盘文件，请先保存，或点击「保存并发送」。");
+        return;
+      }
+      setCommitting(true);
+      try {
+        await p.save();
+        p.guard(p.key);
+      } catch (e) {
+        fail("没有发送。" + err(e));
+        return;
+      } finally {
+        setCommitting(false);
+      }
+    }
+    if (projectAgent && p.folder?.changed.length) {
+      fail("请先比较磁盘更改，核对后再发送。");
+      return;
+    }
     const id = ++last.current;
     const frame = capture();
     setItems((old) => [
@@ -1078,7 +1260,7 @@ export function useAssistant(props: AssistantProps) {
         .map((m) =>
           m.status === "review"
             ? m
-            : { ...m, frame: undefined, plan: undefined },
+            : { ...m, frame: undefined, plan: undefined, agentUndo: undefined },
         ),
       {
         id,
@@ -1103,6 +1285,7 @@ export function useAssistant(props: AssistantProps) {
         !reading &&
         scope !== "none" &&
         !reviewOnly &&
+        !projectAgent &&
         p.active &&
         !pins.includes(p.active) &&
         !context.some((c) => c.path === p.active)
@@ -1165,6 +1348,7 @@ export function useAssistant(props: AssistantProps) {
         frame,
         history,
         native: !!activeNative.current,
+        projectAgent: projectAgent ? folderIdentity : undefined,
         asked: [],
       };
       if (!reading) await collect(state, pins, p);
@@ -1205,6 +1389,13 @@ export function useAssistant(props: AssistantProps) {
     direct,
     confirmEach,
     chooseConfirmation,
+    access,
+    supportsAgent,
+    projectAgent,
+    chooseAccess,
+    progress,
+    decide: (key: string, allow: boolean) =>
+      monitor.current?.decide(key, allow),
     revoke,
     reviewAll,
     setReviewAll,

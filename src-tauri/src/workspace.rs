@@ -19,6 +19,7 @@ const BINARY: usize = 64 * 1024 * 1024;
 const MAX_ENTRIES: usize = 10_000;
 const BATCH: usize = 16 * 1024 * 1024;
 
+pub mod assistant;
 mod bookmark;
 mod files;
 use files::{Expected, stamp};
@@ -26,12 +27,28 @@ use files::{Expected, stamp};
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Request {
+    AgentStatus {
+        id: String,
+        run: String,
+    },
+    AgentDecision {
+        id: String,
+        run: String,
+        key: String,
+        allow: bool,
+    },
+    AgentCancel {
+        id: String,
+        run: String,
+    },
     Open,
     Resume {
         key: String,
     },
     List {
         id: String,
+        #[serde(default)]
+        versions: Vec<(String, String)>,
     },
     Expand {
         id: String,
@@ -89,6 +106,8 @@ pub struct Workspace {
     #[cfg(unix)]
     inode: (u64, u64),
     pub dirty: bool,
+    assistant: Option<std::sync::Arc<assistant::Control>>,
+    cancelled: Option<String>,
     lazy: bool,
     expanded: BTreeSet<String>,
 }
@@ -227,6 +246,8 @@ impl Workspace {
             id: uid(),
             root,
             dirty: false,
+            assistant: None,
+            cancelled: None,
             lazy: false,
             expanded: BTreeSet::new(),
             #[cfg(unix)]
@@ -374,7 +395,7 @@ impl Workspace {
             }
         }
         Ok(
-            json!({"id":self.id, "projectKey":bookmark::key(&self.root),"lazy":self.lazy, "title":self.root.file_name().unwrap_or_default().to_string_lossy(), "entries":entries, "limited":limited, "skipped":skipped}),
+            json!({"id":self.id, "projectKey":bookmark::key(&self.root),"agentKey":self.agent_key().ok(),"lazy":self.lazy, "title":self.root.file_name().unwrap_or_default().to_string_lossy(), "entries":entries, "limited":limited, "skipped":skipped}),
         )
     }
     fn compare(&self, name: &str) -> Result<Value> {
@@ -512,17 +533,30 @@ fn selected<'a>(guard: &'a Option<Workspace>, id: &str) -> Result<&'a Workspace>
         .filter(|v| v.id == id)
         .context("文件夹已切换，请重新打开文件")
 }
+fn idle<'a>(guard: &'a Option<Workspace>, id: &str) -> Result<&'a Workspace> {
+    let f = selected(guard, id)?;
+    ensure!(!f.running(), "请等待项目助手结束或先停止助手");
+    Ok(f)
+}
 pub fn binary(lib: &Library, id: &str, name: &str) -> Result<Vec<u8>> {
     selected(&*lock(lib)?, id)?.binary(name)
 }
 pub fn pending(lib: &Library) -> bool {
     lib.workspace
         .try_lock()
-        .map(|w| w.as_ref().is_some_and(|v| v.dirty))
+        .map(|w| w.as_ref().is_some_and(|v| v.dirty || v.running()))
         .unwrap_or(true)
 }
 pub fn run(lib: &Library, request: Request) -> Result<Value> {
     match request {
+        Request::AgentStatus { id, run } => assistant::status(lib, &id, &run),
+        Request::AgentDecision {
+            id,
+            run,
+            key,
+            allow,
+        } => assistant::answer(lib, &id, &run, &key, allow),
+        Request::AgentCancel { id, run } => assistant::cancel(lib, &id, run),
         Request::Open | Request::Resume { .. } => {
             let saved = bookmark::file(lib)?;
             let restoring = matches!(request, Request::Resume { .. });
@@ -561,7 +595,8 @@ pub fn run(lib: &Library, request: Request) -> Result<Value> {
             let mut listing = folder.initial()?;
             let mut guard = lock(lib)?;
             ensure!(
-                guard.is_none() || (!restoring && guard.as_ref().is_some_and(|v| !v.dirty)),
+                guard.is_none()
+                    || (!restoring && guard.as_ref().is_some_and(|v| !v.dirty && !v.running())),
                 "请先保存或关闭当前项目"
             );
             if !restoring && bookmark::save(&saved, &folder).is_err() {
@@ -570,7 +605,15 @@ pub fn run(lib: &Library, request: Request) -> Result<Value> {
             *guard = Some(folder);
             Ok(listing)
         }
-        Request::List { id } => selected(&*lock(lib)?, &id)?.list(),
+        Request::List { id, versions } => {
+            let guard = lock(lib)?;
+            let folder = selected(&guard, &id)?;
+            let mut listing = folder.list()?;
+            if !versions.is_empty() {
+                listing["drift"] = json!(folder.agent_drift(&versions)?);
+            }
+            Ok(listing)
+        }
         Request::Expand { id, path } => {
             let mut guard = lock(lib)?;
             selected(&guard, &id)?;
@@ -588,11 +631,11 @@ pub fn run(lib: &Library, request: Request) -> Result<Value> {
             path,
             name,
             expected,
-        } => selected(&*lock(lib)?, &id)?.rename(&path, &name, &expected),
+        } => idle(&*lock(lib)?, &id)?.rename(&path, &name, &expected),
         Request::Trash { id, path, expected } => {
-            selected(&*lock(lib)?, &id)?.trash(&path, &expected, files::recycle)
+            idle(&*lock(lib)?, &id)?.trash(&path, &expected, files::recycle)
         }
-        Request::Save { id, changes } => selected(&*lock(lib)?, &id)?.save(&changes),
+        Request::Save { id, changes } => idle(&*lock(lib)?, &id)?.save(&changes),
         Request::Dirty { id, dirty } => {
             let mut g = lock(lib)?;
             selected(&g, &id)?;
@@ -604,7 +647,7 @@ pub fn run(lib: &Library, request: Request) -> Result<Value> {
         Request::Close { id } => {
             let saved = bookmark::file(lib)?;
             let mut g = lock(lib)?;
-            selected(&g, &id)?;
+            idle(&g, &id)?;
             bookmark::forget(&saved)?;
             *g = None;
             Ok(Value::Null)

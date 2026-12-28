@@ -565,7 +565,9 @@ export function WritingAssistant(host: AssistantProps) {
         </button>
         <button
           title="新建对话"
-          disabled={ui.committing || ui.refreshing}
+          disabled={
+            ui.committing || ui.refreshing || (ui.busy && ui.projectAgent)
+          }
           onClick={() => show("clear")}
         >
           <Plus />
@@ -609,6 +611,39 @@ export function WritingAssistant(host: AssistantProps) {
                 </div>
               )}
               {m.answer && <MarkdownView text={m.answer} />}
+              {m.status === "planning" && !!ui.progress?.events.length && (
+                <details className="agentEvents">
+                  <summary>工具活动</summary>
+                  <ol>
+                    {ui.progress.events.map((event, i) => (
+                      <li key={i}>{event}</li>
+                    ))}
+                  </ol>
+                </details>
+              )}
+              {m.projectReport && (
+                <p className="agentResult">{m.projectReport}</p>
+              )}
+              {m.agentUndo &&
+                p.undo === m.agentUndo &&
+                !reading &&
+                !ui.busy && (
+                  <button
+                    className="plain"
+                    onClick={() => {
+                      try {
+                        p.undoLast();
+                        ui.fail(
+                          "已在编辑器恢复原文。请检查后保存，未撤销其他文件或终端操作。",
+                        );
+                      } catch (e) {
+                        ui.fail(err(e));
+                      }
+                    }}
+                  >
+                    <Undo2 /> 撤销已打开文件的修改
+                  </button>
+                )}
               {m.terms && host.dictionary && (
                 <TermProposal m={m} dict={host.dictionary} ui={ui} />
               )}
@@ -677,6 +712,46 @@ export function WritingAssistant(host: AssistantProps) {
       </div>
       <div className="composer">
         <ReviewStrip ui={ui} host={host} />
+        {ui.supportsAgent &&
+          ui.access === "ask" &&
+          ui.scope === "auto" &&
+          !ui.hasReview &&
+          !ui.busy &&
+          !ui.pending &&
+          !ui.missing && (
+            <section className="projectInvite" aria-label="项目助手权限">
+              <b>允许助手直接读写「{p.folder?.title}」？</b>
+              <p>
+                仅在熟悉的项目中启用。助手可查阅整个目录、改稿和运行命令，读到的内容可能发给所选模型。额外权限由您审批。
+              </p>
+              <div>
+                <button
+                  className="plain"
+                  onClick={() => ui.chooseAccess("limited")}
+                >
+                  仅附文本
+                </button>
+                <button
+                  className="primary"
+                  onClick={() => ui.chooseAccess("agent")}
+                >
+                  启用项目助手
+                </button>
+              </div>
+            </section>
+          )}
+        {ui.projectAgent && !ui.busy && !!p.dirty.length && (
+          <div className="projectSave">
+            <span>项目助手需要磁盘上的最新稿件。</span>
+            <button
+              className="plain"
+              disabled={pulling || !!ui.pending || !ui.question.trim()}
+              onClick={() => void ui.submit(undefined, true)}
+            >
+              保存并发送
+            </button>
+          </div>
+        )}
         {ui.problem && (
           <div className="chatError" role="status">
             <button aria-label="关闭助手提示" onClick={() => ui.fail("")}>
@@ -714,6 +789,22 @@ export function WritingAssistant(host: AssistantProps) {
         ) : null}
         <div className="composerFrame">
           <div className="contextChips">
+            {ui.supportsAgent && (ui.access !== "ask" || ui.busy) && (
+              <button
+                className={ui.projectAgent ? "agentChip" : ""}
+                title={
+                  ui.projectAgent
+                    ? "项目助手 · 直接读写「" +
+                      p.folder?.title +
+                      "」，使用客户端工具。点击切换权限。"
+                    : "仅附文本 · 点击切换权限"
+                }
+                onClick={() => show("settings")}
+              >
+                <ShieldCheck />
+                <span>{ui.projectAgent ? "项目助手 · 读写" : "仅附文本"}</span>
+              </button>
+            )}
             {reading?.paper &&
               (mayRead(reading.paper) ? (
                 <button title="修改阅读范围" onClick={() => show("context")}>
@@ -835,6 +926,7 @@ export function WritingAssistant(host: AssistantProps) {
             />
             <span className="spacer" />
             {ui.direct &&
+              !ui.projectAgent &&
               !ui.clips.length &&
               !ui.pins.length &&
               !ui.missing && (
@@ -850,7 +942,13 @@ export function WritingAssistant(host: AssistantProps) {
               <small>正在读取…</small>
             ) : ui.busy ? (
               <button
-                title={ui.committing ? "正在应用修改" : "停止接收并放弃执行"}
+                title={
+                  ui.committing
+                    ? "正在应用修改"
+                    : ui.projectAgent
+                      ? "停止项目助手，已写入的文件保留"
+                      : "停止接收并放弃执行"
+                }
                 disabled={ui.committing}
                 className="sendPrompt"
                 onClick={ui.stop}
@@ -872,6 +970,38 @@ export function WritingAssistant(host: AssistantProps) {
         </div>
       </div>
 
+      {host.visible && ui.progress?.approval && (
+        <Modal
+          key={ui.progress.approval.key}
+          title="项目助手申请权限"
+          close={() => void ui.decide(ui.progress!.approval!.key, false)}
+        >
+          <div className="formBody">
+            <b>
+              {providers[ui.provider]} · {p.folder?.title}
+            </b>
+            <p>
+              这项操作可能超出项目或访问网络。请检查实际命令、路径和参数，不确定时请拒绝。
+            </p>
+            <pre dir="ltr" className="outgoingRequest agentApproval">
+              {ui.progress.approval.detail}
+            </pre>
+          </div>
+          <footer>
+            <button
+              onClick={() => void ui.decide(ui.progress!.approval!.key, false)}
+            >
+              拒绝
+            </button>
+            <button
+              className="primary"
+              onClick={() => void ui.decide(ui.progress!.approval!.key, true)}
+            >
+              允许这一次
+            </button>
+          </footer>
+        </Modal>
+      )}
       {menu === "history" && <ChatHistory ui={ui} close={close} />}
       {menu === "clear" && (
         <Modal title="新建对话" close={close}>
@@ -959,12 +1089,17 @@ export function WritingAssistant(host: AssistantProps) {
             <label>
               随问题附上
               <select
+                disabled={ui.busy || !!ui.pending}
                 aria-label="自动上下文"
                 value={ui.scope}
                 onChange={(e) => ui.setScope(e.target.value as Scope)}
               >
                 {Object.entries(
-                  reading ? { auto: "选段或当前页", none: "不附原文" } : scopes,
+                  reading
+                    ? { auto: "选段或当前页", none: "不附原文" }
+                    : ui.supportsAgent && ui.access === "agent"
+                      ? { ...scopes, auto: "项目助手 · 直接读写" }
+                      : scopes,
                 ).map(([k, v]) => (
                   <option key={k} value={k}>
                     {v}
@@ -977,15 +1112,17 @@ export function WritingAssistant(host: AssistantProps) {
                 ? ui.scope === "none"
                   ? "不自动附上文献原文，手动附加的内容仍保留。"
                   : "优先附选段，未选择时附上当前 PDF 页，书目页附题名与摘要。仅本机文献不会发送。补读其他页需要另行确认。"
-                : ui.scope === "auto"
-                  ? "默认附上 TeX 文件名，以及选区或当前文本。表格取选中行，未选时取统计和样例。PDF 取当前页文字。补读其他章节须另行确认。"
-                  : ui.scope === "file"
-                    ? "附上当前文件，包括尚未保存的修改。"
-                    : ui.scope === "tabs"
-                      ? "最多附上十个已打开的文本标签，包括预览中的数据。"
-                      : ui.scope === "project"
-                        ? "发送当前文本和部分项目文件名。助手最多补读两轮，每次最多三个文本文件，每轮单独确认。"
-                        : "不自动附加文件。手动添加的附件仍会保留。"}{" "}
+                : ui.projectAgent
+                  ? "提供当前文件位置、选区和手动附件。助手可自行读取项目内其他内容。选择其他范围会暂停项目工具。"
+                  : ui.scope === "auto"
+                    ? "默认附上 TeX 文件名，以及选区或当前文本。表格取选中行，未选时取统计和样例。PDF 取当前页文字。补读其他章节须另行确认。"
+                    : ui.scope === "file"
+                      ? "附上当前文件，包括尚未保存的修改。"
+                      : ui.scope === "tabs"
+                        ? "最多附上十个已打开的文本标签，包括预览中的数据。"
+                        : ui.scope === "project"
+                          ? "发送当前文本和部分项目文件名。助手最多补读两轮，每次最多三个文本文件，每轮单独确认。"
+                          : "不自动附加文件。手动添加的附件仍会保留。"}{" "}
               对长文件只附上部分文字，优先包含光标附近。
             </p>
             <p>
@@ -995,17 +1132,20 @@ export function WritingAssistant(host: AssistantProps) {
                   ? "原生会话可使用此前的记录。「不附文件」只限制本轮新增资料。若要隔离历史，请新建临时对话。"
                   : "可在聊天设置中关闭历史，或在历史对话中删除已保存的问答。文件和聊天不会在后台自动发送。"}
             </p>
-            {active && p.get(p.active) !== undefined && p.editable && (
-              <details>
-                <summary>当前内容 · {current}</summary>
-                <pre>
-                  {(implicit
-                    ? p.text.slice(host.cursor!.from, host.cursor!.to)
-                    : p.text
-                  ).slice(0, 12000)}
-                </pre>
-              </details>
-            )}
+            {active &&
+              (!ui.projectAgent || implicit) &&
+              p.get(p.active) !== undefined &&
+              p.editable && (
+                <details>
+                  <summary>当前内容 · {current}</summary>
+                  <pre>
+                    {(implicit
+                      ? p.text.slice(host.cursor!.from, host.cursor!.to)
+                      : p.text
+                    ).slice(0, 12000)}
+                  </pre>
+                </details>
+              )}
             {ui.clips.map((c, i) => (
               <details key={i}>
                 <summary>
@@ -1049,6 +1189,50 @@ export function WritingAssistant(host: AssistantProps) {
               disabled={ui.busy || !!ui.pending}
               refresh
             />
+            {ui.supportsAgent && (
+              <section className="agentSettings">
+                <label>
+                  「{p.folder?.title}」的写作权限
+                  <select
+                    aria-label="项目助手权限"
+                    value={ui.access === "agent" ? "agent" : "limited"}
+                    disabled={ui.busy || !!ui.pending || ui.hasReview}
+                    onChange={(e) =>
+                      ui.chooseAccess(
+                        e.target.value === "agent" ? "agent" : "limited",
+                      )
+                    }
+                  >
+                    <option value="limited">仅附文本 · 在编辑器审阅</option>
+                    <option value="agent">项目助手 · 直接读写与终端</option>
+                  </select>
+                </label>
+                <small>
+                  只在本机记住此文件夹，对 Codex、Claude Code 和 Antigravity
+                  生效。请只信任熟悉的项目。项目助手可自行读取折叠目录、查找
+                  AGENTS.md、运行命令并直接保存修改。工具看到的内容可能发往当前模型。各客户端的沙箱与审批策略不同，工作目录不等于整机读取隔离。
+                </small>
+                {ui.access === "agent" && !ui.projectAgent && (
+                  <div>
+                    {ui.hasReview ||
+                    ui.clips.some(
+                      (clip) => clip.selectionOnly && !clip.localFile,
+                    ) ? (
+                      <p>
+                        本次仅附文本。请先处理待审修改或移除限定选区的附件。
+                      </p>
+                    ) : (
+                      <button
+                        disabled={ui.busy || !!ui.pending}
+                        onClick={() => ui.chooseAccess("agent")}
+                      >
+                        恢复项目助手并跟随编辑器
+                      </button>
+                    )}
+                  </div>
+                )}
+              </section>
+            )}
             {ui.native ? (
               <small className="syncHint">
                 正在使用 {nativeNames[ui.native.provider]}{" "}
@@ -1128,12 +1312,21 @@ export function WritingAssistant(host: AssistantProps) {
               <input
                 type="checkbox"
                 checked={
-                  !!ui.native || ui.provider === "custom" || ui.reviewAll
+                  !ui.projectAgent &&
+                  (!!ui.native || ui.provider === "custom" || ui.reviewAll)
                 }
-                disabled={ui.busy || !!ui.native || ui.provider === "custom"}
+                disabled={
+                  ui.busy ||
+                  !!ui.pending ||
+                  !!ui.native ||
+                  ui.provider === "custom" ||
+                  ui.projectAgent
+                }
                 onChange={(e) => ui.setReviewAll(e.target.checked)}
               />
-              小改动也先看对照
+              {ui.projectAgent
+                ? "切回「仅附文本」可启用修改对照"
+                : "小改动也先看对照"}
             </label>
             {!ui.native && (
               <label className="check">
@@ -1164,13 +1357,17 @@ export function WritingAssistant(host: AssistantProps) {
                 : ui.provider === "agy"
                   ? "使用 Antigravity CLI 的 Google 登录。只会选择 Gemini，无法确认时停止。"
                   : ui.provider === "claude"
-                    ? "使用 Claude Code 的 Claude 订阅。禁用工具与 MCP，不保存 CLI 会话。"
+                    ? ui.projectAgent
+                      ? "使用 Claude 订阅和受限项目工具，不保存 CLI 会话。"
+                      : "使用 Claude Code 的 Claude 订阅。禁用工具与 MCP，不保存 CLI 会话。"
                     : "使用 Codex CLI 的 ChatGPT 账号登录。检测到 API 密钥登录时停止。"}
             </p>
             <p>
-              {ui.native
-                ? "原生会话在独立目录续接，使用客户端已有上下文。历史文件路径可能已过期。"
-                : "每轮独立请求，重复附上的内容可能再次计入用量。命令行工具在临时目录运行。"}
+              {ui.projectAgent
+                ? "命令行工具在所选项目目录运行。普通会话每轮独立调用，原生会话使用客户端历史。"
+                : ui.native
+                  ? "原生会话在独立目录续接，使用客户端已有上下文。历史文件路径可能已过期。"
+                  : "每轮独立请求，重复附上的内容可能再次计入用量。命令行工具在临时目录运行。"}
               请核对外发内容和账号额度。
             </p>
             {ui.provider === "agy" && host.tools?.agyScoped && (
@@ -1226,10 +1423,14 @@ export function WritingAssistant(host: AssistantProps) {
                 ? ui.scope === "none"
                   ? "不附原文"
                   : "选段或当前页"
-                : scopes[ui.scope]}
+                : ui.projectAgent
+                  ? "项目助手"
+                  : scopes[ui.scope]}
             </button>
             <small>
-              助手可在应用内导航和修改稿件。多处修改、增建文件、数值或引用变化会先显示对照。普通写作对话默认按上方范围直接发送，可在聊天设置中改为逐次确认。手动加入的本机文件仅本轮可读。文献、项目补读、原生会话和自定义模型仍需核对。
+              {ui.projectAgent
+                ? "当前助手可直接落盘，停止不会回滚已写入的改动。请保留原始数据的独立备份。"
+                : "助手可在应用内导航和修改稿件。多处修改、增建文件、数值或引用变化会先显示对照。普通写作对话默认按上方范围直接发送，可在聊天设置中改为逐次确认。手动加入的本机文件仅本轮可读。文献、项目补读、原生会话和自定义模型仍需核对。"}
             </small>
             {ui.problem && <p>{ui.problem}</p>}
           </div>
@@ -1255,9 +1456,11 @@ export function WritingAssistant(host: AssistantProps) {
                 : "仅在发送时调用所选服务，可能计入账号用量。"}
               {reading
                 ? "阅读时不会附加后台稿件。术语在您确认后才会写入本机。"
-                : ui.reviewAll || ui.native || ui.provider === "custom"
-                  ? "编辑前会显示对照。"
-                  : "助手可按要求直接执行可撤销的 TeX 小改动，较大修改先显示对照。"}
+                : ui.pending.state.projectAgent
+                  ? "将把项目目录交给当前客户端。它能在磁盘上读写并运行命令。下方仅显示初始请求，不包含随后通过工具读取的文件。"
+                  : ui.reviewAll || ui.native || ui.provider === "custom"
+                    ? "编辑前会显示对照。"
+                    : "助手可按要求直接执行可撤销的 TeX 小改动，较大修改先显示对照。"}
               {!reading && p.data && !p.folder
                 ? "库内稿件按原设置自动保存。"
                 : ""}
@@ -1287,9 +1490,11 @@ export function WritingAssistant(host: AssistantProps) {
                   checked={remember}
                   onChange={(e) => setRemember(e.target.checked)}
                 />
-                {ui.pending.state.scope === "none"
-                  ? "本次对话直接发送问题和已启用的历史"
-                  : "本次对话直接发送问题、启用的历史和待审建议、TeX 文件名和当前 TeX 选区或正文"}
+                {ui.pending.state.projectAgent
+                  ? "本次对话直接发送项目助手请求"
+                  : ui.pending.state.scope === "none"
+                    ? "本次对话直接发送问题和已启用的历史"
+                    : "本次对话直接发送问题、启用的历史和待审建议、TeX 文件名和当前 TeX 选区或正文"}
                 。附件、研究数据与补读另行确认。
               </label>
             )}

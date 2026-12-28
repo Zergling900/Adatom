@@ -87,6 +87,7 @@ try {
         "hits",
         "editor",
         "project",
+        "project-access",
         "file-menu",
         "file-delete",
         "selection",

@@ -14,6 +14,7 @@ export type Listing = {
   id: string;
   title: string;
   projectKey?: string;
+  agentKey?: string | null;
   resumeUnavailable?: boolean;
   lazy?: boolean;
   entries: Entry[];

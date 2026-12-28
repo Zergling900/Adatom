@@ -1199,3 +1199,113 @@ test("a raw binary header is previewed and cannot be confused with decoded text"
     "01 00 03",
   );
 });
+
+test.each(["允许这一次", "拒绝", "关闭对话框"])(
+  "writing sidebar asks about a real tool event, then refreshes the editor · %s",
+  async (decision) => {
+    const { send, click } = fixture(false);
+    const core = invoke.getMockImplementation()!;
+    const identity = "2".repeat(64);
+    let text = "Original text",
+      run = "",
+      question = true;
+    let done!: (v: string) => void;
+    const answer = new Promise<string>((resolve) => {
+      done = resolve;
+    });
+    const choice = vi.fn();
+    const requestText = "Test terminal request · check-for-writing";
+    invoke.mockImplementation(async (cmd, { action }) => {
+      if (action.op === "writingAgent") {
+        expect(action.project.identity).toEqual(identity);
+        expect(action.project.active).toEqual("main.tex");
+        expect(action.project.versions).toEqual([
+          ["main.tex", "Original text"],
+        ]);
+        run = action.project.run;
+        return answer;
+      }
+      if (action.op !== "workspace") return core(cmd, { action });
+      const r = action.request;
+      switch (r.kind) {
+        case "open":
+        case "list":
+          return {
+            id: "folder",
+            title: "Manuscript",
+            agentKey: identity,
+            entries: [
+              {
+                path: "main.tex",
+                kind: "text",
+                stamp: text,
+                size: text.length,
+              },
+            ],
+            limited: false,
+            skipped: 0,
+          };
+        case "compare":
+        case "read":
+          return { text, size: text.length, etag: text, truncated: false };
+        case "dirty":
+          return;
+        case "agentStatus":
+          return run && question
+            ? {
+                phase: "使用终端",
+                events: ["使用终端"],
+                approval: { key: "once", detail: requestText },
+              }
+            : null;
+        case "agentDecision":
+          choice(r);
+          question = false;
+          if (r.allow) text = "Edited directly";
+          done(r.allow ? "Edit complete" : "Operation declined");
+          return null;
+        default:
+          throw Error("Unexpected workspace request: " + r.kind);
+      }
+    });
+    await click("打开项目");
+    await click("启用项目助手");
+    await send("请检查并修改 main.tex");
+    const dialog = await screen.findByRole("dialog", {
+      name: "项目助手申请权限",
+    });
+    expect(dialog.textContent).toContain(requestText);
+    expect(run).toMatch(/^[a-f\d-]{36}$/i);
+    expect(choice).not.toHaveBeenCalled();
+    await click(decision);
+    const allow = decision === "允许这一次";
+    await screen.findByText(allow ? "Edit complete" : "Operation declined");
+    expect(
+      screen.queryByRole("dialog", { name: "项目助手申请权限" }),
+    ).toBeNull();
+    expect(choice).toHaveBeenCalledExactlyOnceWith({
+      kind: "agentDecision",
+      id: "folder",
+      run,
+      key: "once",
+      allow,
+    });
+    expect(document.querySelector(".cm-content")?.textContent).toContain(
+      allow ? "Edited directly" : "Original text",
+    );
+    expect(JSON.stringify(localStorage)).not.toContain(requestText);
+    expect(JSON.stringify(localStorage)).not.toContain(run);
+    expect(localStorage.getItem(localKey("assistant-access/" + identity))).toBe(
+      "agent",
+    );
+    if (allow) {
+      await click("撤销已打开文件的修改");
+      await waitFor(() =>
+        expect(document.querySelector(".cm-content")?.textContent).toContain(
+          "Original text",
+        ),
+      );
+      expect(text).toEqual("Edited directly");
+    }
+  },
+);

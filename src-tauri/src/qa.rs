@@ -45,6 +45,7 @@ pub async fn snapshot(app: &tauri::AppHandle, name: &str) -> Reply<()> {
             | "hits"
             | "editor"
             | "project"
+            | "project-access"
             | "file-menu"
             | "file-delete"
             | "selection"

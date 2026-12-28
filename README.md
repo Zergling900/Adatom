@@ -18,7 +18,7 @@
 
 **关闭窗口后，Adatom 仍在后台运行。** 左键点击 Windows 任务栏右侧或 Mac 菜单栏的图标可回到原窗口，右键打开菜单，选「退出 Adatom」才会结束应用。Mac 也可以用 ⌘Q。再次启动同一工作区会唤醒原窗口。在「文献库设置」中点「检查更新」。[了解关闭和重开的行为](docs/USER_GUIDE.md#关闭窗口重新打开和检查更新)。
 
-**当前源码 0.9.6**（Mac 构建 18）。新增 PDF 连续滚动、项目与聊天恢复、[本机文件附件](docs/PROJECT_WORKSPACE.md#在对话中附加本机文件)和 LaTeX 公式悬停预览。本次仅更新源码，公开下载以[最新发行版](https://github.com/Zergling900/Adatom/releases/latest)的 **Assets** 为准。GitHub 的 *Source code* 压缩包供自行编译。
+**当前源码 0.9.7**（Mac 构建 19）。在「写作 → 打开项目」选择论文文件夹，再点侧栏的「启用项目助手」，即可让 Codex、Claude Code 或 Antigravity 查阅原稿、读取分层规则并直接改稿。只想看修改建议时选「仅附文本」。请先了解[工具与命令审批](docs/PROJECT_AGENT.md)。另支持 PDF 连续滚动、项目与聊天恢复、[本机文件附件](docs/PROJECT_WORKSPACE.md#在对话中附加本机文件)和 LaTeX 公式悬停预览。本次仅更新源码，公开下载以[最新发行版](https://github.com/Zergling900/Adatom/releases/latest)的 **Assets** 为准。GitHub 的 *Source code* 压缩包供自行编译。
 
 | 电脑 | 选择的文件 | 使用方式 |
 | --- | --- | --- |
@@ -62,6 +62,7 @@
 
 - 自行构建的 macOS 应用位于 `target/release/bundle/macos/Adatom.app`，文献独立存放在用户应用数据目录。应用首次打开已存在的库时不会重新复制 Zotero。
 - 在阅读器点右侧“AI”，或在阅读和写作时按 `⌘I` / `Ctrl+I`。同一对话可以往返于文献和稿件。点时钟图标可在本机搜索或切换[历史对话](docs/PROJECT_WORKSPACE.md)。
+- 检查项目助手权限时，看输入框上方的标签。项目工具可以直接改磁盘文件、运行命令，并可能把读到的内容发给所选模型。启用前请选好目录并备份。文献阅读和自定义 API 不获得项目工具。
 - 长期写一篇文章时，点时钟，在那段对话旁勾选“同步”。在每台[已配对设备](docs/USER_GUIDE.md)的“可选同步”里开启“手动选中的对话”。只是问一页论文，点“＋ → 临时对话”，这次问答不会写进历史。
 - 在文献、项目 PDF 和排版预览中可以[划词查译](docs/TRANSLATION.md)。内置 32 条材料学示例词，个人词典支持在对话里补充。支持的 Mac 可使用已安装的系统语言。Google 翻译按需配置、手动发送。
 - 从空库开始可拖入 PDF，或在“添加文献”里选择引用文件和本机 Zotero。首次使用见 [使用指南](docs/USER_GUIDE.md)。

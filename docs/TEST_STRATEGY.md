@@ -1,5 +1,18 @@
 # 可复现测试
 
+## 项目助手
+
+1. 默认测试不付费。`scripts/dev npm run check` 覆盖目录身份、指纹、并发写保护、单次审批键、错误线程、原生协议样本和切回受限范围。侧栏测试模拟真实的 IPC 顺序，核对许可、拒绝、关闭弹窗、磁盘刷新、撤销、手动输入和停止。普通模式继续验证未授权的工具请求会停止。
+2. 运行独立桌面验收，核对「启用项目助手」和设置中的降权选项。QA 进程拒绝真的项目请求。Mac 完整验收会在本地输出 `project.png`、`project-access.png`，不要提交截图。
+3. 只有经使用者授权，才在已登录的 Mac 上单独做真实测试。此检查会消耗订阅额度。项目临时生成，包含两个不同目录中的 `AGENTS.md`、中文稿和英文稿，三个校验值均随机产生。提问不带校验值。逐一把下方的 `codex` 换成 `claude` 或 `agy`，测试会检查目标稿及中文稿原件。
+
+```sh
+ADATOM_PROJECT_LIVE=synthetic ADATOM_PROJECT_PROVIDER=codex \
+  scripts/dev cargo test --locked -p adatom workspace::assistant::tests::live_project -- --ignored --exact --nocapture
+```
+
+在上述命令前另加环境变量 `ADATOM_PROJECT_COMMAND=count`，将同时检查是否观察到终端类别的工具事件，并核对模型报告的文件字节数。模型选择在单项测试内，按当前可用的低用量模型维护。出现申请时，检查完整操作和工作目录，只在临时项目内允许预期的只读检查或目标稿编辑。非交互终端、未确认或没有可核对内容的请求默认拒绝。不要设置通用自动批准。测试加固不替代操作系统沙箱。原生会话的读写检查另行进行，避免接入真实私人对话。
+
 ## 阅读写作和附件
 
 1. 运行 `scripts/dev npm run check`。用合成数据检查选中目录身份、UTF-8 和 UTF-16 跨段、Office 文档限制、历史隔离、直接发送及过期附件地址。分页几何测试使用一万页的模型。

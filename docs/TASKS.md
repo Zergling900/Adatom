@@ -1,5 +1,14 @@
 # 任务与验证对应表
 
+## 0.9.7 项目级写作
+
+| 任务 | 对应检查 |
+| --- | --- |
+| 目录授权、主文件与分层规则、同一时间只处理一轮、磁盘版本 | `workspace::assistant::tests` |
+| 三家客户端的单次权限、拒绝、会话隔离和权限核对 | `agents::project::tests`、`tests/chat.spec.tsx` |
+| 直接写入、冲突、停止后刷新与有限撤销、退回仅附文本 | `tests/project.spec.tsx`、`tests/chat.spec.tsx` |
+| 首次提示、设置、重开和文献库切换 | `src/qaInteractions.ts`、独立桌面测试 |
+
 ## 0.9.6 阅读和连续工作
 
 | 任务 | 对应检查 |

@@ -67,6 +67,7 @@ pub enum Request {
         sources: Vec<Source>,
         text: String,
         consent: bool,
+        project: Option<Box<crate::workspace::assistant::Selection>>,
     },
 }
 
@@ -328,6 +329,7 @@ pub fn handle(lib: &crate::Library, request: Request) -> Result<Value> {
             sources,
             text,
             consent,
+            project,
         } => {
             ensure!(consent, "未确认向原生会话发送");
             if provider == Origin::AgyDesktop && id.is_some() {
@@ -365,12 +367,14 @@ pub fn handle(lib: &crate::Library, request: Request) -> Result<Value> {
                 title,
                 guard,
             };
-            return Ok(serde_json::from_str(&run(
+            let lease = crate::workspace::assistant::start(lib, project.map(|p| *p))?;
+            return Ok(serde_json::from_str(&super::run_project(
                 provider.engine(),
                 Some(text),
                 true,
                 choice,
                 mode,
+                lease,
             )?)?);
         }
     };
@@ -598,7 +602,7 @@ impl Transcript {
 // Only decode known display fields. Never replay instructions, attachments,
 // patches, client requests or structured actions from the provider's archive.
 fn task_text(text: &str) -> Option<String> {
-    if text.contains("Reply as JSON")
+    if (text.contains("Reply as JSON") || text.contains("Adatom project agent"))
         && let Some((_, payload)) = text.rsplit_once("\n\n")
         && let Ok(data) = serde_json::from_str::<Value>(payload)
         && data["evidence"].is_array()
@@ -670,6 +674,7 @@ mod tests {
                 root: &std::env::temp_dir(),
                 text,
                 disposable: &disposable,
+                project: None,
             },
             raw.as_bytes(),
             &mut sent,

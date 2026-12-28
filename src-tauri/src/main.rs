@@ -111,6 +111,7 @@ enum Action {
         sources: Vec<agents::Source>,
         text: Option<String>,
         consent: bool,
+        project: Option<workspace::assistant::Selection>,
     },
     Typeset {
         project: writing::Project,
@@ -490,6 +491,7 @@ impl Library {
                 sources,
                 text,
                 consent,
+                project,
             } => {
                 #[cfg(feature = "qa-runner")]
                 if text.is_some() {
@@ -497,6 +499,20 @@ impl Library {
                 }
                 if !sources.is_empty() {
                     agents::check_sources(&*self.lock()?, &sources)?;
+                }
+                if project.is_some() {
+                    ensure!(
+                        consent && text.is_some() && provider != agents::Provider::Custom,
+                        "仅限明确发送的订阅助手请求"
+                    );
+                    let lease =
+                        workspace::assistant::start(self, project)?.context("未取得项目授权")?;
+                    return Ok(json!(agents::project_request(
+                        provider,
+                        text.context("缺少问题")?,
+                        choice,
+                        lease
+                    )?));
                 }
                 Ok(json!(agents::request(provider, text, consent, choice)?))
             }
@@ -817,6 +833,10 @@ async fn diagnostic(app: tauri::AppHandle, message: String) -> Reply<String> {
     }
     let phase =
         std::env::var("ADATOM_DIAGNOSTIC").map_err(|_| "diagnostics disabled".to_string())?;
+    #[cfg(all(debug_assertions, feature = "qa-runner"))]
+    if phase == "restart" && message == "focus synthetic editor" {
+        instance::show(&app);
+    }
     #[cfg(all(debug_assertions, feature = "qa-views", target_os = "macos"))]
     if phase == "restart" && message.starts_with("capture ") {
         qa::snapshot(&app, &message[8..]).await?;

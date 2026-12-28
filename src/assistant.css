@@ -661,3 +661,69 @@
 .fileNotice {
   margin: 5px 10px;
 }
+.projectInvite,
+.projectSave {
+  font-size: 12px;
+  line-height: 1.55;
+  padding: 9px 11px;
+  background: var(--tint);
+  color: var(--ink);
+  border-radius: 9px;
+  overflow-wrap: anywhere;
+  overflow: auto;
+}
+.projectInvite p {
+  margin: 4px 0 7px;
+  color: var(--muted);
+}
+.projectInvite div,
+.projectSave {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.projectSave {
+  justify-content: space-between;
+}
+.projectInvite button,
+.projectSave button {
+  padding: 5px 8px;
+}
+.agentEvents,
+.agentResult {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.agentEvents ol {
+  margin: 3px 0;
+  padding-left: 22px;
+}
+.agentEvents summary {
+  cursor: pointer;
+}
+.contextChips .agentChip {
+  background: var(--tint);
+  color: var(--brand);
+}
+.agentSettings {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.agentSettings small {
+  line-height: 1.6;
+  color: var(--muted);
+}
+.agentApproval {
+  max-height: 48vh;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: auto;
+  user-select: text;
+  unicode-bidi: isolate;
+}

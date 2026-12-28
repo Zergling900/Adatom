@@ -25,7 +25,7 @@ pub(super) fn file(lib: &Library) -> Result<PathBuf> {
         .base
         .join(format!("recent-project-{}.json", digest(device.as_bytes()))))
 }
-fn identity(root: &Path) -> Result<String> {
+pub(super) fn identity(root: &Path) -> Result<String> {
     let meta = fs::symlink_metadata(root)?;
     ensure!(meta.is_dir() && super::ordinary(&meta), "原目录已变更");
     #[cfg(unix)]

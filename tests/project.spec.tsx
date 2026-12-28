@@ -24,7 +24,7 @@ function defer() {
   const promise = new Promise<void>((done) => (resolve = done));
   return { promise, resolve };
 }
-function setup(empty = false) {
+function setup(empty = false, agentKey?: string) {
   const files = new Map([
     ["main.tex", "\\section{First}\nHello\n\\section{Second}\nWorld\n"],
     ["other.tex", "text from second file"],
@@ -33,6 +33,7 @@ function setup(empty = false) {
   const listing = () => ({
     id: "work",
     title: "Study",
+    agentKey,
     entries: [...files].map(([path, text]) => ({
       path,
       kind: path.endsWith(".csv") ? "data" : "text",
@@ -69,6 +70,9 @@ function setup(empty = false) {
     if (action.op !== "workspace") throw Error("unexpected " + action.op);
     const r = action.request;
     switch (r.kind) {
+      case "agentStatus":
+      case "agentCancel":
+        return null;
       case "list":
       case "open":
         return listing();
@@ -982,4 +986,177 @@ test("discussing a proposed file after a table selection cannot attach the hidde
   expect(second.evidence).toEqual([]);
   expect(JSON.stringify(second)).not.toContain("3,4");
   expect(second.active).toBeUndefined();
+});
+
+function setupAgent() {
+  setConfirmOrdinary(false);
+  return setup(false, "a".repeat(64));
+}
+test("IDE access is per-folder, has no availableFiles restriction, and never replays final JSON", async () => {
+  const s = setupAgent(),
+    r = s.result;
+  await s.open();
+  expect(r.current.chat.projectAgent).toBe(false);
+  act(() => r.current.chat.chooseAccess("agent"));
+  expect(r.current.chat.projectAgent).toBe(true);
+  const reply = JSON.stringify({
+    message: "Example",
+    actions: [
+      {
+        op: "replace",
+        path: "main.tex",
+        old: "Hello",
+        text: "not a second edit",
+      },
+    ],
+  });
+  s.output.push(reply);
+  await s.submit("Compare the sibling draft");
+  const call = invoke.mock.calls.find(
+    ([, v]) => v.action.op === "writingAgent",
+  )?.[1].action;
+  expect(call.project).toMatchObject({
+    id: "work",
+    active: "main.tex",
+    entry: "main.tex",
+    identity: "a".repeat(64),
+  });
+  expect(call.text).toContain("AGENTS.md");
+  expect(call.text).not.toContain('"availableFiles"');
+  expect(call.text).not.toContain("No shell");
+  expect(call.text).not.toContain("Hello");
+  expect(r.current.chat.items[0].answer).toBe(reply);
+  expect(r.current.p.text).toContain("Hello");
+  expect(r.current.p.dirty).toEqual([]);
+  expect(r.current.chat.hasReview).toBe(false);
+  expect(JSON.stringify(localStorage)).not.toContain(call.project.run);
+  act(() => r.current.chat.setScope("none"));
+  expect(r.current.chat.projectAgent).toBe(false);
+  s.output.push("ok");
+  await s.submit("Question only");
+  expect(
+    invoke.mock.calls
+      .filter(([, v]) => v.action.op === "writingAgent")
+      .at(-1)?.[1].action.project,
+  ).toBeUndefined();
+  act(() => r.current.chat.setScope("auto"));
+  act(() => r.current.chat.chooseAccess("limited"));
+  expect(r.current.chat.projectAgent).toBe(false);
+  expect(
+    localStorage.getItem(localKey("assistant-access/" + "a".repeat(64))),
+  ).toBe("limited");
+});
+test("reload changes and new files after direct edits and offer a bounded undo of loaded files", async () => {
+  const s = setupAgent(),
+    r = s.result;
+  await s.open();
+  act(() => r.current.chat.chooseAccess("agent"));
+  const writing = defer();
+  s.gates.model = writing.promise;
+  s.output.push("Done");
+  const before = s.files.get("main.tex");
+  let completed!: Promise<void>;
+  act(() => {
+    completed = r.current.chat.submit("Edit in place");
+  });
+  await waitFor(() => expect(s.inputs).toHaveLength(1));
+  expect(r.current.p.busy).toBe(true);
+  await expect(r.current.p.save()).rejects.toThrow();
+  s.files.set("main.tex", "Edited directly\n");
+  s.files.set("created.tex", "Another\n");
+  await act(async () => {
+    writing.resolve();
+    await completed;
+  });
+  expect(r.current.p.busy).toBe(false);
+  expect(r.current.p.text).toBe("Edited directly\n");
+  expect(r.current.p.selected?.stamp).toBe("Edited directly\n");
+  expect(r.current.p.entries.some((e) => e.path === "created.tex")).toBe(true);
+  expect(r.current.p.dirty).toEqual([]);
+  expect(r.current.p.folder?.changed).toEqual([]);
+  expect(r.current.chat.items[0].agentUndo?.edits).toHaveLength(1);
+  expect(s.writes).toEqual([]);
+  act(() => r.current.p.undoLast());
+  expect(r.current.p.text).toBe(before);
+  expect(r.current.p.dirty).toEqual(["main.tex"]);
+  expect(s.files.get("main.tex")).toBe("Edited directly\n");
+  expect(s.files.get("created.tex")).toBe("Another\n");
+});
+test("dirty buffers need explicit save, and new typing during a project run survives a conflicting disk edit", async () => {
+  const s = setupAgent(),
+    r = s.result;
+  await s.open();
+  act(() => {
+    r.current.chat.chooseAccess("agent");
+    r.current.p.edit("main.tex", "user draft");
+  });
+  await s.submit("Check");
+  expect(s.inputs).toEqual([]);
+  expect(r.current.chat.problem).toContain("保存并发送");
+  const gate = defer();
+  s.gates.model = gate.promise;
+  let completed!: Promise<void>;
+  act(() => {
+    completed = r.current.chat.submit("Check", true);
+  });
+  await waitFor(() => expect(s.inputs).toHaveLength(1));
+  expect(s.files.get("main.tex")).toBe("user draft");
+  act(() => r.current.p.edit("main.tex", "new typing"));
+  s.files.set("main.tex", "agent update");
+  await act(async () => {
+    gate.resolve();
+    await completed;
+  });
+  expect(r.current.p.text).toBe("new typing");
+  expect(r.current.p.folder?.changed).toEqual(["main.tex"]);
+  expect(r.current.chat.items[0].projectReport).toContain("保留本机版本");
+  expect(r.current.p.dirty).toEqual(["main.tex"]);
+  expect(r.current.p.undo).toBeUndefined();
+  await s.submit("Continue");
+  expect(s.inputs).toHaveLength(1);
+});
+test("a stopped project call actually cancels the child and rescans completed disk edits", async () => {
+  const s = setupAgent(),
+    r = s.result;
+  await s.open();
+  act(() => r.current.chat.chooseAccess("agent"));
+  const gate = defer();
+  s.gates.model = gate.promise;
+  let completed!: Promise<void>;
+  act(() => {
+    completed = r.current.chat.submit("Edit");
+  });
+  await waitFor(() => expect(s.inputs).toHaveLength(1));
+  s.files.set("main.tex", "already on disk");
+  act(() => r.current.chat.stop());
+  const cancelled = invoke.mock.calls.find(
+    ([, v]) => v.action.request?.kind === "agentCancel",
+  );
+  expect(cancelled?.[1].action.request.run).toBe(
+    invoke.mock.calls.find(([, v]) => v.action.op === "writingAgent")?.[1]
+      .action.project.run,
+  );
+  await act(async () => {
+    gate.resolve();
+    await completed;
+  });
+  expect(r.current.p.text).toBe("already on disk");
+  expect(r.current.chat.items[0].status).toBe("cancelled");
+  expect(r.current.chat.busy).toBe(false);
+  expect(r.current.p.busy).toBe(false);
+});
+test("project mode never carries into a custom API, and a pre-send preview can be declined", async () => {
+  const s = setup(false, "b".repeat(64)),
+    r = s.result;
+  await s.open();
+  act(() => r.current.chat.chooseAccess("agent"));
+  await s.submit("Review");
+  expect(r.current.chat.pending?.state.projectAgent).toBeDefined();
+  expect(s.inputs).toHaveLength(0);
+  act(() => r.current.chat.decline());
+  act(() => r.current.chat.select("custom"));
+  expect(r.current.chat.supportsAgent).toBe(false);
+  expect(r.current.chat.projectAgent).toBe(false);
+  await s.submit("Custom");
+  expect(r.current.chat.pending?.state.projectAgent).toBeUndefined();
 });

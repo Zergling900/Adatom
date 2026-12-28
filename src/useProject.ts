@@ -6,6 +6,7 @@ import {
   validTabs,
 } from "./writerPosition";
 import { localKey } from "./localKeys";
+import type { ProjectRun } from "./projectAgent";
 import { invoke } from "@tauri-apps/api/core";
 import { api, err, type Article, type Manuscript } from "./model";
 import { type useManuscript } from "./useManuscript";
@@ -125,6 +126,7 @@ export function useProject(
   const previews = useRef(new PreviewCache()).current;
   const reads = useRef(new Map<string, Promise<Content>>());
   const listingRequest = useRef(0);
+  const reconciling = useRef(false);
   const visibleExcerpt = useRef<
     { path: string; read: () => Promise<Attachment> } | undefined
   >(undefined);
@@ -749,13 +751,21 @@ export function useProject(
       /* Only a local hint for a manually reopened project. */
     }
   }, [folder?.projectKey, folder?.engine, entry, folder?.entries]);
-  async function refresh(justSaved: string[] = [], dir?: string) {
+  async function refresh(
+    justSaved: string[] = [],
+    dir?: string,
+    versions?: ProjectRun["versions"],
+  ) {
+    if (reconciling.current && !versions) return;
     const f = live.current.folder;
     if (!f) return;
     const serial = ++listingRequest.current;
-    const listing = dir
+    const { drift = [], ...listing }: Listing & { drift?: string[] } = dir
       ? await disk<Listing>("expand", { id: f.id, path: dir })
-      : await disk<Listing>("list", { id: f.id });
+      : await disk<Listing>("list", {
+          id: f.id,
+          ...(versions ? { versions } : {}),
+        });
     guard(f.id);
     if (serial !== listingRequest.current) return;
     const w = live.current,
@@ -766,6 +776,7 @@ export function useProject(
     const changed = new Set(
       now.changed.filter((p) => now.buffers[p] && !justSaved.includes(p)),
     );
+    for (const path of drift) if (now.buffers[path]) changed.add(path);
     for (const [path, b] of Object.entries(now.buffers)) {
       if (justSaved.includes(path)) continue;
       const was = before.get(path),
@@ -894,6 +905,110 @@ export function useProject(
     opened.current++;
     update(next);
   }
+  // Native tools see the on-disk version. Never implicitly flush a draft or
+  // take a stale buffer as permission to overwrite a newer file.
+  async function startAgent(
+    identity: string,
+    active: string,
+    entry: string,
+    pins: string[],
+  ): Promise<ProjectRun> {
+    await dirtySignal.current;
+    guard(work.key);
+    const w = live.current,
+      f = w.folder;
+    if (!f || f.agentKey !== identity || !identity)
+      throw Error("请重新确认写作项目");
+    if (saving.current) throw Error("请先等待当前文件操作完成");
+    if (modified(f).length)
+      throw Error("有未保存的文件，请先保存再使用项目助手。");
+    if (f.changed.length) throw Error("请先核对编辑器中的磁盘更改。");
+    const versions: [string, string][] = [];
+    for (const path of new Set([active, entry, ...pins, ...w.tabs])) {
+      const version = f.buffers[path]?.etag;
+      if (version) versions.push([path, version]);
+      if (versions.length === 32) break;
+    }
+    saving.current = true;
+    listingRequest.current++;
+    setBusy(true);
+    return {
+      id: f.id,
+      identity,
+      run: crypto.randomUUID(),
+      active,
+      entry,
+      versions,
+    };
+  }
+  // Runs on success, error and cancellation. The CLI may have written a file
+  // before a later operation failed. Reload clean buffers; preserve local
+  // edits and deletions for the existing three-way conflict UI.
+  async function finishAgent(run: ProjectRun) {
+    try {
+      guard(run.id);
+      reconciling.current = true;
+      await refresh([], undefined, run.versions);
+      guard(run.id);
+      const old = live.current.folder!;
+      const incoming = new Map<string, Content>();
+      for (const path of old.changed) {
+        const b = old.buffers[path];
+        if (!b || b.base === null || b.text !== b.base) continue;
+        try {
+          const value = await compare(path);
+          if (value) incoming.set(path, value);
+        } catch {
+          /* Keep the conflict marker on offline or invalid files. */
+        }
+      }
+      guard(run.id);
+      const now = live.current,
+        current = now.folder!;
+      const buffers = { ...current.buffers },
+        changed = new Set(current.changed);
+      const edits: FileEdit[] = [];
+      const fresh: string[] = [];
+      for (const [path, value] of incoming) {
+        const b = buffers[path];
+        if (
+          !b ||
+          !changed.has(path) ||
+          current.entries !== old.entries ||
+          b.text !== b.base ||
+          b.etag !== old.buffers[path]?.etag ||
+          (b.etag && (!value.etag || value.truncated))
+        )
+          continue;
+        buffers[path] = { ...value, base: value.text, kind: b.kind };
+        changed.delete(path);
+        if (b.text === value.text) continue;
+        fresh.push(path);
+        if (b.etag && value.etag)
+          edits.push({ path, before: b.text, after: value.text });
+      }
+      const undo = edits.length
+        ? {
+            previous: now.active,
+            entry: now.entry,
+            label: "项目助手修改的已打开文件",
+            edits,
+          }
+        : undefined;
+      update({
+        ...now,
+        folder: { ...current, buffers, changed: [...changed] },
+        generation: now.generation + Number(fresh.includes(now.active)),
+        undo: undo ?? (fresh.length || changed.size ? undefined : now.undo),
+      });
+      return { fresh, conflicts: [...changed], undo };
+    } finally {
+      reconciling.current = false;
+      saving.current = false;
+      setBusy(false);
+    }
+  }
+
   async function save() {
     const f = live.current.folder;
     if (!f) return current.current.flush();
@@ -1029,6 +1144,8 @@ export function useProject(
     selected,
     dirty,
     busy,
+    startAgent,
+    finishAgent,
     editable,
     read,
     get,

@@ -1358,6 +1358,28 @@ export async function interact() {
     );
   });
   await shot("project");
+  await button("启用项目助手", ".projectInvite");
+  await click(".agentChip");
+  await until(
+    "working project permission",
+    () =>
+      document.querySelector<HTMLSelectElement>(".agentSettings select")
+        ?.value === "agent",
+  );
+  await shot("project-access");
+  const permission = document.querySelector<HTMLSelectElement>(
+    ".agentSettings select",
+  )!;
+  permission.value = "limited";
+  permission.dispatchEvent(new Event("change", { bubbles: true }));
+  await until(
+    "text-only restored",
+    () => !query(".agentChip") && !query(".projectInvite"),
+  );
+  await click("dialog[open] .dialogTop button");
+  await trace(
+    "project helper switch is local to the synthetic folder; reverted to text-only",
+  );
   await button("文献库", ".tabs");
   await button("AI", ".sideTabs");
   await until("chat follows project back to library", () =>
@@ -1424,10 +1446,29 @@ export async function interact() {
     throw Error("writing syntax did not follow appearance");
   const view = CodeView.findFromDOM(query(".editorPane .cm-content")!)!;
   const savedSelection = view.state.selection;
+  // A CLI-launched macOS WebView can be behind the active application.
+  // Check the real focused selection with the same contrast threshold.
+  if (!document.hasFocus()) {
+    await trace("focus synthetic editor");
+    await until("diagnostic window is active", () => document.hasFocus());
+  }
   view.focus();
   const sampleIndex = originalSource.indexOf("Adsorption on a model surface");
   if (sampleIndex < 0) throw Error("dark selection sample missing");
-  view.dispatch({ selection: { anchor: sampleIndex, head: sampleIndex + 10 } });
+  view.dispatch({
+    selection: { anchor: sampleIndex, head: sampleIndex + 10 },
+    effects: CodeView.scrollIntoView(sampleIndex, { y: "center" }),
+  });
+  await wait(150);
+  const bg = query(".editorPane .cm-selectionBackground");
+  await trace(
+    "selection check · document " +
+      document.hasFocus() +
+      " editor " +
+      view.hasFocus +
+      " background " +
+      (bg ? getComputedStyle(bg).backgroundColor : "absent"),
+  );
   await until("focused dark selection has a dark, opaque background", () => {
     const el = query(".editorPane .cm-focused .cm-selectionBackground");
     if (!el) return false;

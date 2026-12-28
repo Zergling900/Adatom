@@ -1,4 +1,5 @@
 import { api } from "./model";
+import type { ProjectRun } from "./projectAgent";
 import { localKey } from "./localKeys";
 import type { Provider } from "./assistantPlan";
 import type { Choice } from "./ModelPicker";
@@ -128,6 +129,7 @@ export async function nativeTurn(
   prompt: string,
   input: Input,
   choice: Choice,
+  project?: ProjectRun,
 ) {
   const title =
     chat.title || [...prompt.trim().replace(/\s+/g, " ")].slice(0, 68).join("");
@@ -147,6 +149,7 @@ export async function nativeTurn(
       title,
       choice,
       text: input.request,
+      ...(project ? { project } : {}),
       sources: input.sources,
       consent: true,
     },
