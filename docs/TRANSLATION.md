@@ -27,12 +27,12 @@
 
 ## 换一台 Mac
 
-1. 有私有仓库访问权的 Apple Silicon Mac 安装 Command Line Tools，按下方步骤从仓库根目录构建。初次安装工具和依赖需要网络。已取得源码时，从 `scripts/bootstrap-macos.sh` 开始即可。
+1. 在 Apple 芯片 Mac 上安装 Command Line Tools，按下方步骤从源码构建。初次安装工具和依赖需要网络。已取得源码时，从 `scripts/bootstrap-macos.sh` 开始即可。
 2. 在“系统设置 → 通用 → 语言与地区 → 翻译语言”下载所需语言，如英语和简体中文。可参考 [Apple 离线翻译说明](https://support.apple.com/zh-cn/guide/mac-help/mchldd8b3c15/mac)。应用仅使用已就绪的翻译资源，不代为下载。
 3. 将完整的 `target/release/bundle/macos/Adatom.app` 复制到用户应用程序目录。先退出旧版本。用一份有文字层的测试 PDF 试选 `apple`、`work function` 和完整句子。
 
 ```bash
-git clone git@github.com:Zergling900/Adatom.git
+git clone https://github.com/Zergling900/Adatom.git
 cd Adatom
 scripts/bootstrap-macos.sh
 scripts/dev npm run check

@@ -1,6 +1,6 @@
 # Adatom 在 Windows 上的安装与升级
 
-适用 Windows 11 x64。安装包的运行依赖为微软 Edge WebView2 Runtime。普通使用无需安装 Node.js、Rust、Python 或开发套件。模型为可选项。发行文件由私有仓库内的自动流程生成，收件人可以直接使用由仓库所有者转交的完整文件。
+适用 Windows 11 x64。安装包的运行依赖为微软 Edge WebView2 Runtime。普通使用无需安装 Node.js、Rust、Python 或开发套件。模型为可选项。安装包可从 GitHub 发行页的 Assets 下载。
 
 ## 安装
 

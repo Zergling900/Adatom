@@ -1,16 +1,37 @@
 # Adatom
 
-在「文献库设置」里展开[插件开发指南](docs/PLUGINS.md)，可以复制主题与模型示例，或按教程把证据表交给 AILab 复核。
+**Adatom 是一款把文献阅读和论文写作放在一起的桌面应用。** 读到值得引用的段落时，记下它能支持哪个论点。写 LaTeX 稿件时，可以按章节查找这些证据，点击页码回到 PDF 原文。
 
-为个人研究设计的离线文献工作台。当前源码版本为 **0.9.3**（Mac 构建 15、Windows x64）。导入 PDF 和 Zotero 书目后，可以在阅读时留下一条待引用记录，从证据表回到原页，再在稿件中插入稳定的引用键。
+[下载桌面应用](https://github.com/Zergling900/Adatom/releases/latest) · [Mac 安装](docs/MACOS.md) · [Windows 安装](docs/WINDOWS.md) · [使用手册](docs/USER_GUIDE.md) · [从源码构建](docs/DEVELOPMENT.md)
 
-[写作区](docs/PROJECT_WORKSPACE.md)默认用绿色显示 LaTeX 注释，用蓝色显示命令，用紫色显示公式。打开「设置 → 主题 → 写作配色」可以预览和调整六类颜色，浅色和深色各自保存。
+## 第一次使用
+
+1. **导入一篇论文。** 把一份可以选中文字的 PDF 拖进「文献库」，双击打开。也可以先退出 Zotero，再点「添加文献 → 从本机 Zotero 只读导入」。
+2. **记下引用理由。** 选中一句话，点「待引用」，在右侧「引用」里写下用途，例如「方法部分，说明样品的制备温度」。
+3. **回到原文核对。** 从左侧打开「证据表」，找到刚才的记录，点击页码检查上下文。勾选记录后点「复制引用」，即可拿到能粘进 LaTeX 稿件的 `\cite{…}`。
+
+以上步骤都可以在本机完成，无需 AI 账号。准备写作时，进入「写作 → 打开项目」选择本地稿件目录。[写作指南](docs/PROJECT_WORKSPACE.md)介绍了插入引用、排版和核查来源的方法。
+
+**与 [AILab](https://github.com/Zergling900/AILab) 配合**时，勾选要讨论的证据，导出「证据表 Markdown」，再在 AILab 里点「导入课题」预览。未勾选时会导出全部筛选结果，分享前请核对范围。[查看交接示例](docs/PLUGINS.md#从文献导出到-ailab-复核)
 
 ## 下载与安装
 
-[发行版本](https://github.com/Zergling900/Adatom/releases) · [Mac](docs/MACOS.md) · [Windows](docs/WINDOWS.md) · [使用手册](docs/USER_GUIDE.md) · [构建与测试](docs/DEVELOPMENT.md) · [发布流程](docs/RELEASE.md)
+当前版本 **0.9.3**（Mac 构建 15）。在[最新发行版](https://github.com/Zergling900/Adatom/releases/latest)的 **Assets** 中选择对应文件。GitHub 的 *Source code* 压缩包供自行编译。
 
-文献库设置中新增[字体与字号](docs/FONTS.md)。可按中文别名搜索、分别选择界面与代码字体、预览和导入副本。安装包只含程序、离线帮助和必要资源，不带个人资料或客户端登录。升级前请完整退出并备份数据。
+| 电脑 | 选择的文件 | 使用方式 |
+| --- | --- | --- |
+| Apple 芯片 Mac，macOS 13 及以上 | `*-macos-arm64.dmg` | 打开后将 Adatom 拖入「应用程序」 |
+| Windows 11 x64 | `*-windows-x64-setup.exe` | 安装后从开始菜单打开 |
+| Windows 免安装 | `*-windows-x64.zip` | 全部解压后双击 `Adatom.exe` |
+
+请核对下载来源和对应的 `.sha256`。Mac 版采用临时签名，未做 Developer ID 签名和公证。Windows 版未签名，需要 [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。请保留系统安全设置。升级前退出应用，备份文献库和外部稿件目录。
+
+文献默认保存在本机。外部 AI、网盘同步和自动阅读需要另行启用。授权前请核对发送范围与费用。
+
+## 按自己的习惯设置
+
+- 在「文献库设置」里调整[字体与字号](docs/FONTS.md)，或展开[插件开发指南](docs/PLUGINS.md)，查看主题、模型与证据交接示例。
+- 在「设置 → 主题 → 写作配色」里预览和调整 LaTeX 注释、命令和公式等六类颜色，浅色和深色各自保存。
 
 ## 0.8 的自定义模型
 
@@ -33,9 +54,9 @@
 - 普通文献可单独授权订阅模型通读 PDF 文字层并写带物理页码的中文摘要。保留作者原文、中文简述与旧版。每日发现可另行开启自动价值评估，查看理由、核对问题和次日提醒。新设备默认不外发。见[阅读与发现](docs/USER_GUIDE.md#全文阅读与科研摘要)。
 - 将指针停在同步按钮上，或用 Tab 聚焦，查看本机交换时间、待发记录、附件、冲突、手选对话和词典状态。请在网盘客户端确认云端进度。
 
-## 开始使用
+## 常用操作
 
-- Mac 首先打开用户应用程序目录内的 Adatom。自行构建的 macOS 应用位于 `target/release/bundle/macos/Adatom.app`，文献独立存放在用户应用数据目录。应用首次打开已存在的库时不会重新复制 Zotero。
+- 自行构建的 macOS 应用位于 `target/release/bundle/macos/Adatom.app`，文献独立存放在用户应用数据目录。应用首次打开已存在的库时不会重新复制 Zotero。
 - 在阅读器点右侧“AI”，或在阅读和写作时按 `⌘I` / `Ctrl+I`。同一对话可以往返于文献和稿件。点时钟图标可在本机搜索或切换[历史对话](docs/PROJECT_WORKSPACE.md)。
 - 长期写一篇文章时，点时钟，在那段对话旁勾选“同步”。在每台[已配对设备](docs/USER_GUIDE.md)的“可选同步”里开启“手动选中的对话”。只是问一页论文，点“＋ → 临时对话”，这次问答不会写进历史。
 - 在文献、项目 PDF 和排版预览中可以[划词查译](docs/TRANSLATION.md)。内置 32 条材料学示例词，个人词典支持在对话里补充。支持的 Mac 可使用已安装的系统语言。Google 翻译按需配置、手动发送。
@@ -73,7 +94,7 @@ scripts/dev npm run qa
 scripts/build-macos.sh
 ```
 
-[开发环境](DEVELOPMENT.md) 说明 Windows 构建与 Linux 双架构测试。[验收记录](docs/VALIDATION.md) 区分本机实测、模拟和未验证项。Windows 另有[独立离线自检包](docs/TEST_STRATEGY.md)。Windows 11 的原生窗口和真实网盘账号尚未联调。当前构建仅供私人使用，未做公开发行签名和公证。
+[开发环境](DEVELOPMENT.md) 说明 Windows 构建与 Linux 双架构测试。[验收记录](docs/VALIDATION.md) 区分本机实测、模拟和未验证项。Windows 另有[独立离线自检包](docs/TEST_STRATEGY.md)。Windows 11 的原生窗口和真实网盘账号尚未联调。[发布流程](docs/RELEASE.md)说明安装包的校验方式和自动发布限制。
 
 ## 文档
 
