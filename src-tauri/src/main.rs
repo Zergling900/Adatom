@@ -2,6 +2,8 @@
 
 mod agents;
 mod ai;
+mod desktop;
+mod instance;
 mod literature;
 mod model_packs;
 mod ocr;
@@ -14,6 +16,7 @@ mod scheduler;
 mod selftest;
 mod translation;
 mod typography;
+mod updates;
 #[cfg(any(windows, test))]
 mod win_cli;
 mod workspace;
@@ -838,11 +841,21 @@ async fn diagnostic(app: tauri::AppHandle, message: String) -> Reply<String> {
 }
 
 fn show_pending(app: &tauri::AppHandle) {
+    instance::show(app);
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.set_focus();
         let _ = window.eval("window.dispatchEvent(new Event('adatom-close-blocked'))");
     }
 }
+fn profile(app: &tauri::AppHandle) -> tauri::Result<PathBuf> {
+    if cfg!(debug_assertions)
+        && let Some(root) = std::env::var_os("ADATOM_TEST_HOME")
+    {
+        return Ok(PathBuf::from(root));
+    }
+    app.path().app_data_dir()
+}
+
 fn main() {
     let context = tauri::generate_context!();
     #[cfg(feature = "qa-runner")]
@@ -862,14 +875,18 @@ fn main() {
         }
     }
     tauri::Builder::default()
+        .plugin(
+            tauri::plugin::Builder::<tauri::Wry, ()>::new("desktop-instance")
+                .setup(|app, _| {
+                    if !cfg!(feature = "qa-runner") {
+                        instance::install(app, &profile(app)?)?;
+                    }
+                    Ok(())
+                })
+                .build(),
+        )
         .setup(|app| {
-            let base = if cfg!(debug_assertions) {
-                std::env::var_os("ADATOM_TEST_HOME")
-                    .map(PathBuf::from)
-                    .unwrap_or(app.path().app_data_dir()?)
-            } else {
-                app.path().app_data_dir()?
-            };
+            let base = profile(app.handle())?;
             fs::create_dir_all(&base)?;
             let (root, store) = profiles::initialize(&base)?;
             model_packs::init(&base, cfg!(feature = "qa-runner"));
@@ -892,9 +909,15 @@ fn main() {
                 root,
                 base,
             });
+            desktop::install(app);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            desktop::ready,
+            desktop::confirm_exit,
+            desktop::ask_exit,
+            updates::check_update,
+            updates::open_release,
             typography::font_catalog,
             typography::font_settings,
             typography::font_stage,
@@ -914,22 +937,7 @@ fn main() {
         .build(context)
         .expect("could not start Adatom")
         .run(|app, event| {
-            match &event {
-                tauri::RunEvent::WindowEvent {
-                    event: tauri::WindowEvent::CloseRequested { api, .. },
-                    ..
-                } if workspace::pending(&app.state::<Library>()) => {
-                    api.prevent_close();
-                    show_pending(app);
-                }
-                tauri::RunEvent::ExitRequested { api, .. }
-                    if workspace::pending(&app.state::<Library>()) =>
-                {
-                    api.prevent_exit();
-                    show_pending(app);
-                }
-                _ => {}
-            }
+            desktop::event(app, &event);
             if matches!(event, tauri::RunEvent::Exit) {
                 writing::shutdown();
             }

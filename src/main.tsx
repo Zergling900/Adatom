@@ -1,3 +1,6 @@
+import { useBeforeQuit, useDesktopQuit } from "./desktopExit";
+import { restoreReading, saveReading } from "./resume";
+import { UpdateNotice, Updates } from "./Updates";
 import { PluginGuide } from "./PluginGuide";
 import { FontButton } from "./FontPicker";
 import { restoreFonts } from "./typography";
@@ -208,6 +211,31 @@ function App() {
     window.addEventListener("keydown", focusAssistant);
     return () => window.removeEventListener("keydown", focusAssistant);
   }, [writing, active?.doc]);
+  useDesktopQuit((message) => notice(message, true));
+  useBeforeQuit(() => {
+    if (busy) throw Error("请先等当前文件操作完成。");
+    if (document.querySelector("dialog[open]") || dialog)
+      return "对话框中的改动可能尚未保存。";
+  });
+  // Resolve only existing, local records. Restoring never downloads a missing PDF.
+  const restored = useRef("");
+  useEffect(() => {
+    if (!snap) return;
+    if (restored.current !== snap.device) {
+      restored.current = snap.device;
+      const r = restoreReading(snap.available, papers);
+      if (r) {
+        select(r.selected);
+        setTabs(r.tabs);
+        activate(r.current);
+        if (r.current === "writing") loadWriting(true);
+        tab(r.panel);
+        showSide(r.side);
+      }
+      return;
+    }
+    saveReading({ selected, current, tabs, panel, side });
+  }, [snap?.device, selected, current, tabs, panel, side]);
   const pendingIndexes = useRef(new Set<string>());
   const choose = (article: Article | undefined, t?: Panel) => {
     select(article?.doc || "");
@@ -785,6 +813,7 @@ function App() {
         autoTranslate: engine.config.autoTranslate,
       }}
     >
+      <UpdateNotice />
       <Appearance key={snap.device}>
         <PaperTools snap={snap} editor={editor}>
           {view}
@@ -841,7 +870,9 @@ function Settings({
     >
       <div className="formBody">
         <Themes />
+        {/* Desktop preferences stay outside the synchronized library. */}
         <FontButton />
+        <Updates />
         <ModelPacks />
         <PluginGuide />
         <Profiles busy={busy} work={work} />

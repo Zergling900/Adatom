@@ -1,3 +1,4 @@
+import { useBeforeQuit } from "./desktopExit";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   BookMarked,
@@ -145,11 +146,31 @@ export default function Writer({
   const session = useManuscript(records, editor, visited.current);
   const current = session.current;
   const doc = current?.row.doc;
+  useEffect(() => {
+    if (active && doc) {
+      try {
+        localStorage.setItem(localKey("last-manuscript"), doc);
+      } catch {
+        /* The manuscript itself remains in the library. */
+      }
+    }
+  }, [active, doc]);
 
   const [problem, fail] = useState(""),
     [running, busy] = useState("");
   const ws = useProject(session, fail);
   const { folder, data } = ws;
+  useBeforeQuit(async () => {
+    if (running || ws.busy) throw Error("请等待正在进行的项目操作完成。");
+    if (folder && ws.dirty.length)
+      throw Error("请先保存项目文件，或在编辑器中明确放弃改动。");
+    if (!visited.current || folder || !session.dirty) return;
+    if (session.changed || session.status)
+      throw Error("请先处理草稿的保存提示或版本冲突。");
+    if (!session.autosave)
+      return "手稿为手动保存，未提交修改只会保留在本机草稿中。";
+    await session.flush();
+  });
   const view = useRef<View | null>(null);
   const cache = useMemo<EditorCache>(() => new Map(), [ws.key]);
   useEffect(() => {
@@ -696,6 +717,11 @@ export default function Writer({
       />
       <WritingAssistant
         key={ws.key}
+        resumeKey={
+          folder
+            ? folder.projectKey && "project/" + folder.projectKey
+            : "draft/" + (doc || "library")
+        }
         workspace={ws}
         visible={reading ? !!reading.target : active && showChat}
         reading={reading}

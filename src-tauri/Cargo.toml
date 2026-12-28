@@ -1,6 +1,6 @@
 [package]
 name = "adatom"
-version = "0.9.4"
+version = "0.9.5"
 license = "MIT"
 edition = "2024"
 publish = false
@@ -34,10 +34,11 @@ windows-sys = { version = "0.61", optional = true, features = ["Win32_System_Pro
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+notify = { version = "8.2", default-features = false, features = ["macos_kqueue"] }
 fontdb = { version = "0.23", default-features = false, features = ["fs"] }
 ttf-parser = "0.25"
 sha2 = "0.11"
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
 adatom-store = { path = "../crates/store" }
 adatom-core = { path = "../crates/core" }
 serde = { version = "1", features = ["derive"] }

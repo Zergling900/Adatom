@@ -1,3 +1,5 @@
+import { useBeforeQuit } from "./desktopExit";
+import { restoreConversation, saveConversation } from "./resume";
 import {
   names,
   savedChoice,
@@ -104,6 +106,7 @@ export type AssistantProps = {
   clearAttachment: () => void;
   close: () => void;
   seed?: ChatSeed;
+  resumeKey?: string;
   reviewing?: string;
   preview?: (files?: FileEdit[], index?: number) => void;
   createDraft: (m: Manuscript, seed: ChatSeed) => Promise<void>;
@@ -154,21 +157,25 @@ type Pending = {
 };
 export function useAssistant(props: AssistantProps) {
   const p = props.workspace;
+  const [resume] = useState(() =>
+    props.seed || !props.resumeKey
+      ? undefined
+      : restoreConversation(props.resumeKey),
+  );
+  const seed = props.seed ?? resume;
   const reading = props.reading;
   const [thread, changeThread] = useState<string>(
-    () => props.seed?.thread ?? crypto.randomUUID(),
+    () => seed?.thread ?? crypto.randomUUID(),
   );
-  const [native, setNative] = useState<NativeChat | undefined>(
-    props.seed?.native,
-  );
+  const [native, setNative] = useState<NativeChat | undefined>(seed?.native);
   // A follow-up read can happen before React renders the first native reply.
   // Track the just-issued ID immediately and discard it on every switch.
-  const activeNative = useRef<NativeChat | undefined>(props.seed?.native);
+  const activeNative = useRef<NativeChat | undefined>(seed?.native);
   const [refreshing, setRefreshing] = useState(false);
   const [remember, rememberLocally] = useState(rememberChats);
-  const [temporary, makeTemporary] = useState(props.seed?.temporary ?? false);
+  const [temporary, makeTemporary] = useState(seed?.temporary ?? false);
   const [shared, markShared] = useState(false);
-  const [provider, pick] = useState<Provider>(props.seed?.provider ?? "codex");
+  const [provider, pick] = useState<Provider>(seed?.provider ?? "codex");
   const [choice, setChoice] = useState<Choice>(() =>
     savedChoice("writing", provider),
   );
@@ -190,17 +197,17 @@ export function useAssistant(props: AssistantProps) {
     rememberChoice("writing", v);
     revoke();
   }
-  const [useHistory, includeHistory] = useState(props.seed?.useHistory ?? true);
+  const [useHistory, includeHistory] = useState(seed?.useHistory ?? true);
   const [writingScope, setWritingScope] = useState<Scope>("auto");
   const [readingScope, setReadingScope] = useState<Scope>("auto");
   const setScope = reading ? setReadingScope : setWritingScope;
-  const [reviewAll, setReviewAll] = useState(props.seed?.reviewAll ?? false);
+  const [reviewAll, setReviewAll] = useState(seed?.reviewAll ?? false);
   // A grant exists only for this conversation and provider, never in a
   // manuscript revision, synced preference, or local storage.
   const [grant, permit] = useState<string>();
   const revoke = () => permit(undefined);
-  const [question, write] = useState(""),
-    [items, setItems] = useState<Message[]>(props.seed?.items ?? []);
+  const [question, write] = useState(resume?.draft ?? ""),
+    [items, setItems] = useState<Message[]>(seed?.items ?? []);
   const [files, pin] = useState<string[]>([]);
   const pins = reading ? [] : files;
   const [writingClips, addWriting] = useState<Attachment[]>([]);
@@ -217,7 +224,8 @@ export function useAssistant(props: AssistantProps) {
   const [problem, fail] = useState(""),
     [phase, report] = useState(""),
     [pending, approve] = useState<Pending>();
-  const last = useRef(props.seed?.items.at(-1)?.id ?? 0),
+  const last = useRef(seed?.items.at(-1)?.id ?? 0),
+    historyFailed = useRef(false),
     stopped = useRef(0),
     app = useRef(props);
   app.current = props;
@@ -240,6 +248,42 @@ export function useAssistant(props: AssistantProps) {
       : import.meta.env.VITE_ADATOM_QA !== "1" && !props.tools?.[provider];
   const [committing, setCommitting] = useState(false);
   const busy = !!phase || committing || refreshing;
+  const bookmarkFailed = useRef(false);
+  useEffect(() => {
+    if (!props.resumeKey) return;
+    try {
+      saveConversation(
+        props.resumeKey,
+        thread,
+        provider,
+        question,
+        useHistory,
+        remember && !temporary && !native,
+      );
+      bookmarkFailed.current = false;
+    } catch {
+      bookmarkFailed.current = true;
+      fail("无法保存当前对话位置或草稿，请先复制重要内容。");
+    }
+  }, [
+    props.resumeKey,
+    thread,
+    provider,
+    question,
+    useHistory,
+    remember,
+    temporary,
+    native,
+  ]);
+  useBeforeQuit(() => {
+    if (committing) throw Error("助手仍在应用改动。");
+    if (historyFailed.current || bookmarkFailed.current)
+      return "部分对话或草稿未能保存，请先复制需要保留的内容。";
+    if (busy || pending || hasReview)
+      return "助手仍在工作或有待审建议，退出将中止当前操作并丢弃未确认的建议。";
+    if ((temporary || !remember || !!native) && (question || items.length))
+      return "临时对话或输入内容不会在本机恢复。";
+  });
   const reviewOnly =
     !reading &&
     scope === "auto" &&
@@ -272,10 +316,19 @@ export function useAssistant(props: AssistantProps) {
     return () => window.removeEventListener(historyEvent, refresh);
   }, [thread]);
   useEffect(() => {
-    if (native || !remember || temporary || !items.length) return;
+    if (
+      native ||
+      !remember ||
+      temporary ||
+      !items.length ||
+      items === resume?.items
+    )
+      return;
     try {
       saveThread(thread, provider, items);
+      historyFailed.current = false;
     } catch (e) {
+      historyFailed.current = true;
       fail("本机会话保存失败，当前窗口可继续。 " + err(e));
     }
   }, [items, provider, thread, remember, temporary, native]);

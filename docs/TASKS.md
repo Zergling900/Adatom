@@ -1,5 +1,9 @@
 # 任务与验证对应表
 
+## 窗口、退出和更新
+
+- `tests/resume.spec.tsx`、`tests/chat.spec.tsx` 与 `tests/resident.spec.tsx` 覆盖本机恢复、退出时的写入和更新行为。平台清单与限制见[桌面生命周期](TEST_STRATEGY.md#桌面生命周期)。
+
 ## 文件菜单与布局
 
 - `tests/fileActions.spec.tsx` 覆盖文件树、标签、复制、快捷键、焦点与确认。`tests/project.spec.tsx` 核对主文件、未保存的其他标签、重名、外部更改和库内章节。`tests/app.spec.tsx` 验证书目删除与恢复。

@@ -47,7 +47,7 @@ class Release(unittest.TestCase):
         self.assertIn("Brenton M. Wiernik", text)
         self.assertIn("Locale en-US", text)
 
-    def test_ref_and_private_gate(self):
+    def test_ref_and_repository_gate(self):
         release.validate_ref("refs/tags/" + release.TAG)
         for ref in ("refs/heads/main", "refs/tags/v0", "refs/tags/" + release.TAG + "-draft"):
             with self.assertRaisesRegex(ValueError, "exact"):
@@ -56,10 +56,26 @@ class Release(unittest.TestCase):
             patch.dict(os.environ, {"GITHUB_REF": "refs/tags/" + release.TAG}),
             patch.object(release, "api", return_value={"private": False}),
             patch.object(release, "command") as command,
-            self.assertRaisesRegex(ValueError, "Private"),
+            self.assertRaisesRegex(ValueError, "repository"),
         ):
-            release.private_main_commit()
+            release.release_commit()
         command.assert_not_called()
+
+    def test_release_requires_original_owner_repo_visibility_and_main_ancestry(self):
+        env = {"GITHUB_REPOSITORY": "Zergling900/Adatom", "GITHUB_EVENT_NAME": "push",
+               "GITHUB_REF": "refs/tags/" + release.TAG}
+        repo = dict(full_name="Zergling900/Adatom", id=1510289735, fork=False,
+                    private=False, visibility="public")
+        with patch.dict(os.environ, env):
+            for changed in ({"fork": True}, {"full_name": "other/copy"}, {"id": 42},
+                            {"private": True}, {"visibility": "internal"}):
+                with (patch.object(release, "api", return_value={**repo, **changed}),
+                      self.assertRaisesRegex(ValueError, "repository")):
+                    release.release_commit()
+            with (patch.object(release, "api", side_effect=[repo, {"sha": self.head}]),
+                  patch.object(release, "command", return_value=self.head) as cmd):
+                self.assertEqual(release.release_commit(), self.head)
+                cmd.assert_called_with("git", "merge-base", "--is-ancestor", "HEAD", "refs/remotes/origin/main")
 
     def test_packages_have_to_match_exactly(self):
         assets = release.checked_assets(self.root)
@@ -135,7 +151,7 @@ class Release(unittest.TestCase):
                 patch.dict(os.environ, env),
                 patch.object(release, "current_release", side_effect=[None, None, None, draft]),
                 patch.object(release.time, "sleep") as sleep,
-                patch.object(release, "private_main_commit", return_value=self.head),
+                patch.object(release, "release_commit", return_value=self.head),
                 patch.object(release, "command", side_effect=fake_gh),
                 patch.object(release, "api", return_value=published),
                 patch("builtins.print"),

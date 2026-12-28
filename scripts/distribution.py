@@ -170,6 +170,9 @@ def gui_startup(folder):
             if window and db.is_file() and db.stat().st_size > 0:
                 time.sleep(2)
                 require(proc.poll() is None, "Desktop window exited during initialization")
+                from resident_smoke import verify_resident
+
+                verify_resident(proc, folder / EXE)
                 print("PASS: production desktop window and isolated profile")
                 return db
             time.sleep(0.4)

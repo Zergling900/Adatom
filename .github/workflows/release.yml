@@ -1,4 +1,4 @@
-name: Private desktop release
+name: Desktop release
 on:
   push:
     tags: ['v*']
@@ -13,7 +13,9 @@ concurrency:
 
 jobs:
   prepare:
-    if: github.event.repository.private == true
+    if: >-
+      github.repository == 'Zergling900/Adatom' && github.repository_id == '1510289735'
+      && github.event.repository.private == false && !github.event.repository.fork
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -29,19 +31,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/release.py prepare
 
-  build:
-    needs: prepare
-    if: needs.prepare.outputs.tested_run == ''
-    uses: ./.github/workflows/ci.yml
-    permissions:
-      contents: read
-
   publish:
-    needs: [prepare, build]
-    if: >-
-      ${{ !cancelled() && needs.prepare.result == 'success' &&
-           (needs.build.result == 'success' ||
-            (needs.build.result == 'skipped' && needs.prepare.outputs.tested_run != '')) }}
+    needs: prepare
+    if: needs.prepare.outputs.tested_run != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -58,8 +50,8 @@ jobs:
           path: out/release
           pattern: Adatom-*
           github-token: ${{ github.token }}
-          run-id: ${{ needs.prepare.outputs.tested_run || github.run_id }}
-      - name: Verify, stage a draft, compare uploaded bytes and publish privately
+          run-id: ${{ needs.prepare.outputs.tested_run }}
+      - name: Verify, stage a draft, compare uploaded bytes and publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/release.py publish

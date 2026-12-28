@@ -113,6 +113,7 @@ export function rememberChats() {
 }
 export function setRememberChats(on: boolean) {
   localStorage.setItem(preference(), on ? "on" : "off");
+  if (!on) localStorage.removeItem(localKey("resume-chat"));
   window.dispatchEvent(new Event("adatom-chat-preference"));
 }
 function storeHistory(next: Thread[]) {
@@ -145,6 +146,13 @@ export function selectThread(id: string, on: boolean, updated: number) {
 export function removeThread(id: string) {
   const next = threads().filter((t) => t.id !== id);
   storeHistory(next);
+  const key = localKey("resume-chat");
+  try {
+    if (JSON.parse(localStorage.getItem(key) || "null")?.id === id)
+      localStorage.removeItem(key);
+  } catch {
+    /* ignore invalid bookmark */
+  }
   return next;
 }
 

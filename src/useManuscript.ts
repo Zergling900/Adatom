@@ -12,6 +12,14 @@ import {
 type Record = Row<Manuscript>;
 type Session = { row: Record; data: Manuscript };
 const key = (doc: string) => localKey("draft/" + doc);
+function lastRecord(records: Record[]) {
+  try {
+    const saved = localStorage.getItem(localKey("last-manuscript"));
+    return records.find((row) => row.doc === saved) || records[0];
+  } catch {
+    return records[0];
+  }
+}
 function restore(row: Record) {
   // Only recover an unsaved draft belonging to this same document.
   try {
@@ -36,7 +44,7 @@ export function useManuscript(
   opened = true,
 ) {
   const [current, set] = useState<Session | undefined>(() =>
-    records.length ? restore(records[0]) : undefined,
+    records.length ? restore(lastRecord(records)) : undefined,
   );
   const live = useRef(current);
   const [status, report] = useState("");
@@ -147,7 +155,7 @@ export function useManuscript(
   const changed = !!current && record?.rev !== current.row.rev;
   useEffect(() => {
     if (saving || pending.current) return;
-    if (!current && records.length) open(records[0]);
+    if (!current && records.length) open(lastRecord(records));
     else if (changed && !dirty && record) open(record);
   }, [record?.rev, dirty, saving, records.length]);
   useEffect(() => {
@@ -156,11 +164,11 @@ export function useManuscript(
     return () => window.clearTimeout(t);
   }, [opened, autosave, current, dirty, saving, changed, status]);
   useEffect(() => {
-    if (!opened) return;
+    if (!opened || !autosave || changed || status) return;
     const save = () => void flush().catch(() => {});
     window.addEventListener("pagehide", save);
     return () => window.removeEventListener("pagehide", save);
-  }, [opened]);
+  }, [opened, autosave, changed, status]);
   return {
     current,
     autosave,

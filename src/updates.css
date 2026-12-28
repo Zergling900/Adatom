@@ -1,0 +1,78 @@
+.app-update {
+  display: grid;
+  gap: 7px;
+  margin: 12px 0;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+  color: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: left;
+}
+.app-update .app-update-head,
+.app-update .app-update-actions,
+.app-update label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: inherit;
+  color: inherit;
+}
+.app-update .app-update-head {
+  justify-content: space-between;
+}
+.app-update label {
+  cursor: pointer;
+}
+.app-update input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  padding: 0;
+}
+.app-update .app-update-results:empty {
+  display: none;
+}
+.app-update .app-update-results {
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.app-update small {
+  color: inherit;
+  opacity: 0.78;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.app-update button {
+  width: auto;
+  min-height: 28px;
+  padding: 4px 10px;
+  font: inherit;
+  font-weight: 550;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  color: inherit;
+  cursor: pointer;
+}
+.app-update button:hover {
+  border-color: currentColor;
+}
+.app-update button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+.app-update.app-update-notice {
+  z-index: 110;
+  position: fixed;
+  bottom: 18px;
+  right: 18px;
+  width: min(332px, calc(100vw - 36px));
+  box-sizing: border-box;
+  background: Canvas;
+  color: CanvasText;
+  box-shadow: 0 8px 28px #14233426;
+}

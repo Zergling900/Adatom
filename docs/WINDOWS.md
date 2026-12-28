@@ -1,14 +1,16 @@
 # Adatom 在 Windows 上的安装与升级
 
+点右上角的 × 会收起窗口。左键点击系统托盘图标可返回，右键点击可选择「退出 Adatom」。若找不到图标，请先查看任务栏右侧的隐藏图标，或再次从开始菜单打开。 在「[object Object]」中可以检查更新。
+
 适用 Windows 11 x64。安装包的运行依赖为微软 Edge WebView2 Runtime。普通使用无需安装 Node.js、Rust、Python 或开发套件。模型为可选项。安装包可从 GitHub 发行页的 Assets 下载。
 
 ## 安装
 
-以下用 0.9.3 的文件名举例，下载时请以发行页实际提供的版本为准。
+以下用 0.9.5 的文件名举例，下载时请以发行页实际提供的版本为准。
 
-1. 从[发行页](https://github.com/Zergling900/Adatom/releases)选择 `Adatom-0.9.3-windows-x64-setup.exe`，或接收所有者提供的同名文件和对应的 .sha256。先核对来源，使用 PowerShell 的 `Get-FileHash .\Adatom-0.9.3-windows-x64-setup.exe -Algorithm SHA256` 与可信渠道的摘要比对。文件未做 Authenticode 签名，遵守电脑的安全策略。
+1. 从[发行页](https://github.com/Zergling900/Adatom/releases)选择 `Adatom-0.9.5-windows-x64-setup.exe`，或接收所有者提供的同名文件和对应的 .sha256。先核对来源，使用 PowerShell 的 `Get-FileHash .\Adatom-0.9.5-windows-x64-setup.exe -Algorithm SHA256` 与可信渠道的摘要比对。文件未做 Authenticode 签名，遵守电脑的安全策略。
 2. 完整退出旧版。运行安装程序，在开始菜单找到 Adatom。安装目录是 `%LOCALAPPDATA%\Programs\Adatom`，仅为当前用户安装。没有 WebView2 时，从[微软官网下载](https://developer.microsoft.com/microsoft-edge/webview2/)与系统相符的 Evergreen Runtime。
-3. 也可将 `Adatom-0.9.3-windows-x64.zip` 完整解压到本机新目录，打开 `Adatom.exe`。不要在压缩文件查看器内运行。ZIP 版与安装版共用同一份个人数据，不能用两个程序同时编辑。
+3. 也可将 `Adatom-0.9.5-windows-x64.zip` 完整解压到本机新目录，打开 `Adatom.exe`。不要在压缩文件查看器内运行。ZIP 版与安装版共用同一份个人数据，不能用两个程序同时编辑。
 4. 初次打开可离线导入一篇测试 PDF，写一条笔记。更换字体后完整退出，再打开确认保留。缩放过大时先最大化窗口，并在「字体与字号」恢复默认。
 
 ## 退出、备份、卸载

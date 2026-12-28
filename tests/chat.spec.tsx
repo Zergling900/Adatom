@@ -369,8 +369,8 @@ test("the same conversation follows reading, requires approval per page group an
   ]);
   cleanup();
   const fresh = fixture();
-  await fresh.click("历史对话");
-  fireEvent.click(await screen.findByText("A scientific question"));
+  // A restart restores this exact saved thread without an additional click.
+  await screen.findByText("A scientific question", { selector: ".userMessage" });
   await screen.findByText("First response");
   expect(screen.queryByText("加入本机词典")).toBeNull();
   expect(fresh.messages).toEqual([]);
