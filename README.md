@@ -16,7 +16,7 @@
 
 ## 下载与安装
 
-当前版本 **0.9.3**（Mac 构建 15）。在[最新发行版](https://github.com/Zergling900/Adatom/releases/latest)的 **Assets** 中选择对应文件。GitHub 的 *Source code* 压缩包供自行编译。
+本地开发版 **0.9.4**（Mac 构建 16）修复了从写作返回文献库时的栏宽问题，并增加了[文件右键菜单](docs/PROJECT_WORKSPACE.md#管理项目文件)。公开下载以[最新发行版](https://github.com/Zergling900/Adatom/releases/latest)的 **Assets** 为准。GitHub 的 *Source code* 压缩包供自行编译。
 
 | 电脑 | 选择的文件 | 使用方式 |
 | --- | --- | --- |

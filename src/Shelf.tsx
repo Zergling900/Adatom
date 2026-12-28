@@ -5,6 +5,7 @@ import {
   Star,
   Files,
   Trash2,
+  Undo2,
   BookOpenText,
   Bookmark,
   Clock3,
@@ -44,6 +45,7 @@ import {
   type Snapshot,
 } from "./model";
 import { SwipeRow } from "./SwipeRow";
+import { ContextMenu, menuAnchor, type Anchor } from "./ContextMenu";
 import type { Panel } from "./Inspector";
 import type { Jump } from "./Reader";
 
@@ -148,7 +150,11 @@ export function Shelf({
   toggle,
 }: Props) {
   const [revealed, reveal] = useState("");
-  useEffect(() => reveal(""), [filter.key, filter.value, query]);
+  const [menu, showMenu] = useState<{ anchor: Anchor; article: Article }>();
+  useEffect(() => {
+    reveal("");
+    showMenu(undefined);
+  }, [filter.key, filter.value, query]);
   const [sort, order] = useState("added");
   const [status, chooseStatus] = useState("");
   const [matches, setMatches] = useState<Hit[]>([]);
@@ -411,10 +417,44 @@ export function Shelf({
       </details>
     );
   }
+  function archiveRow(article: Article) {
+    showMenu(undefined);
+    reveal("");
+    mark((prev) => prev.filter((id) => id !== article.doc));
+    archive(article);
+  }
   return (
     <>
+      {menu &&
+        shown.some(
+          ({ a }) => a.rev === menu.article.rev && a.doc === menu.article.doc,
+        ) && (
+          <ContextMenu
+            anchor={menu.anchor}
+            title={menu.article.data.title}
+            close={() => showMenu(undefined)}
+          >
+            <button
+              role="menuitem"
+              className={menu.article.data.deleted ? "" : "dangerText"}
+              onClick={() => archiveRow(menu.article)}
+            >
+              {menu.article.data.deleted ? (
+                <>
+                  <Undo2 />
+                  恢复文献
+                </>
+              ) : (
+                <>
+                  <Trash2 />
+                  删除文献
+                </>
+              )}
+            </button>
+          </ContextMenu>
+        )}
       {left && (
-        <aside className="sidebar">
+        <aside className="libraryNav">
           <div className="sideScroll">
             <h4>文献库</h4>
             {sections.map((s) => (
@@ -556,16 +596,17 @@ export function Shelf({
                 setOpen={(v) =>
                   reveal((prev) => (v ? a.doc : prev === a.doc ? "" : prev))
                 }
-                remove={() => {
-                  mark((prev) => prev.filter((id) => id !== a.doc));
-                  archive(a);
-                }}
+                remove={() => archiveRow(a)}
               >
                 <div
                   className={
                     "listRow " + (active?.doc === a.doc ? "selected" : "")
                   }
                   onClick={() => choose(a)}
+                  onContextMenu={(e) => {
+                    reveal("");
+                    showMenu({ anchor: menuAnchor(e), article: a });
+                  }}
                   onDoubleClick={() => {
                     if (available) open(a, available.hash);
                   }}
@@ -586,8 +627,14 @@ export function Shelf({
                   <div className="rowText">
                     <button
                       className="rowTitle"
+                      aria-haspopup="menu"
                       title={p.title}
                       onKeyDown={(e) => {
+                        if (
+                          e.key === "ContextMenu" ||
+                          (e.key === "F10" && e.shiftKey)
+                        )
+                          showMenu({ anchor: menuAnchor(e), article: a });
                         if (e.key === "Enter" && available)
                           open(a, available.hash);
                       }}

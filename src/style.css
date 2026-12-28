@@ -6,7 +6,7 @@
   --tint: #e2f1eb;
   --quiet: #f6f8f7;
   --side: clamp(196px, 17vw, 265px);
-  --info: clamp(300px, 27vw, 430px);
+  --inspector-width: clamp(300px, 27vw, 430px);
   color: var(--ink);
   background: var(--surface);
   font: 14px/1.5
@@ -305,10 +305,11 @@ footer,
 }
 .workspace {
   display: flex;
+  min-width: 0;
   min-height: 0;
   flex: 1;
 }
-.sidebar {
+.libraryNav {
   background: var(--quiet);
   width: var(--side);
   border-right: 1px solid var(--line);
@@ -347,12 +348,12 @@ footer,
   margin-left: auto;
   font-size: 11px;
 }
-.sidebar .selected {
+.libraryNav .selected {
   color: var(--brand);
   background: var(--tint);
   border-radius: var(--radius);
 }
-.sidebar .selected,
+.libraryNav .selected,
 .selected > .navLink,
 .selected .navLink small,
 .navLink.selected small,
@@ -758,7 +759,8 @@ button.starred svg.lucide {
 }
 .inspector {
   border-left: 1px solid var(--line);
-  width: var(--info);
+  width: var(--inspector-width);
+  min-width: 0;
   background: var(--panel);
   display: flex;
   flex-direction: column;
@@ -1379,7 +1381,7 @@ footer span {
 @media (max-width: 1140px) {
   :root {
     --side: 182px;
-    --info: 288px;
+    --inspector-width: 288px;
   }
   .detailScroll {
     padding: 13px 16px;
@@ -1422,7 +1424,7 @@ footer span {
 @media (max-width: 995px) {
   :root {
     --side: 164px;
-    --info: 275px;
+    --inspector-width: 275px;
   }
   .listTop .plain {
     font-size: 0;

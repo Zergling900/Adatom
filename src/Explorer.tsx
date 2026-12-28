@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { byName, fileName, parent, texFile, type Entry } from "./project";
 import type { ProjectState } from "./useProject";
+import type { FileActions } from "./FileActions";
 import { sizeLabel } from "./ProjectData";
 
 export function FileIcon({
@@ -102,8 +103,12 @@ export function ResizeHandle({
     />
   );
 }
-type Props = { project: ProjectState; open: (name: string) => void };
-export function FileTabs({ project: p, open }: Props) {
+type Props = {
+  project: ProjectState;
+  open: (name: string) => void;
+  actions: FileActions;
+};
+export function FileTabs({ project: p, open, actions }: Props) {
   const tabs = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const node = tabs.current;
@@ -139,6 +144,7 @@ export function FileTabs({ project: p, open }: Props) {
             className={"fileTab" + (path === p.active ? " selected" : "")}
             key={path}
             data-file={path}
+            onContextMenu={(ev) => e && actions.context(ev, e)}
             onAuxClick={(e) => {
               if (e.button === 1) p.closeTab(path);
             }}
@@ -149,8 +155,16 @@ export function FileTabs({ project: p, open }: Props) {
               aria-label={path}
               tabIndex={path === p.active ? 0 : -1}
               title={path}
-              onClick={() => open(path)}
+              aria-haspopup="menu"
+              aria-keyshortcuts={
+                p.folder || path !== "main.tex" ? actions.renameKey : undefined
+              }
+              onClick={(ev) => {
+                ev.currentTarget.focus({ preventScroll: true });
+                open(path);
+              }}
               onKeyDown={(ev) => {
+                if (e) actions.shortcut(ev, e);
                 if (ev.key === "ArrowRight" || ev.key === "ArrowLeft") {
                   const n =
                     (i + (ev.key === "ArrowRight" ? 1 : -1) + p.tabs.length) %
@@ -221,6 +235,7 @@ type ExplorerProps = Props & {
 };
 export function Explorer({
   project: p,
+  actions,
   open,
   add,
   refresh,
@@ -369,6 +384,7 @@ export function Explorer({
               className={"treeRow" + (p.active === path ? " selected" : "")}
               key={path}
               data-file={path}
+              onContextMenu={(ev) => actions.context(ev, e)}
             >
               <button
                 role="treeitem"
@@ -388,7 +404,18 @@ export function Explorer({
                       : "") +
                   (primary ? " · 主文件" : "")
                 }
-                onClick={() => (dir ? toggle(path) : open(path))}
+                aria-haspopup="menu"
+                aria-keyshortcuts={
+                  !dir && (p.folder || path !== "main.tex")
+                    ? actions.renameKey
+                    : undefined
+                }
+                onKeyDown={(ev) => actions.shortcut(ev, e)}
+                onClick={(ev) => {
+                  ev.currentTarget.focus({ preventScroll: true });
+                  if (dir) toggle(path);
+                  else open(path);
+                }}
               >
                 {dir ? (
                   expanded ? (

@@ -18,17 +18,55 @@ const BINARY: usize = 64 * 1024 * 1024;
 const MAX_ENTRIES: usize = 10_000;
 const BATCH: usize = 16 * 1024 * 1024;
 
+mod files;
+use files::{Expected, stamp};
+
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Request {
     Open,
-    List { id: String },
-    Expand { id: String, path: String },
-    Read { id: String, path: String },
-    Compare { id: String, path: String },
-    Save { id: String, changes: Vec<Change> },
-    Dirty { id: String, dirty: bool },
-    Close { id: String },
+    List {
+        id: String,
+    },
+    Expand {
+        id: String,
+        path: String,
+    },
+    Read {
+        id: String,
+        path: String,
+    },
+    Compare {
+        id: String,
+        path: String,
+    },
+    CopyPath {
+        id: String,
+        path: String,
+        directory: bool,
+    },
+    Rename {
+        id: String,
+        path: String,
+        name: String,
+        expected: Expected,
+    },
+    Trash {
+        id: String,
+        path: String,
+        expected: Expected,
+    },
+    Save {
+        id: String,
+        changes: Vec<Change>,
+    },
+    Dirty {
+        id: String,
+        dirty: bool,
+    },
+    Close {
+        id: String,
+    },
 }
 
 #[derive(Deserialize)]
@@ -208,6 +246,9 @@ impl Workspace {
     }
     // Walk every component. Never create directories during preflight.
     fn target(&self, name: &str, mkdir: bool) -> Result<PathBuf> {
+        self.resolve(name, mkdir, false)
+    }
+    fn resolve(&self, name: &str, mkdir: bool, directory: bool) -> Result<PathBuf> {
         self.verify()?;
         ensure!(valid_path(name), "文件名或项目相对路径无效");
         let mut p = self.root.clone();
@@ -216,7 +257,10 @@ impl Workspace {
             p.push(part);
             if let Some(meta) = inspect(&p)? {
                 ensure!(p.canonicalize()?.starts_with(&self.root), "路径超出项目");
-                ensure!(meta.is_dir() == parts.peek().is_some(), "同名路径类型不符");
+                ensure!(
+                    meta.is_dir() == (directory || parts.peek().is_some()),
+                    "同名路径类型不符"
+                );
             } else if parts.peek().is_some() && mkdir {
                 fs::create_dir(&p)?;
                 ensure!(
@@ -320,11 +364,7 @@ impl Workspace {
                 } else {
                     kind(&name)
                 };
-                let stamp = m
-                    .modified()
-                    .ok()
-                    .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                    .map(|v| v.as_nanos().to_string());
+                let stamp = stamp(&m);
                 entries.push(json!({"path":path,"kind":k,"lazy":m.is_dir() && self.lazy && !self.expanded.contains(&path),"size":if m.is_dir(){0}else{m.len()},"stamp":stamp}));
             }
         }
@@ -516,6 +556,20 @@ pub fn run(lib: &Library, request: Request) -> Result<Value> {
         }
         Request::Read { id, path } => selected(&*lock(lib)?, &id)?.read(&path),
         Request::Compare { id, path } => selected(&*lock(lib)?, &id)?.compare(&path),
+        Request::CopyPath {
+            id,
+            path,
+            directory,
+        } => selected(&*lock(lib)?, &id)?.copy_path(&path, directory),
+        Request::Rename {
+            id,
+            path,
+            name,
+            expected,
+        } => selected(&*lock(lib)?, &id)?.rename(&path, &name, &expected),
+        Request::Trash { id, path, expected } => {
+            selected(&*lock(lib)?, &id)?.trash(&path, &expected, files::recycle)
+        }
         Request::Save { id, changes } => selected(&*lock(lib)?, &id)?.save(&changes),
         Request::Dirty { id, dirty } => {
             let mut g = lock(lib)?;
@@ -541,6 +595,10 @@ fn fixture(base: &Path) -> Result<PathBuf> {
     if !root.exists() {
         fs::create_dir(&root)?;
         fs::create_dir(root.join("writing"))?;
+        fs::write(
+            root.join("writing/menu-test.txt"),
+            "Synthetic file for the project menu.\n",
+        )?;
         fs::create_dir(root.join("data"))?;
         for example in ["measurements.xlsx", "example.png", "notes.pdf"] {
             let source = base.join(example);

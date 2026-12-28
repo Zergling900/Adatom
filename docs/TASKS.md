@@ -1,5 +1,10 @@
 # 任务与验证对应表
 
+## 文件菜单与布局
+
+- `tests/fileActions.spec.tsx` 覆盖文件树、标签、复制、快捷键、焦点与确认。`tests/project.spec.tsx` 核对主文件、未保存的其他标签、重名、外部更改和库内章节。`tests/app.spec.tsx` 验证书目删除与恢复。
+- `src-tauri/src/workspace/files/tests.rs` 验证路径约束、不覆盖重名、版本校验、内容保持和回收失败。`src/qaInteractions.ts` 在隔离桌面中检查三栏实际尺寸、助手位置和文件操作结果。
+
 ## 写作配色
 
 - `tests/texDecorations.spec.tsx` 在真实编辑器状态下验证 TeX、BibTeX、Markdown 与纯文本，覆盖编辑、撤销、显隐与点击引用。

@@ -125,4 +125,19 @@ it("creates a paper, two intents, a project, status and a note", async () => {
   await u.clear(screen.getByLabelText("搜索文献"));
   await u.type(screen.getByLabelText("搜索文献"), "First note");
   expect(screen.getAllByRole("listitem")).toHaveLength(1);
+  await u.clear(screen.getByLabelText("搜索文献"));
+  const paper = () => memory.revisions.find((r) => r.data.kind === "paper");
+  fireEvent.contextMenu(document.querySelector(".listRow .rowTitle")!);
+  await u.click(await screen.findByRole("menuitem", { name: "删除文献" }));
+  await waitFor(() => expect(paper().data.deleted).toBe(true));
+  await u.click(screen.getByRole("button", { name: /^回收站/ }));
+  const restored = await screen.findByRole("button", {
+    name: "Tungsten surface dynamics",
+  });
+  fireEvent.contextMenu(restored);
+  await u.click(await screen.findByRole("menuitem", { name: "恢复文献" }));
+  await waitFor(() => expect(paper().data.deleted).toBe(false));
+  expect(memory.revisions.filter((r) => r.data.kind === "intent")).toHaveLength(
+    2,
+  );
 }, 20000);

@@ -24,6 +24,10 @@ pub async fn snapshot(app: &tauri::AppHandle, name: &str) -> Reply<()> {
     if !matches!(
         name,
         "shelf"
+            | "library-return"
+            | "library-narrow"
+            | "library-chat"
+            | "library-chat-small"
             | "themes"
             | "writing-palette"
             | "fonts"
@@ -41,6 +45,8 @@ pub async fn snapshot(app: &tauri::AppHandle, name: &str) -> Reply<()> {
             | "hits"
             | "editor"
             | "project"
+            | "file-menu"
+            | "file-delete"
             | "selection"
             | "chat"
             | "revision"

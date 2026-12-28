@@ -73,6 +73,7 @@ export type AssistantProps = {
   visible: boolean;
   reading?: ReadingHost;
   activity?: (value: boolean) => void;
+  fileLock?: (value: boolean) => void;
   dictionary?: {
     glossary: string;
     personal: Term[];

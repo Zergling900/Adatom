@@ -7,7 +7,9 @@ import {
   assemble,
   byName,
   bytes,
+  checkPath,
   defaultEntry,
+  fileName,
   parent,
   texFile,
   validateBatch,
@@ -245,6 +247,148 @@ export function useProject(session: Session, fail: (msg: string) => void) {
       active: w.active === path ? tabs[idx] || tabs.at(-1) || "" : w.active,
       jump: undefined,
     });
+  }
+  async function copyPath(item: Entry) {
+    guard(work.key);
+    const f = live.current.folder;
+    if (!f) return item.path;
+    const address = await disk<string | null>("copyPath", {
+      id: f.id,
+      path: item.path,
+      directory: item.kind === "dir",
+    });
+    guard(f.id);
+    return address;
+  }
+  // These operations originate exclusively in the file menu. They are never
+  // part of a model's edit batch or a Ctrl+S save.
+  async function changeFile(item: Entry, name: string | null) {
+    guard(work.key);
+    const { path } = item,
+      f = live.current.folder;
+    if (saving.current) throw Error("请等待当前文件操作结束");
+    if (item.kind === "dir" || (!f && path === "main.tex"))
+      throw Error("请选择可修改的文件");
+    const nextPath = name === null ? "" : checkPath(parent(path) + name, !f);
+    if (name !== null) {
+      if (
+        !name ||
+        fileName(name) !== name ||
+        name.startsWith("~") ||
+        name.endsWith(".app")
+      )
+        throw Error("请输入普通文件名，不要包含目录");
+      if (nextPath === path) return;
+      const key = (v: string) => v.normalize("NFC").toLowerCase();
+      if (files().some((e) => e.path !== path && key(e.path) === key(nextPath)))
+        throw Error("同一目录中已有这个名称，请换一个文件名");
+    }
+    let replacement: Entry | undefined;
+    if (!f) {
+      const m = current.current.snapshot();
+      if (
+        !m ||
+        !Object.hasOwn(m.sources ?? {}, path) ||
+        current.current.changed ||
+        current.current.saving
+      )
+        throw Error("稿件已变化，请先核对当前版本");
+      const sources = { ...m.sources };
+      if (nextPath) sources[nextPath] = sources[path];
+      delete sources[path];
+      if (bytes(JSON.stringify({ ...m, sources })) > 4 * 1024 * 1024)
+        throw Error("库内稿件上限为 4 MiB");
+      current.current.edit({ sources });
+    } else {
+      const present = f.entries.find((e) => e.path === path);
+      if (modified(f).includes(path))
+        throw Error("这个文件有未保存的修改，请先保存再操作");
+      if (
+        !item.stamp ||
+        !present ||
+        present.stamp !== item.stamp ||
+        present.size !== item.size ||
+        f.changed.includes(path)
+      )
+        throw Error("文件已变化，请刷新并核对磁盘版本");
+      const fields = {
+        id: f.id,
+        path,
+        expected: {
+          size: item.size,
+          stamp: item.stamp,
+          etag: f.buffers[path]?.etag,
+        },
+      };
+      listingRequest.current++;
+      saving.current = true;
+      setBusy(true);
+      try {
+        if (name === null) await disk("trash", fields);
+        else replacement = await disk<Entry>("rename", { ...fields, name });
+        guard(f.id);
+      } catch (e) {
+        await refresh().catch(() => {});
+        throw e;
+      } finally {
+        saving.current = false;
+        setBusy(false);
+      }
+    }
+    opened.current++;
+    listingRequest.current++;
+    const w = live.current,
+      now = w.folder;
+    const reopen = !!replacement && replacement.kind !== item.kind;
+    const tabs = w.tabs.flatMap((p) =>
+      p !== path ? [p] : nextPath && !reopen ? [nextPath] : [],
+    );
+    const next: Work = {
+      ...w,
+      tabs,
+      active:
+        w.active !== path
+          ? w.active
+          : nextPath && !reopen
+            ? nextPath
+            : (tabs[w.tabs.indexOf(path)] ?? tabs.at(-1) ?? ""),
+      entry: w.entry !== path ? w.entry : texFile(nextPath) ? nextPath : "",
+      // Path changes already remount the affected tab. Do not reset another
+      // file's cursor, scroll position or unrelated pending edit batch.
+      undo:
+        w.undo?.entry === path ||
+        w.undo?.edits.some((edit) => edit.path === path)
+          ? undefined
+          : w.undo,
+      jump: undefined,
+    };
+    if (now) {
+      const buffers = { ...now.buffers };
+      if (nextPath && !reopen && Object.hasOwn(buffers, path))
+        buffers[nextPath] = buffers[path];
+      delete buffers[path];
+      const entries = now.entries.filter((e) => e.path !== path);
+      if (replacement) entries.push(replacement);
+      previews.retain(entries);
+      next.folder = {
+        ...now,
+        entries,
+        buffers,
+        changed: now.changed.filter((p) => p !== path),
+      };
+      if (now.projectKey && w.entry === path && !next.entry) {
+        try {
+          localStorage.removeItem(localKey("project-main/" + now.projectKey));
+        } catch {
+          /* Only a local hint. */
+        }
+      }
+    }
+    update(next);
+    if (reopen && w.active === path)
+      await open(nextPath).catch((e) =>
+        fail("已重命名，重新打开失败 · " + err(e)),
+      );
   }
   async function selectEntry(path: string, engine?: Manuscript["engine"]) {
     if (!live.current.folder || !texFile(path))
@@ -773,6 +917,8 @@ export function useProject(session: Session, fail: (msg: string) => void) {
     files,
     open,
     closeTab,
+    copyPath,
+    changeFile,
     selectEntry,
     openFolder,
     closeFolder,

@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "adatom"
-version = "0.9.3"
+version = "0.9.4"
 dependencies = [
  "adatom-core",
  "adatom-station",
@@ -12,7 +12,9 @@ dependencies = [
  "anyhow",
  "base64 0.23.1",
  "block2",
+ "dunce",
  "fontdb",
+ "gio",
  "libc",
  "objc2",
  "objc2-app-kit",
@@ -20,6 +22,7 @@ dependencies = [
  "objc2-web-kit",
  "reqwest",
  "rfd",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",
@@ -29,6 +32,7 @@ dependencies = [
  "ttf-parser",
  "uuid",
  "wait-timeout",
+ "windows",
  "windows-sys 0.61.2",
 ]
 

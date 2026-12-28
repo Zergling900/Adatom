@@ -74,6 +74,7 @@ import {
   type Content,
 } from "./project";
 import { Explorer, FileTabs, ResizeHandle } from "./Explorer";
+import { useFileActions } from "./FileActions";
 import { ProjectData, type Attachment } from "./ProjectData";
 import "./writer.css";
 import "./workspace.css";
@@ -151,6 +152,13 @@ export default function Writer({
   const { folder, data } = ws;
   const view = useRef<View | null>(null);
   const cache = useMemo<EditorCache>(() => new Map(), [ws.key]);
+  useEffect(() => {
+    // An editor can finish unmounting after a delete or rename. Never reuse
+    // its undo history if a different file later takes the same path.
+    if (!cache.size) return;
+    const names = new Set(ws.entries.map((e) => e.path));
+    for (const path of cache.keys()) if (!names.has(path)) cache.delete(path);
+  }, [cache, ws.entries]);
   const [cursor, position] = useState<Cursor>();
   const [translated, translate] = useState("");
   const [hiddenChinese, hideComments] = useState(false);
@@ -211,6 +219,7 @@ export default function Writer({
     />
   );
   const [attachment, attach] = useState<Attachment>();
+  const [assistantLocked, lockFiles] = useState(false);
   const nextChat = useRef<{ doc: string; seed: ChatSeed } | undefined>(
     undefined,
   );
@@ -536,6 +545,25 @@ export default function Writer({
     dialog(undefined);
     fail("");
   };
+  const fileActions = useFileActions(
+    ws,
+    active,
+    running || ws.busy || session.saving
+      ? "请等待当前任务完成。"
+      : proposal || assistantLocked
+        ? "请先完成助手请求或处理待审修改。"
+        : "",
+    editor.notice,
+    (path, nextPath) => {
+      cache.delete(path);
+      if (nextPath) cache.delete(nextPath);
+      output(undefined);
+      allow("");
+      inspect(undefined);
+      sourceMap({});
+      fail("");
+    },
+  );
   const button = (
     <button
       className="primary createDraft"
@@ -672,6 +700,7 @@ export default function Writer({
         visible={reading ? !!reading.target : active && showChat}
         reading={reading}
         activity={(engaged) => activity?.(engaged && showChat)}
+        fileLock={lockFiles}
         dictionary={dictionary}
         view={view}
         cursor={cursor?.path === ws.active ? cursor : undefined}
@@ -752,6 +781,7 @@ export default function Writer({
       hidden={!active}
     >
       {projectOptions}
+      {fileActions.controls}
       {!data ? (
         <div className="writingBody">
           {changeReview || (
@@ -1010,6 +1040,7 @@ export default function Writer({
                   <Explorer
                     key={ws.key}
                     project={ws}
+                    actions={fileActions}
                     open={(path) => openFile(path)}
                     add={addFile}
                     close={closeFolder}
@@ -1219,7 +1250,11 @@ export default function Writer({
                 }
               }}
             >
-              <FileTabs project={ws} open={(path) => openFile(path)} />
+              <FileTabs
+                project={ws}
+                open={(path) => openFile(path)}
+                actions={fileActions}
+              />
               {changeReview ||
                 (ws.active ? (
                   <>

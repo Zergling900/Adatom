@@ -1,5 +1,12 @@
 # 可复现测试
 
+## 文件菜单与布局
+
+1. 运行 `scripts/dev cargo test --locked -p adatom workspace::files` 和 `scripts/dev npm run test:ui`。在合成项目中验证变更文件名后仍可保存到新位置，目录、重名和过期的选中项均不能覆盖或删除其他文件。Mac 回车或 Windows、Linux 的 F2 仅对文件控件生效。
+2. 运行 `scripts/dev npm run qa`。从写作返回文献库，核对普通详情和 AI 面板。改名时保留扩展名选区，校验重名，取消删除一次，再确认并刷新。诊断程序只把合成文件移到临时项目中隐藏的位置。在 Mac 上复制路径使用独立的测试剪贴板并读回结果。
+3. 在具备完整环境的 Mac 上运行 `scripts/dev npm run qa -- --full --views`。核对 `library-return`、`library-narrow`、`library-chat`、`library-chat-small`、`file-menu` 和 `file-delete`。列表宽度应至少占窗口 42%，右栏与主栏相接，助手输入框和发送按钮应在右栏内。
+4. 系统回收另在支持回收的一次性测试卷验证。先确认系统为测试文件分配的回收目录也位于该测试卷，移入合成文件后读回原有字节，再恢复文件并卸载测试卷。没有独立回收目录时停止测试。
+
 ## 写作配色
 
 1. 运行 `scripts/dev node --test tests/themes.test.mjs` 和 `scripts/dev npm run test:ui`。检查浅色与深色独立保存、预览取消、低对比度修正、行内和跨行公式、转义百分号、逐字内容及 BibTeX 的网址。

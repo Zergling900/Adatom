@@ -282,6 +282,11 @@ export function WritingAssistant(host: AssistantProps) {
   const ui = useAssistant(host),
     p = host.workspace;
   const reading = host.reading;
+  const lockFiles = ui.busy || !!ui.pending || ui.hasReview;
+  useEffect(() => {
+    host.fileLock?.(lockFiles);
+    return () => host.fileLock?.(false);
+  }, [host.fileLock, lockFiles]);
   const engaged =
     !!ui.native ||
     !!ui.question ||

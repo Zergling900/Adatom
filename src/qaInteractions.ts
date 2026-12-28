@@ -77,6 +77,133 @@ async function until<T>(
   );
 }
 const query = (s: string) => document.querySelector<HTMLElement>(s);
+async function itemMenu(selector: string, corner = false) {
+  const row = await until(selector, () => query(selector));
+  const rect = row.getBoundingClientRect();
+  row.dispatchEvent(
+    new MouseEvent("contextmenu", {
+      bubbles: true,
+      cancelable: true,
+      clientX: corner ? innerWidth - 1 : rect.left + rect.width * 0.65,
+      clientY: corner ? innerHeight - 1 : rect.top + rect.height / 2,
+    }),
+  );
+  const menu = await until("context menu", () => query(".contextMenu"));
+  const b = menu.getBoundingClientRect();
+  if (b.top < 0 || b.left < 0 || b.bottom > innerHeight || b.right > innerWidth)
+    throw Error("context menu clipped");
+  return menu;
+}
+async function projectMenu() {
+  const row = (name: string) =>
+    '.treeRow[data-file="writing/' + name + '.txt"]';
+  const tab = (name: string) =>
+    '.fileTab[data-file="writing/' + name + '.txt"]';
+  const file = row("menu-test");
+  if (/Mac/i.test(navigator.platform)) {
+    await itemMenu(file);
+    await button("复制文件路径", ".contextMenu");
+    await until("private macOS pasteboard readback", () =>
+      query(".toast")?.textContent?.includes("已复制完整路径"),
+    );
+    await trace("absolute path verified on an isolated pasteboard");
+  }
+  await click(file + " [role=treeitem]");
+  await until("fixture loaded", () =>
+    query(".cm-content")?.textContent?.includes("Synthetic file"),
+  );
+  await itemMenu(file);
+  await shot("file-menu");
+  await click('.contextMenu [aria-label="重命名"]');
+  const input = () =>
+    until("name input", () =>
+      document.querySelector<HTMLInputElement>(
+        "dialog[open] .fileActionBody input",
+      ),
+    );
+  const field = await input();
+  if (field.selectionStart !== 0 || field.selectionEnd !== "menu-test".length)
+    throw Error("extension must be unselected");
+  async function rename(next: string) {
+    const box = await input();
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )!.set!.call(box, next);
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+    await button("重命名", "dialog[open]");
+  }
+  await rename("main.tex");
+  await until("reject occupied name", () =>
+    query(".fileActionBody [role=alert]"),
+  );
+  await rename("新文件.txt");
+  await until(
+    "renamed tab and row",
+    () =>
+      !query(file) &&
+      query(row("新文件")) &&
+      query(tab("新文件") + ".selected"),
+  );
+  const title = query(tab("新文件") + " [role=tab]")!;
+  title.focus();
+  title.dispatchEvent(
+    new KeyboardEvent("keydown", {
+      key: /Mac/i.test(navigator.platform) ? "Enter" : "F2",
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+  await rename("menu-test.txt");
+  await until("shortcut rename", () => query(file) && query(tab("menu-test")));
+  await itemMenu(tab("menu-test"), true);
+  await button("删除…", ".contextMenu");
+  await shot("file-delete");
+  await button("取消", "dialog[open]");
+  if (!query(file)) throw Error("file missing after cancel");
+  await click('.fileTab[data-file="writing/main.tex"] [role="tab"]');
+  await until("main text before managing other files", () =>
+    query(".cm-content")?.textContent?.includes(
+      "Adsorption on a model surface",
+    ),
+  );
+  const { EditorView } = await import("@codemirror/view");
+  const editor = EditorView.findFromDOM(query(".cm-content")!)!;
+  const originalSelection = editor.state.selection;
+  editor.dispatch({ selection: { anchor: 7, head: 14 } });
+  await itemMenu(file);
+  await click('.contextMenu [aria-label="重命名"]');
+  await rename("background.txt");
+  await until(
+    "inactive rename in place",
+    () => query(tab("background")) && !query(file),
+  );
+  await itemMenu(row("background"));
+  await button("删除…", ".contextMenu");
+  await click("dialog[open] .confirmTrash:not(:disabled)");
+  await until(
+    "trash closes just this tab",
+    () =>
+      !query(row("background")) &&
+      !query(tab("background")) &&
+      query(".cm-content")?.textContent?.includes(
+        "Adsorption on a model surface",
+      ),
+  );
+  await click('button[title="刷新文件夹"]');
+  if (query(file) || query(row("background")))
+    throw Error("trashed file reappeared");
+  if (
+    EditorView.findFromDOM(query(".cm-content")!) !== editor ||
+    editor.state.selection.main.anchor !== 7 ||
+    editor.state.selection.main.head !== 14
+  )
+    throw Error("background action disturbed the editor selection");
+  editor.dispatch({ selection: originalSelection });
+  await trace(
+    "file menu, no-clobber rename, shortcut, cancel, isolated recycle and refresh",
+  );
+}
 async function button(label: string, scope = "") {
   const el = await until(label, () =>
     [...document.querySelectorAll<HTMLButtonElement>(scope + " button")].find(
@@ -445,6 +572,13 @@ export async function interact() {
       !query(".swipeRow .trashAction:enabled") && query(".listRow.selected"),
   );
   await trace("bilingual row and reversible swipe reveal");
+  const articleMenu = await itemMenu(".listRow.selected");
+  if (!articleMenu.textContent?.includes("删除文献"))
+    throw Error("missing article menu");
+  articleMenu.dispatchEvent(
+    new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+  );
+  await until("dismiss article menu", () => !query(".contextMenu"));
   function setQuery(value: string) {
     const field = document.querySelector<HTMLInputElement>(
       'input[aria-label="搜索文献"]',
@@ -530,7 +664,7 @@ export async function interact() {
   await button("取消", ".profiles .backupPass");
   await trace("portable backup controls and restore mode");
   await click('dialog[open] button[aria-label="关闭对话框"]');
-  await button("证据表", ".sidebar");
+  await button("证据表", ".libraryNav");
   await until(
     "evidence records",
     () => document.querySelectorAll(".evidenceScroll tbody tr").length === 3,
@@ -823,6 +957,35 @@ export async function interact() {
     );
   }
   await button("文献库", ".tabs");
+  async function inspectReturn(view: string) {
+    await until("library after writing", () => query(".shelf"));
+    const sizes = await until("stable library columns after writing", () => {
+      const [nav, shelf, panel] = [".libraryNav", ".shelf", ".inspector"].map(
+        (sel) => query(sel)?.getBoundingClientRect(),
+      );
+      return (
+        nav &&
+        shelf &&
+        panel &&
+        !query(".writer")?.offsetWidth &&
+        Math.abs(nav.right - shelf.left) < 1 &&
+        Math.abs(shelf.right - panel.left) < 1 &&
+        Math.abs(panel.right - innerWidth) < 1 &&
+        shelf.width >= innerWidth * 0.42 &&
+        panel.width >= 270 &&
+        panel.width <= Math.max(300, innerWidth * 0.32) &&
+        [nav, shelf, panel].map((r) => Math.round(r.width)).join("/")
+      );
+    });
+    await trace(view + " columns " + sizes);
+    await shot(view);
+  }
+  await inspectReturn("library-return");
+  await theme("松夜");
+  await shot("small");
+  await inspectReturn("library-narrow");
+  await shot("normal");
+  await theme("青瓷");
   await button("写作", ".tabs");
   await until("preserved selection", () =>
     query(".cm-content")?.textContent?.includes("Demo:W110"),
@@ -1087,6 +1250,40 @@ export async function interact() {
     );
   });
   await shot("project");
+  await button("文献库", ".tabs");
+  await button("AI", ".sideTabs");
+  await until("chat follows project back to library", () =>
+    query(".readerChat textarea"),
+  );
+  await inspectReturn("library-chat");
+  await shot("small");
+  await theme("松夜");
+  await inspectReturn("library-chat-small");
+  await until("assistant fits after switching", () => {
+    const panel = query(".inspector")!.getBoundingClientRect();
+    return [".chatHeader", ".composer textarea", ".sendPrompt"].every((sel) => {
+      const box = query(".readerChat " + sel)?.getBoundingClientRect();
+      return (
+        box &&
+        box.width > 0 &&
+        box.left >= panel.left &&
+        box.right <= panel.right + 1 &&
+        box.bottom <= panel.bottom + 1
+      );
+    });
+  });
+  await shot("normal");
+  await theme("青瓷");
+  await button("写作", ".tabs");
+  await until(
+    "project and assistant return",
+    () =>
+      query(".writerChat textarea") &&
+      query(".cm-content")?.textContent?.includes(
+        "Adsorption on a model surface",
+      ),
+  );
+  await projectMenu();
   const { EditorView: CodeView } = await import("@codemirror/view");
   const currentSource = () =>
     CodeView.findFromDOM(query(".cm-content")!)!.state.doc.toString();

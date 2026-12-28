@@ -66,6 +66,10 @@ try {
       mkdirSync(".tools/views", { recursive: true });
       for (const name of [
         "shelf",
+        "library-return",
+        "library-narrow",
+        "library-chat",
+        "library-chat-small",
         "themes",
         "writing-palette",
         "fonts",
@@ -83,6 +87,8 @@ try {
         "hits",
         "editor",
         "project",
+        "file-menu",
+        "file-delete",
         "selection",
         "chat",
         "revision",

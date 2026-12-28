@@ -31,7 +31,7 @@ function setup(empty = false) {
     title: "Study",
     entries: [...files].map(([path, text]) => ({
       path,
-      kind: path === "raw.csv" ? "data" : "text",
+      kind: path.endsWith(".csv") ? "data" : "text",
       size: text.length,
       stamp: text,
     })),
@@ -73,6 +73,27 @@ function setup(empty = false) {
       case "dirty":
         signals.push(r.dirty);
         return;
+      case "copyPath":
+        if (!files.has(r.path)) throw Error("missing");
+        return "/Study/" + r.path;
+      case "rename":
+      case "trash": {
+        const bytes = files.get(r.path);
+        if (
+          bytes === undefined ||
+          r.expected.stamp !== bytes ||
+          r.expected.size !== bytes.length ||
+          (r.expected.etag && r.expected.etag !== bytes)
+        )
+          throw Error("文件已变化");
+        const next = r.path.slice(0, r.path.lastIndexOf("/") + 1) + r.name;
+        if (r.kind === "rename") {
+          if (files.has(next)) throw Error("重名");
+          files.set(next, bytes);
+        }
+        files.delete(r.path);
+        return listing().entries.find((e) => e.path === next);
+      }
       case "compare":
       case "read": {
         reads.push(r.path);
@@ -190,6 +211,110 @@ function setup(empty = false) {
       }),
   };
 }
+test("rename keeps the main document, other edits and save destinations coherent", async () => {
+  const s = setup(),
+    r = s.result;
+  await s.open();
+  const main = r.current.p.selected!;
+  expect(await r.current.p.copyPath(main)).toBe("/Study/main.tex");
+  await act(() => r.current.p.open("other.tex"));
+  act(() => r.current.p.edit("other.tex", "do not lose"));
+  await act(() => r.current.p.changeFile(main, "论文.tex"));
+  expect(r.current.p.entry).toBe("论文.tex");
+  expect(r.current.p.tabs).toEqual(["论文.tex", "other.tex"]);
+  expect(r.current.p.active).toBe("other.tex");
+  expect(r.current.p.dirty).toEqual(["other.tex"]);
+  expect(r.current.p.text).toBe("do not lose");
+  expect(s.files.has("main.tex")).toBe(false);
+  await act(() => r.current.p.open("论文.tex"));
+  expect(r.current.p.text).toContain("Hello");
+  act(() => r.current.p.edit("论文.tex", "updated"));
+  await act(() => r.current.p.save());
+  expect(s.files.get("论文.tex")).toBe("updated");
+  expect(s.files.get("other.tex")).toBe("do not lose");
+  expect(s.files.has("main.tex")).toBe(false);
+  await act(() => r.current.p.changeFile(r.current.p.selected!, null));
+  expect(r.current.p.tabs).toEqual(["other.tex"]);
+  expect(r.current.p.active).toBe("other.tex");
+  expect(r.current.p.entry).toBe("");
+  expect(s.files.has("论文.tex")).toBe(false);
+  expect(s.editorSave).not.toHaveBeenCalled();
+  expect(localStorage.length).toBe(0);
+});
+test("file actions reject collisions, uncommitted edits, stale listings and paths", async () => {
+  const s = setup(),
+    r = s.result;
+  await s.open();
+  const main = r.current.p.selected!;
+  for (const name of [
+    "Other.tex",
+    "other.tex",
+    "new/doc.tex",
+    "../moved.tex",
+    "PRN.txt",
+    ".env",
+    "~temp",
+    "project.app",
+  ]) {
+    await expect(r.current.p.changeFile(main, name)).rejects.toThrow();
+  }
+  act(() => r.current.p.edit(main.path, "work in progress"));
+  await expect(r.current.p.changeFile(main, null)).rejects.toThrow("未保存");
+  await expect(r.current.p.changeFile(main, "new.tex")).rejects.toThrow(
+    "未保存",
+  );
+  expect(r.current.p.text).toBe("work in progress");
+  await act(() => r.current.p.save());
+  await expect(r.current.p.changeFile(main, null)).rejects.toThrow("变化");
+  const fresh = r.current.p.selected!;
+  s.files.set(main.path, "external");
+  await act(async () => {
+    await expect(r.current.p.changeFile(fresh, null)).rejects.toThrow("已变化");
+  });
+  expect(r.current.p.folder?.changed).toContain("main.tex");
+  expect(s.files.get("main.tex")).toBe("external");
+  expect(r.current.p.text).toBe("work in progress");
+});
+test("renaming to a preview type reloads content read-only and handles unopened files", async () => {
+  const s = setup(),
+    r = s.result;
+  await s.open();
+  await act(() => r.current.p.changeFile(r.current.p.selected!, "sample.csv"));
+  expect(r.current.p.selected?.kind).toBe("data");
+  expect(r.current.p.active).toBe("sample.csv");
+  expect(r.current.p.editable).toBe(false);
+  expect(r.current.p.text).toContain("Hello");
+  const other = r.current.p.entries.find((e) => e.path === "other.tex")!;
+  await act(() => r.current.p.changeFile(other, null));
+  expect(r.current.p.active).toBe("sample.csv");
+  expect(s.reads).not.toContain("other.tex");
+  expect(s.files.has("other.tex")).toBe(false);
+});
+test("in-library chapters use relative paths, leave main.tex fixed and never invoke disk operations", async () => {
+  const s = setup(),
+    r = s.result;
+  const main = r.current.p.selected!;
+  await expect(r.current.p.changeFile(main, null)).rejects.toThrow();
+  act(() =>
+    r.current.p.stage(
+      [{ path: "chapters/test.tex", before: null, after: "chapter body" }],
+      "add",
+    ),
+  );
+  expect(await r.current.p.copyPath(r.current.p.selected!)).toBe(
+    "chapters/test.tex",
+  );
+  await act(() => r.current.p.changeFile(r.current.p.selected!, "intro.tex"));
+  expect(r.current.p.active).toBe("chapters/intro.tex");
+  expect(r.current.p.text).toBe("chapter body");
+  await act(() => r.current.p.changeFile(r.current.p.selected!, null));
+  expect(r.current.p.active).toBe("main.tex");
+  expect(r.current.p.get("chapters/intro.tex")).toBeUndefined();
+  expect(s.writes).toEqual([]);
+  expect(
+    invoke.mock.calls.filter(([, p]) => p?.action?.op === "workspace"),
+  ).toHaveLength(0);
+});
 test("coalesces reads, keeps an unsaved tab, and does not put project contents in library storage", async () => {
   const s = setup(),
     r = s.result;
