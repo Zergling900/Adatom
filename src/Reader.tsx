@@ -18,10 +18,10 @@ import {
 import type {
   PDFDocumentProxy,
   PDFDocumentLoadingTask,
-  RenderTask,
   PageViewport,
 } from "pdfjs-dist";
-import { TextLayer } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { PdfPages, usePageMode, selectionPage, type Surface } from "./PdfPages";
+import { useBeforeQuit } from "./desktopExit";
 import { openPDF, readPDF, pageText } from "./pdf";
 import { OcrPage, useRecognition } from "./Recognition";
 import {
@@ -105,9 +105,13 @@ export function Reader({
   const [page, setPage] = useState(jump?.page || progress?.page || 1);
   const [zoom, setZoom] = useState(progress?.zoom || 100);
   const [rotation, rotate] = useState(0);
-  const [width, setWidth] = useState(0);
+  const { flow, button } = usePageMode();
+  const [reset, resetScroll] = useState(0);
+  const [paint, painted] = useState(0);
+  const [active, setActive] = useState<Surface>();
+  const surface = active?.page === page ? active : undefined;
   const [error, showError] = useState("");
-  const [view, setView] = useState<PageViewport>();
+  const view = surface?.view;
   const [clip, select] = useState<Clip>();
   const [color, pick] = useState("#ffd452");
   const [find, toggleFind] = useState(false);
@@ -136,14 +140,15 @@ export function Reader({
     });
     return () => onPage(undefined);
   }, [pdf, page, hash, ocr, onPage]);
-  const surface = useRef<HTMLDivElement>(null),
-    scroll = useRef<HTMLDivElement>(null);
-  const popup = useSelectionPosition(surface, clip);
+  const scroll = useRef<HTMLDivElement>(null);
+  const popup = useSelectionPosition(scroll, clip);
   const position = useRef(jump ? 0 : progress?.position || 0);
   const loaded = useRef(false);
-  const rendered = useRef(false);
   const queued = useRef<number>(0);
   const destination = useRef<Rect[] | undefined>(jump?.rects);
+  const revealMatch = useRef<number | undefined>(
+    jump?.text ? jump.page : undefined,
+  );
   const stats = useRef({ page, zoom });
   const latest = useRef(remember);
   latest.current = remember;
@@ -185,33 +190,44 @@ export function Reader({
       void task?.destroy();
     };
   }, [hash, savePosition]);
-  useEffect(() => {
-    const observer = new ResizeObserver(([entry]) =>
-      setWidth(Math.max(215, Math.floor(entry.contentRect.width))),
-    );
-    observer.observe(scroll.current!);
-    return () => observer.disconnect();
-  }, []);
+  useBeforeQuit(async () => {
+    if (loaded.current) savePosition();
+    await positionWrites;
+  });
   useEffect(() => {
     savePosition();
   }, [pdf, page, zoom, savePosition]);
   useEffect(() => {
     if (jump?.hash !== hash) return;
     destination.current = jump.rects;
+    revealMatch.current = jump.text ? jump.page : undefined;
     position.current = 0;
-    if (scroll.current) scroll.current.scrollTop = 0;
+    resetScroll((x) => x + 1);
     setPage(pdf ? Math.min(pdf.numPages, Math.max(1, jump.page)) : jump.page);
   }, [jump, hash, pdf]);
   useEffect(() => {
-    if (!view || !destination.current?.length || !scroll.current) return;
+    if (
+      !view ||
+      !destination.current?.length ||
+      !scroll.current ||
+      jump?.page !== page
+    )
+      return;
     const y = box(view, destination.current[0]).top;
-    scroll.current.scrollTop = Math.max(0, y - 90);
+    const el = scroll.current;
+    if (!surface) return;
+    el.scrollTop +=
+      surface.host.getBoundingClientRect().top -
+      el.getBoundingClientRect().top +
+      Math.max(0, y - 90);
     destination.current = undefined;
   }, [view, jump, page]);
-  function goto(n: number) {
+  function goto(n: number, reveal = false) {
     if (!pdf || !Number.isFinite(n)) return;
+    destination.current = undefined;
+    revealMatch.current = reveal ? n : undefined;
     position.current = 0;
-    if (scroll.current) scroll.current.scrollTop = 0;
+    resetScroll((x) => x + 1);
     setPage(Math.min(pdf.numPages, Math.max(1, Math.floor(n))));
   }
   useEffect(() => {
@@ -245,76 +261,10 @@ export function Reader({
     return () => window.removeEventListener("keydown", keys);
   }, [pdf, page, onSelection]);
 
-  useEffect(() => {
-    if (!pdf || !width) return;
-    const host = surface.current!;
-    let render: RenderTask | undefined,
-      text: TextLayer | undefined,
-      stale = false;
-    rendered.current = false;
-    setView(undefined);
-    select(undefined);
-    showError("");
-    async function draw(documentPdf: PDFDocumentProxy) {
-      const sheet = await documentPdf.getPage(page);
-      if (stale) return;
-      const angle = (sheet.rotate + rotation) % 360;
-      const scale =
-        (Math.min(1120, width) * zoom) /
-        100 /
-        sheet.getViewport({ scale: 1, rotation: angle }).width;
-      const viewport = sheet.getViewport({ scale, rotation: angle });
-      const ratio = Math.min(
-        window.devicePixelRatio || 1,
-        2.5,
-        Math.sqrt(14_000_000 / (viewport.width * viewport.height)),
-        16384 / Math.max(viewport.width, viewport.height),
-      );
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.ceil(viewport.width * ratio);
-      canvas.height = Math.ceil(viewport.height * ratio);
-      const layer = document.createElement("div");
-      layer.className = "textLayer";
-      host.style.setProperty("--scale-factor", String(scale));
-      host.style.setProperty(
-        "--total-scale-factor",
-        String(scale * sheet.userUnit),
-      );
-      host.style.width = viewport.width + "px";
-      host.style.height = viewport.height + "px";
-      host.replaceChildren(canvas, layer);
-      render = sheet.render({
-        canvas,
-        viewport,
-        transform: [ratio, 0, 0, ratio, 0, 0],
-      });
-      text = new TextLayer({
-        container: layer,
-        viewport,
-        textContentSource: sheet.streamTextContent(),
-      });
-      const area = scroll.current!;
-      area.scrollTop =
-        position.current * (area.scrollHeight - area.clientHeight);
-      await Promise.all([render.promise, text.render()]);
-      if (stale) return;
-      rendered.current = true;
-      setView(viewport);
-    }
-    draw(pdf).catch((e) => {
-      if (!stale) showError("当前页未能完整显示。" + err(e));
-    });
-    return () => {
-      stale = true;
-      render?.cancel();
-      text?.cancel();
-      host.replaceChildren();
-      rendered.current = false;
-    };
-  }, [pdf, page, width, zoom, rotation]);
   // Opening the assistant resizes the page and rebuilds its text layer.
   // Keep the selected excerpt for chat until the page or document changes.
   useEffect(() => {
+    select(undefined);
     onSelection(undefined);
     return () => onSelection(undefined);
   }, [hash, page, onSelection]);
@@ -322,18 +272,10 @@ export function Reader({
   useEffect(() => {
     let timer = 0;
     function capture() {
-      if (!view || !rendered.current) return;
-      const selection = window.getSelection(),
-        host = surface.current;
-      if (
-        !host ||
-        !selection?.rangeCount ||
-        selection.isCollapsed ||
-        !host.contains(selection.anchorNode) ||
-        !host.contains(selection.focusNode)
-      ) {
-        return;
-      }
+      const selection = window.getSelection();
+      const selected = selectionPage(scroll.current, selection);
+      if (!selected || !selection) return;
+      const { host, view, page } = selected;
       const range = selection.getRangeAt(0);
       const bounds = host.getBoundingClientRect();
       const rects: Rect[] = [];
@@ -363,7 +305,13 @@ export function Reader({
     }
     function changed() {
       clearTimeout(timer);
-      timer = window.setTimeout(capture, 80);
+      // A sidebar resize can replace a live text layer in the next frame.
+      // Capture the first range immediately, then coalesce drag updates.
+      if (!timer) capture();
+      timer = window.setTimeout(() => {
+        timer = 0;
+        capture();
+      }, 50);
     }
     document.addEventListener("selectionchange", changed);
     // The text layer may become selectable before the bitmap has finished.
@@ -374,7 +322,7 @@ export function Reader({
       clearTimeout(timer);
       document.removeEventListener("selectionchange", changed);
     };
-  }, [page, hash, view, onSelection]);
+  }, [page, hash, paint, onSelection]);
   useEffect(() => {
     const needle = pdfTerm(term);
     if (!pdf || !find || !needle) {
@@ -398,7 +346,7 @@ export function Reader({
         if (!stopped) {
           hits(numbers);
           look(true);
-          if (numbers.length) goto(numbers[0]);
+          if (numbers.length) goto(numbers[0], true);
         }
       } catch (e) {
         if (!stopped) editor.notice(err(e), true);
@@ -412,15 +360,18 @@ export function Reader({
     };
   }, [pdf, hash, ocr, find, term, editor.notice]);
   useEffect(() => {
-    if (!view || !surface.current) return;
+    if (!surface) return;
     const queries = find
       ? [term]
       : jump?.page === page && jump.text
         ? Array.from(jump.text.matchAll(/【([^】]+)】/g), (m) => m[1])
         : [];
     if (!queries.some((q) => q.trim())) return;
-    return highlightText(surface.current, queries, scroll.current);
-  }, [view, term, find, jump, page]);
+    // Scrolling manually must not snap the reader back to the first hit.
+    const reveal = revealMatch.current === page;
+    if (reveal) revealMatch.current = undefined;
+    return highlightText(surface.host, queries, reveal ? scroll.current : null);
+  }, [view, term, find, jump, page, reset]);
 
   function add(style: Mark["style"]) {
     if (!clip) return;
@@ -469,6 +420,7 @@ export function Reader({
           <ChevronRight />
         </button>
         <i />
+        {button}
         <button
           title="缩小"
           disabled={zoom <= 50}
@@ -523,7 +475,10 @@ export function Reader({
             title="上一处"
             disabled={!results.length}
             onClick={() =>
-              goto(results.filter((n) => n < page).at(-1) || results.at(-1)!)
+              goto(
+                results.filter((n) => n < page).at(-1) || results.at(-1)!,
+                true,
+              )
             }
           >
             <ArrowUp />
@@ -531,7 +486,9 @@ export function Reader({
           <button
             title="下一处"
             disabled={!results.length}
-            onClick={() => goto(results.find((n) => n > page) || results[0])}
+            onClick={() =>
+              goto(results.find((n) => n > page) || results[0], true)
+            }
           >
             <ArrowDown />
           </button>
@@ -559,8 +516,7 @@ export function Reader({
                 if (
                   !current?.rangeCount ||
                   current.isCollapsed ||
-                  !surface.current?.contains(current.anchorNode) ||
-                  !surface.current.contains(current.focusNode) ||
+                  selectionPage(scroll.current, current)?.page !== clip.page ||
                   current.toString().trim() !== text
                 )
                   return Promise.reject(
@@ -617,19 +573,6 @@ export function Reader({
       <div
         ref={scroll}
         className="pageScroll"
-        onScroll={(e) => {
-          if (!rendered.current) return;
-          const el = e.currentTarget;
-          position.current = Math.min(
-            1,
-            Math.max(
-              0,
-              el.scrollTop / Math.max(1, el.scrollHeight - el.clientHeight),
-            ),
-          );
-          clearTimeout(queued.current);
-          queued.current = window.setTimeout(savePosition, 350);
-        }}
         onMouseDown={() => {
           select(undefined);
           onSelection(undefined);
@@ -642,24 +585,45 @@ export function Reader({
         ) : (
           !pdf && <p className="muted">正在打开 PDF…</p>
         )}
-        <div className="sheet">
-          <div className="paper" ref={surface} aria-busy={!view && !error} />
-          {view &&
-            marks
-              .filter(
-                (m) =>
-                  hashOf(article.data, m.data) === hash && m.data.page === page,
-              )
-              .flatMap(({ doc, data: m }) =>
-                m.rects.map((r, i) => (
-                  <span
-                    key={doc + i}
-                    className={"mark " + m.style}
-                    style={{ ...box(view, r), color: m.color }}
-                  />
-                )),
-              )}
-        </div>
+        {pdf && (
+          <PdfPages
+            outer={scroll}
+            kind="library"
+            flow={flow}
+            pdf={pdf}
+            zoom={zoom / 100}
+            rotation={rotation}
+            page={page}
+            reset={reset}
+            initial={position.current}
+            onPage={setPage}
+            onActive={setActive}
+            onPaint={() => painted((n) => n + 1)}
+            onPosition={(n, v) => {
+              position.current = v;
+              stats.current = { page: n, zoom };
+              clearTimeout(queued.current);
+              queued.current = window.setTimeout(savePosition, 350);
+            }}
+            overlay={(page, view) =>
+              marks
+                .filter(
+                  (m) =>
+                    hashOf(article.data, m.data) === hash &&
+                    m.data.page === page,
+                )
+                .flatMap(({ doc, data: m }) =>
+                  m.rects.map((r, i) => (
+                    <span
+                      key={doc + i}
+                      className={"mark " + m.style}
+                      style={{ ...box(view, r), color: m.color }}
+                    />
+                  )),
+                )
+            }
+          />
+        )}
       </div>
     </section>
   );

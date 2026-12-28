@@ -1,4 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { saveOffset, savedOffset } from "./chatBookmarks";
+import { rememberChats } from "./chatHistory";
 import { ModelPacks } from "./ModelPacks";
 import { ModelPicker, modelLabel } from "./ModelPicker";
 import { createPortal } from "react-dom";
@@ -45,6 +47,9 @@ import { FileIcon } from "./Explorer";
 import MarkdownView from "./MarkdownView";
 import { Modal } from "./Forms";
 import "./assistant.css";
+import { attachFile } from "./attachedFile";
+import { localKey } from "./localKeys";
+import { sizeLabel } from "./ProjectData";
 
 type UI = ReturnType<typeof useAssistant>;
 function ReviewStrip({ ui, host }: { ui: UI; host: AssistantProps }) {
@@ -118,12 +123,14 @@ function ReviewStrip({ ui, host }: { ui: UI; host: AssistantProps }) {
 }
 
 function AttachMenu({
+  addLocalFile,
   host,
   ui,
   done,
   seed,
 }: {
   host: AssistantProps;
+  addLocalFile: () => void;
   ui: UI;
   done: () => void;
   seed: string;
@@ -208,6 +215,13 @@ function AttachMenu({
           <X />
         </button>
       </div>
+      <button
+        className="addLocalFile"
+        onClick={addLocalFile}
+        disabled={ui.busy || !!ui.pending}
+      >
+        <Paperclip /> 从电脑附加文件…
+      </button>
       <label>
         <Search />
         <input
@@ -282,7 +296,72 @@ export function WritingAssistant(host: AssistantProps) {
   const ui = useAssistant(host),
     p = host.workspace;
   const reading = host.reading;
-  const lockFiles = ui.busy || !!ui.pending || ui.hasReview;
+  const picker = useRef<HTMLInputElement>(null);
+  const [pulling, pull] = useState(false);
+  const [deferFiles, setDeferFiles] = useState(() => {
+    try {
+      return localStorage.getItem(localKey("defer-files")) === "on";
+    } catch {
+      return false;
+    }
+  });
+  const [dragFile, drag] = useState(false);
+  const batch = useRef(0);
+  const latest = useRef(ui);
+  latest.current = ui;
+  useLayoutEffect(() => {
+    pull(false);
+    drag(false);
+    return () => {
+      batch.current++;
+    };
+  }, [
+    ui.thread,
+    p.key,
+    !!reading,
+    reading?.paper?.doc,
+    reading?.hash,
+    host.visible,
+  ]);
+  async function addLocalFiles(picked: FileList | File[]) {
+    const files = Array.from(picked);
+    if (!files.length) return;
+    if (pulling || ui.busy || ui.pending)
+      return ui.fail("请等待当前请求处理完成，再附加文件。");
+    if (files.length + ui.clips.length > 6)
+      return ui.fail("每次最多附加 6 份材料，请移除部分附件。");
+    const token = ++batch.current;
+    pull(true);
+    ui.fail("");
+    show(undefined);
+    try {
+      const added: Awaited<ReturnType<typeof attachFile>>[] = [];
+      for (const file of files) {
+        const item = await attachFile(file, deferFiles);
+        if (batch.current !== token) return;
+        if (added.some((x) => x.name === item.name))
+          throw Error("有同名的文件，请分别附加。");
+        added.push(item);
+      }
+      const now = latest.current;
+      if (now.busy || now.pending || now.clips.length + added.length > 6)
+        throw Error("对话状态已变化，请重新选择文件。");
+      if (now.clips.some((x) => added.some((a) => a.name === x.name)))
+        throw Error("已附加同名文档，请先移除再添加。");
+      for (const item of added) now.attach(item);
+      focus();
+    } catch (e) {
+      if (batch.current === token)
+        ui.fail(
+          e instanceof Error
+            ? e.message
+            : "未能读取附件，请确认格式和下载状态。",
+        );
+    } finally {
+      if (batch.current === token) pull(false);
+    }
+  }
+  const lockFiles = ui.busy || !!ui.pending || ui.hasReview || pulling;
   useEffect(() => {
     host.fileLock?.(lockFiles);
     return () => host.fileLock?.(false);
@@ -348,24 +427,49 @@ export function WritingAssistant(host: AssistantProps) {
     v.style.height = "auto";
     v.style.height = Math.min(154, Math.max(58, v.scrollHeight)) + "px";
   }, [ui.question, reading?.target]);
-  useEffect(() => {
-    const l = log.current;
-    if (!l) return;
-    l.scrollTop = l.scrollHeight;
-    let sticky = true;
-    const scroll = () => {
-      sticky = l.scrollHeight - l.scrollTop - l.clientHeight < 30;
+  // Keep a reader who scrolled into an older answer there, including when
+  // a response finishes or the panel moves between reading and writing.
+  const stick = useRef(true);
+  const canRemember =
+    host.resumeKey && ui.remember && !ui.temporary && !ui.native;
+  useLayoutEffect(() => {
+    const node = log.current;
+    if (!node || host.visible === false) return;
+    let top = canRemember ? savedOffset(ui.thread) : undefined;
+    stick.current = top === undefined;
+    const locate = () => {
+      if (node.clientHeight)
+        node.scrollTop = stick.current ? node.scrollHeight : (top ?? 0);
     };
-    const observer = new ResizeObserver(() => {
-      if (sticky) l.scrollTop = l.scrollHeight;
-    });
-    observer.observe(l);
-    l.addEventListener("scroll", scroll);
+    locate();
+    let pending: number | undefined;
+    const save = () => {
+      window.clearTimeout(pending);
+      if (canRemember && rememberChats()) saveOffset(ui.thread, top ?? null);
+    };
+    const scrolled = () => {
+      if (!node.clientHeight) return;
+      stick.current =
+        node.scrollHeight - node.scrollTop - node.clientHeight < 30;
+      top = stick.current ? undefined : Math.max(0, node.scrollTop);
+      window.clearTimeout(pending);
+      pending = window.setTimeout(save, 180);
+    };
+    const observer = new ResizeObserver(locate);
+    observer.observe(node);
+    node.addEventListener("scroll", scrolled);
+    window.addEventListener("pagehide", save);
     return () => {
       observer.disconnect();
-      l.removeEventListener("scroll", scroll);
+      node.removeEventListener("scroll", scrolled);
+      window.removeEventListener("pagehide", save);
+      save();
     };
-  }, [ui.items, ui.phase, ui.problem, ui.native?.lines, reading?.target]);
+  }, [ui.thread, host.visible, reading?.target, canRemember]);
+  useLayoutEffect(() => {
+    const node = log.current;
+    if (node && stick.current) node.scrollTop = node.scrollHeight;
+  }, [ui.items, ui.phase, ui.problem, ui.native?.lines]);
   const close = () => {
     show(undefined);
     focus();
@@ -379,11 +483,52 @@ export function WritingAssistant(host: AssistantProps) {
     ui.write(x);
   };
   const submit = () => {
+    if (pulling) return;
     show(undefined);
     void ui.submit();
   };
   const surface = (
-    <div className="assistantPanel">
+    <div
+      className="assistantPanel"
+      onDragOver={(event) => {
+        if (!event.dataTransfer.types.includes("Files")) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "copy";
+        drag(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node)) drag(false);
+      }}
+      onDrop={(event) => {
+        drag(false);
+        if (
+          !event.dataTransfer.files.length &&
+          !event.dataTransfer.types.includes("Files")
+        )
+          return;
+        event.preventDefault();
+        event.stopPropagation();
+        void addLocalFiles(event.dataTransfer.files);
+      }}
+      onPaste={(event) => {
+        const files = event.clipboardData.files;
+        if (!files.length) return;
+        event.preventDefault();
+        void addLocalFiles(files);
+      }}
+    >
+      <input
+        ref={picker}
+        type="file"
+        hidden
+        aria-label="选择本机附件"
+        multiple
+        onChange={(event) => {
+          const files = Array.from(event.currentTarget.files ?? []);
+          event.currentTarget.value = "";
+          void addLocalFiles(files);
+        }}
+      />
       <div className="chatHeader">
         <MessagesSquare />
         {ui.shared && (
@@ -546,8 +691,27 @@ export function WritingAssistant(host: AssistantProps) {
           </button>
         )}
         {menu === "attach" && (
-          <AttachMenu host={host} ui={ui} done={close} seed="" />
+          <AttachMenu
+            host={host}
+            ui={ui}
+            done={close}
+            seed=""
+            addLocalFile={() => picker.current?.click()}
+          />
         )}
+        {dragFile || pulling || ui.clips.some((v) => v.localFile) ? (
+          <div className="fileNotice" role="status">
+            {dragFile
+              ? "松开以附加文件，仅本轮可读"
+              : pulling
+                ? "正在本机读取文件…"
+                : ui.clips.some((v) => v.localFile?.initial?.binary)
+                  ? "含二进制文件。仅预览有限字节，发送前请确认。"
+                  : ui.clips.some((v) => v.localFile && !v.localFile.initial)
+                    ? "本轮按需读取。模型可请求这些文件的片段。"
+                    : "发送时附上可读文字。长文分段，助手仅可在本轮补读。"}
+          </div>
+        ) : null}
         <div className="composerFrame">
           <div className="contextChips">
             {reading?.paper &&
@@ -606,11 +770,33 @@ export function WritingAssistant(host: AssistantProps) {
             ))}
             {ui.clips.map((v, i) => (
               <button
-                title={v.name + " · 点击移除"}
+                title={
+                  v.name +
+                  (v.localFile
+                    ? " · " +
+                      sizeLabel(v.localFile.bytes) +
+                      (v.localFile.initial
+                        ? " · " +
+                          (v.localFile.initial.label ?? "文字") +
+                          " · " +
+                          v.localFile.initial.count +
+                          " " +
+                          v.localFile.initial.unit
+                        : " · 按需读取")
+                    : "") +
+                  " · 点击移除"
+                }
+                disabled={!!v.localFile && (ui.busy || !!ui.pending)}
                 key={i}
                 onClick={() => ui.add((old) => old.filter((x) => x !== v))}
               >
-                <span>{v.name}</span>
+                <span>
+                  {v.name}
+                  {v.localFile?.initial &&
+                  (v.localFile.initial.count > 1 || v.localFile.initial.limited)
+                    ? " · 节选"
+                    : ""}
+                </span>
                 <X />
               </button>
             ))}
@@ -633,9 +819,7 @@ export function WritingAssistant(host: AssistantProps) {
           />
           <div className="composeTools">
             <button
-              title={
-                reading ? "附加文献或待引用记录" : "附加文件、文献或待引用记录"
-              }
+              title={"附加文件、文献或待引用记录"}
               aria-label="添加上下文"
               onClick={() => show(menu === "attach" ? undefined : "attach")}
             >
@@ -650,15 +834,18 @@ export function WritingAssistant(host: AssistantProps) {
               compact
             />
             <span className="spacer" />
-            {ui.direct && (
-              <button
-                className="directHint"
-                title="本次对话已允许直接发送，点击恢复逐次确认"
-                onClick={ui.revoke}
-              >
-                直发中
-              </button>
-            )}
+            {ui.direct &&
+              !ui.clips.length &&
+              !ui.pins.length &&
+              !ui.missing && (
+                <button
+                  className="directHint"
+                  title="普通写作消息直接发送。点此开启逐次确认。"
+                  onClick={() => ui.chooseConfirmation(true)}
+                >
+                  直发中
+                </button>
+              )}
             {ui.refreshing ? (
               <small>正在读取…</small>
             ) : ui.busy ? (
@@ -675,7 +862,7 @@ export function WritingAssistant(host: AssistantProps) {
                 title="发送 · Enter"
                 aria-label="发送给助手"
                 className="sendPrompt"
-                disabled={!ui.question.trim() || !!ui.pending}
+                disabled={pulling || !ui.question.trim() || !!ui.pending}
                 onClick={submit}
               >
                 <ArrowUp />
@@ -903,7 +1090,36 @@ export function WritingAssistant(host: AssistantProps) {
                 </div>
               )
             )}
-            {ui.direct && (
+            <label className="check">
+              <input
+                type="checkbox"
+                disabled={ui.busy || !!ui.pending}
+                checked={ui.confirmEach}
+                onChange={(e) => ui.chooseConfirmation(e.target.checked)}
+              />
+              普通写作对话和本机附件发送前也先确认
+            </label>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={deferFiles}
+                disabled={pulling || ui.busy || !!ui.pending}
+                onChange={(event) => {
+                  const value = event.target.checked;
+                  setDeferFiles(value);
+                  try {
+                    localStorage.setItem(
+                      localKey("defer-files"),
+                      value ? "on" : "off",
+                    );
+                  } catch {
+                    ui.fail("当前设置只在本次生效。");
+                  }
+                }}
+              />
+              新附件先发文件名和大小，等助手按需读取
+            </label>
+            {ui.direct && ui.confirmEach && (
               <button className="plain" disabled={ui.busy} onClick={ui.revoke}>
                 恢复逐次确认发送
               </button>
@@ -1013,7 +1229,7 @@ export function WritingAssistant(host: AssistantProps) {
                 : scopes[ui.scope]}
             </button>
             <small>
-              助手可在应用内导航和修改稿件。多处修改、增建文件、数值或引用变化会先显示对照。新建对话或更换助手时，需重新授权直接发送。
+              助手可在应用内导航和修改稿件。多处修改、增建文件、数值或引用变化会先显示对照。普通写作对话默认按上方范围直接发送，可在聊天设置中改为逐次确认。手动加入的本机文件仅本轮可读。文献、项目补读、原生会话和自定义模型仍需核对。
             </small>
             {ui.problem && <p>{ui.problem}</p>}
           </div>

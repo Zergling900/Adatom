@@ -642,3 +642,22 @@
 .syncHint {
   line-height: 1.6;
 }
+
+.assistantPanel input[type="file"][hidden] {
+  display: none;
+}
+.assistMenu .addLocalFile,
+.fileNotice {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 12px;
+  line-height: 1.5;
+  background: var(--tint);
+  color: var(--brand);
+  padding: 6px 9px;
+  border-radius: 6px;
+}
+.fileNotice {
+  margin: 5px 10px;
+}

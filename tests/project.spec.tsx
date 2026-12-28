@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { setConfirmOrdinary } from "../src/chatBookmarks";
+import { localKey } from "../src/localKeys";
 import { test, expect, vi, beforeEach, afterEach } from "vitest";
 import { renderHook, act, cleanup, waitFor } from "@testing-library/react";
 import { useState } from "react";
@@ -12,6 +14,8 @@ const invoke = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke }));
 beforeEach(() => {
   localStorage.clear();
+  // Exercise the explicit preview/allow protocol, including follow-up reads.
+  setConfirmOrdinary(true);
   invoke.mockReset();
 });
 afterEach(() => cleanup());
@@ -239,7 +243,15 @@ test("rename keeps the main document, other edits and save destinations coherent
   expect(r.current.p.entry).toBe("");
   expect(s.files.has("论文.tex")).toBe(false);
   expect(s.editorSave).not.toHaveBeenCalled();
-  expect(localStorage.length).toBe(0);
+  expect(Object.keys(localStorage).sort()).toEqual(
+    [
+      localKey("confirm-ordinary-chat"),
+      localKey("writing-view/draft/a"),
+    ].sort(),
+  );
+  expect(JSON.stringify(localStorage)).not.toMatch(
+    /do not lose|updated|unsaved changes|Hello|other\.tex|text from second file/,
+  );
 });
 test("file actions reject collisions, uncommitted edits, stale listings and paths", async () => {
   const s = setup(),
@@ -338,7 +350,15 @@ test("coalesces reads, keeps an unsaved tab, and does not put project contents i
   expect(r.current.p.text).toBe("unsaved changes");
   expect(s.reads.length).toBe(2);
   expect(s.editorSave).not.toHaveBeenCalled();
-  expect(localStorage.length).toBe(0);
+  expect(Object.keys(localStorage).sort()).toEqual(
+    [
+      localKey("confirm-ordinary-chat"),
+      localKey("writing-view/draft/a"),
+    ].sort(),
+  );
+  expect(JSON.stringify(localStorage)).not.toMatch(
+    /do not lose|updated|unsaved changes|Hello|other\.tex|text from second file/,
+  );
   expect(s.signals).toEqual([true]);
   await expect(r.current.p.closeFolder()).rejects.toThrow(/先保存/);
   await act(() => r.current.p.save());

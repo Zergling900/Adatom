@@ -1,3 +1,6 @@
+import { PdfPages, usePageMode } from "./PdfPages";
+import { pdfPoint, savePdfPoint } from "./writerPosition";
+import { useBeforeQuit } from "./desktopExit";
 import { useState, useEffect, useMemo, useRef } from "react";
 import {
   ArrowUpRight,
@@ -37,6 +40,9 @@ export type CitationSource = {
   intent?: [string, string];
 };
 export type Attachment = {
+  localFile?: import("./attachedFile").SelectedFile;
+  partial?: boolean;
+  filePart?: boolean;
   selectionOnly?: boolean;
   focus?: number;
   source?: CitationSource;
@@ -557,26 +563,40 @@ function Sheet({
   );
 }
 function FilePDF({
+  scope,
   view,
   position,
   buffer,
   path,
   attach,
 }: {
+  scope: string;
   view: ProjectState["visibleExcerpt"];
   position: PreviewPosition;
   buffer: ArrayBuffer;
   path: string;
   attach: Attach;
 }) {
+  const [saved] = useState(() => position.pdf ?? pdfPoint(scope, path));
   const [pdf, set] = useState<PDFDocumentProxy>(),
-    [page, flip] = useState(position.pdf?.page ?? 1),
-    [zoom, scale] = useState(position.pdf?.zoom ?? 1),
+    [page, flip] = useState(saved?.page ?? 1),
+    [zoom, scale] = useState(saved?.zoom ?? 1),
     [issue, fail] = useState("");
-  const canvas = useRef<HTMLCanvasElement>(null);
+  const { flow, button } = usePageMode();
   const viewport = useRef<HTMLDivElement>(null);
-  const restore = useRef(position.pdf);
-  const selection = usePreviewSelection(pdf, page, (text, n) =>
+  const timer = useRef(0);
+  const flush = () => {
+    clearTimeout(timer.current);
+    if (position.pdf) savePdfPoint(scope, path, position.pdf);
+  };
+  useBeforeQuit(flush);
+  useEffect(() => flush, [scope, path, position]);
+  function record(n: number, top: number, left: number) {
+    position.pdf = { page: n, top, left, zoom };
+    clearTimeout(timer.current);
+    timer.current = window.setTimeout(flush, 250);
+  }
+  const selection = usePreviewSelection(viewport, pdf, page, (text, n) =>
     attach({
       path,
       text,
@@ -600,22 +620,23 @@ function FilePDF({
     };
   }, [view, path, page, pdf]);
   useEffect(() => {
-    const el = viewport.current;
-    if (!el) return;
-    const remember = () => {
-      position.pdf = { page, zoom, top: el.scrollTop, left: el.scrollLeft };
-    };
-    if (position.pdf?.page !== page) el.scrollTop = 0;
-    if (!restore.current) remember();
-    el.addEventListener("scroll", remember);
-    return () => el.removeEventListener("scroll", remember);
-  }, [page, zoom, position]);
+    if (!pdf) return;
+    const prev = position.pdf ?? saved;
+    record(
+      page,
+      prev?.page === page ? prev.top : 0,
+      viewport.current?.scrollLeft ?? prev?.left ?? 0,
+    );
+  }, [page, zoom, pdf]);
   useEffect(() => {
     let alive = true;
     const task = openPDF(buffer.slice(0));
     task.promise
       .then((p) => {
-        if (alive) set(p);
+        if (alive) {
+          flip((current) => Math.min(current, p.numPages));
+          set(p);
+        }
       })
       .catch((e) => {
         if (alive) fail(err(e));
@@ -625,42 +646,7 @@ function FilePDF({
       void task.destroy();
     };
   }, [buffer]);
-  useEffect(() => {
-    if (!pdf || !canvas.current) return;
-    const node = canvas.current;
-    let alive = true,
-      stop = () => {};
-    void pdf
-      .getPage(page)
-      .then((p) => {
-        if (!alive) return;
-        const w = p.getViewport({ scale: 1 }).width;
-        const viewport = p.getViewport({ scale: Math.min(3, 1600 / w) * zoom });
-        if (viewport.width * viewport.height > 18000000)
-          throw Error("页面过大，请缩小");
-        node.width = Math.round(viewport.width);
-        node.height = Math.round(viewport.height);
-        const el = node.closest<HTMLElement>(".projectPdf");
-        if (el && restore.current?.page === page) {
-          el.scrollTop = restore.current.top;
-          el.scrollLeft = restore.current.left;
-        }
-        restore.current = undefined;
-        if (el)
-          position.pdf = { page, zoom, top: el.scrollTop, left: el.scrollLeft };
-        const job = p.render({ canvas: node, viewport });
-        stop = () => job.cancel();
-        fail("");
-        return job.promise;
-      })
-      .catch((e) => {
-        if (alive) fail(err(e));
-      });
-    return () => {
-      alive = false;
-      stop();
-    };
-  }, [pdf, page, zoom]);
+
   return (
     <>
       <div className="tableControls">
@@ -679,6 +665,7 @@ function FilePDF({
         >
           <ChevronRight />
         </button>
+        {button}
         <button
           title="缩小页面"
           disabled={zoom <= 0.6}
@@ -708,10 +695,20 @@ function FilePDF({
       </div>
       {issue && <div className="texWarn">{issue}</div>}
       <div className="projectPdf" ref={viewport}>
-        <div className="projectSheet" style={{ width: 100 * zoom + "%" }}>
-          <canvas ref={canvas} />
-          {selection.layer}
-        </div>
+        {pdf && (
+          <PdfPages
+            outer={viewport}
+            pdf={pdf}
+            flow={flow}
+            page={page}
+            zoom={zoom}
+            kind="project"
+            onPage={flip}
+            initial={saved?.top}
+            left={saved?.left}
+            onPosition={record}
+          />
+        )}
       </div>
       {selection.result}
     </>
@@ -764,6 +761,7 @@ function Media({
   if (!buffer) return <p className="dataCaption">正在读取…</p>;
   return entry.kind === "pdf" ? (
     <FilePDF
+      scope={project.scope}
       view={project.visibleExcerpt}
       position={position}
       buffer={buffer}

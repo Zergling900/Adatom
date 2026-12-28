@@ -1,0 +1,61 @@
+/* Reserve the vertical scrollbar even before the first placeholder. On
+   systems with classic scrollbars, its late appearance changes the text
+   width and invalidates a selection made immediately after opening a PDF. */
+.pageScroll,
+.projectPdf,
+.texScroll {
+  scrollbar-gutter: stable;
+}
+@supports not (scrollbar-gutter: stable) {
+  .pageScroll,
+  .projectPdf,
+  .texScroll {
+    overflow-y: scroll;
+  }
+}
+.pdfFlow {
+  position: relative;
+  margin: 0 auto;
+  overflow-anchor: none;
+}
+.pdfFlow .pdfTile {
+  margin: 0 auto;
+  position: relative;
+  background: white;
+  isolation: isolate;
+}
+.pdfFlow .pdfTile + .pdfTile {
+  margin-top: 16px;
+}
+.pdfTile > .paper,
+.pdfTile > .previewSelection {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.pdfTile canvas {
+  display: block;
+}
+.texScroll,
+.projectPdf {
+  overflow-anchor: none;
+}
+.pdfTile > .error {
+  position: relative;
+  background: var(--panel);
+  padding: 12px;
+}
+.pdfMode {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.pdfMode span {
+  font-size: 11px;
+}
+@container (max-width:640px) {
+  .pdfMode span {
+    display: none;
+  }
+}

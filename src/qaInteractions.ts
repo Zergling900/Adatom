@@ -71,8 +71,9 @@ async function until<T>(
       label +
       " " +
       (
-        document.querySelector(".compileError,.texWarn,.failure,[role=alert]")
-          ?.textContent || ""
+        document.querySelector(
+          ".compileError,.texWarn,.failure,[role=alert],.writer .status",
+        )?.textContent || ""
       ).slice(0, 450),
   );
 }
@@ -347,7 +348,9 @@ export async function templatesCheck(papers: Article[]) {
 // The top quarter has exactly one line of black type on white. Compare
 // its painted pixels with the text layer independently of saved highlights.
 function sampleInk(span: HTMLElement) {
-  const canvas = document.querySelector<HTMLCanvasElement>(".paper canvas")!;
+  const canvas = document.querySelector<HTMLCanvasElement>(
+    ".pdfTile[data-current=true] .paper canvas",
+  )!;
   const frame = canvas.getBoundingClientRect(),
     line = span.getBoundingClientRect();
   const w = canvas.width,
@@ -386,13 +389,17 @@ function sampleInk(span: HTMLElement) {
   };
 }
 function relative(rect: DOMRect) {
-  const page = query(".paper")!.getBoundingClientRect();
+  const page = query(
+    ".pdfTile[data-current=true] .paper",
+  )!.getBoundingClientRect();
   return [rect.left - page.left, rect.top - page.top, rect.width, rect.height];
 }
 async function selectSample(scope: string, text: string) {
   if (scope === ".paper") {
     await until("painted reader page", () =>
-      query('.paper[aria-busy="false"] .textLayer span'),
+      query(
+        '.pdfTile[data-current=true] .paper[aria-busy="false"] .textLayer span',
+      ),
     );
     // A programmatic range does not move focus from the previous chat input
     // the way a pointer selection does in WebView2.
@@ -403,9 +410,26 @@ async function selectSample(scope: string, text: string) {
     )
       input.blur();
   }
+  if (scope !== ".paper") {
+    await until("rendered preview text", () =>
+      query(
+        scope +
+          " .pdfTile[data-current=true] [aria-busy=false] .textLayer span",
+      ),
+    );
+    if (
+      document.activeElement instanceof HTMLTextAreaElement ||
+      document.activeElement instanceof HTMLInputElement
+    )
+      document.activeElement.blur();
+  }
   const span = await until("selectable text in " + scope, () =>
     [
-      ...document.querySelectorAll<HTMLElement>(scope + " .textLayer span"),
+      ...document.querySelectorAll<HTMLElement>(
+        (scope === ".paper"
+          ? ".pdfTile[data-current=true] .paper"
+          : scope + " .pdfTile[data-current=true]") + " .textLayer span",
+      ),
     ].find(
       (s) =>
         s.firstChild?.nodeType === Node.TEXT_NODE &&
@@ -545,8 +569,38 @@ export async function interact() {
   await shot("reading-sheet");
   await click('.readingSheet button[aria-label="核对原文第 2 页"]');
   await until("reading evidence opens exact PDF page", () =>
-    query(".paper .textLayer span")?.textContent?.includes("page 2"),
+    query(
+      ".pdfTile[data-current=true] .paper .textLayer span",
+    )?.textContent?.includes("page 2"),
   );
+  await until(
+    "continuous page neighbours",
+    () => document.querySelectorAll(".pageScroll .pdfTile").length > 1,
+  );
+  const pages = query(".pageScroll")!;
+  pages.scrollTop = 0;
+  await until(
+    "scroll to first paper page",
+    () => query(".pageScroll [data-current=true]")?.dataset.page === "1",
+  );
+  await click(".readerTools .pdfMode");
+  await until(
+    "single page mode",
+    () => document.querySelectorAll(".pageScroll .pdfTile").length === 1,
+  );
+  await click('.readerTools button[title="下一页"]');
+  await until(
+    "single page navigation",
+    () => query(".pageScroll [data-current=true]")?.dataset.page === "2",
+  );
+  await click(".readerTools .pdfMode");
+  await until(
+    "back to continuous at page two",
+    () =>
+      query(".pageScroll .pdfFlow[data-mode=continuous] [data-current=true]")
+        ?.dataset.page === "2" && pages.scrollTop > 0,
+  );
+  await trace("vertical PDF scroll, single page and back with retained page");
   await button("文献库", ".tabs");
   if (query(".fullReading[open]")) await click(".fullReading > summary");
   await trace("full reading sheet, formula and inline page jump");
@@ -598,7 +652,9 @@ export async function interact() {
   await shot("hits");
   await click(".pageHits button[data-page='2']");
   await until("second search hit", () =>
-    query(".paper .textLayer span")?.textContent?.includes("page 2"),
+    query(
+      ".pdfTile[data-current=true] .paper .textLayer span",
+    )?.textContent?.includes("page 2"),
   );
   await button("文献库", ".tabs");
   setQuery("");
@@ -687,7 +743,9 @@ export async function interact() {
   );
   await button("第 2 页", ".evidenceScroll");
   await until("evidence source page", () =>
-    query(".paper .textLayer span")?.textContent?.includes("page 2"),
+    query(
+      ".pdfTile[data-current=true] .paper .textLayer span",
+    )?.textContent?.includes("page 2"),
   );
   await button("文献库", ".tabs");
   await trace("library audit and evidence project jump");
@@ -697,7 +755,9 @@ export async function interact() {
   const selected = query(".listRow.selected")!;
   selected.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
   await until("text layer", () =>
-    query(".paper .textLayer span")?.textContent?.includes("page 2"),
+    query(
+      ".pdfTile[data-current=true] .paper .textLayer span",
+    )?.textContent?.includes("page 2"),
   );
   await click('button[title="适应宽度"]');
   await wait(350);
@@ -714,7 +774,10 @@ export async function interact() {
   const width = needle.getBoundingClientRect().width;
   if (
     width <= 0 ||
-    width >= query(".textLayer span")!.getBoundingClientRect().width
+    width >=
+      query(
+        ".pdfTile[data-current=true] .textLayer span",
+      )!.getBoundingClientRect().width
   )
     throw Error("search should only mark the phrase");
   await until("found page", () =>
@@ -747,7 +810,9 @@ export async function interact() {
     await until("translation dismissed", () => !query(".clipBar"));
     await trace("local inline translation and dismissal");
   }
-  const span = await until("text span", () => query(".paper .textLayer span"));
+  const span = await until("text span", () =>
+    query(".pdfTile[data-current=true] .paper .textLayer span"),
+  );
   const range = document.createRange();
   range.setStart(span.firstChild!, 0);
   range.setEnd(span.firstChild!, 13);
@@ -829,7 +894,9 @@ export async function interact() {
   await click('button[title="上一页"]');
   await click('button[title="放大"]');
   await until("page switch", () =>
-    query(".textLayer span")?.textContent?.includes("page 1"),
+    query(".pdfTile[data-current=true] .textLayer span")?.textContent?.includes(
+      "page 1",
+    ),
   );
   await button("写作", ".tabs");
   await until("plain chat", () => query(".chatIntro"));
@@ -842,6 +909,42 @@ export async function interact() {
   )!;
   provider.value = "agy";
   provider.dispatchEvent(new Event("change", { bubbles: true }));
+  // Exercise both defaults, then inspect outgoing payloads in confirmation mode.
+  await click(".writerChat .directHint");
+  await until(
+    "explicit confirmation preference",
+    () => !query(".writerChat .directHint"),
+  );
+  const fixture = new DataTransfer();
+  fixture.items.add(
+    new File(
+      [
+        Uint8Array.from(atob(import.meta.env.VITE_ADATOM_WORD_FIXTURE), (x) =>
+          x.charCodeAt(0),
+        ),
+      ],
+      "Word QA.docx",
+    ),
+  );
+  const dropEvent = new Event("drop", { bubbles: true, cancelable: true });
+  Object.defineProperty(dropEvent, "dataTransfer", { value: fixture });
+  query(".writerChat textarea")!.dispatchEvent(dropEvent);
+  await until("Word attached to assistant only", () =>
+    query(".writerChat .contextChips")?.textContent?.includes("Word QA.docx"),
+  );
+  await chatMessage("核对 Word 正文");
+  const attachedText = await until(
+    "Word preview in confirmation mode",
+    () => query("dialog[open] .outgoingRequest")?.textContent,
+  );
+  if (
+    !attachedText.includes("钨 · 試料 42") ||
+    attachedText.includes("private reaction")
+  )
+    throw Error("Word context mismatch");
+  await button("取消", "dialog[open]");
+  await click('.writerChat .contextChips button[title*="Word QA.docx"]');
+  await trace("DOCX drag, preview and removal without library import");
   await chatMessage("为一篇合成样例论文规划每一章的段落");
   const example = await until(
     "Gemini blank manuscript preview",
@@ -1014,7 +1117,9 @@ export async function interact() {
     query(".readerChat .answer")?.textContent?.includes("核对原文"),
   );
   await until("PDF page restored for discussion", () =>
-    query(".paper .textLayer span")?.textContent?.includes("page 1"),
+    query(
+      ".pdfTile[data-current=true] .paper .textLayer span",
+    )?.textContent?.includes("page 1"),
   );
   await selectSample(".paper", "work function");
   try {
@@ -1025,7 +1130,10 @@ export async function interact() {
     await trace(
       "reader selection " +
         JSON.stringify({
-          ready: query(".paper")?.getAttribute("aria-busy") === "false",
+          ready:
+            query(".pdfTile[data-current=true] .paper")?.getAttribute(
+              "aria-busy",
+            ) === "false",
           selected:
             window.getSelection()?.toString().trim() === "work function",
           popup: !!query(".clipBar"),
@@ -1314,6 +1422,48 @@ export async function interact() {
   await theme("松夜");
   if ((await syntaxColors()) === lightColors)
     throw Error("writing syntax did not follow appearance");
+  const view = CodeView.findFromDOM(query(".editorPane .cm-content")!)!;
+  const savedSelection = view.state.selection;
+  view.focus();
+  const sampleIndex = originalSource.indexOf("Adsorption on a model surface");
+  if (sampleIndex < 0) throw Error("dark selection sample missing");
+  view.dispatch({ selection: { anchor: sampleIndex, head: sampleIndex + 10 } });
+  await until("focused dark selection has a dark, opaque background", () => {
+    const el = query(".editorPane .cm-focused .cm-selectionBackground");
+    if (!el) return false;
+    const color = getComputedStyle(el).backgroundColor;
+    const ctx = document.createElement("canvas").getContext("2d")!;
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, 1, 1);
+    const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+    return a > 220 && r * 0.213 + g * 0.715 + b * 0.072 < 145;
+  });
+  await trace("dark editor focused selection stays legible");
+  const mathIndex = originalSource.indexOf("$x = 2$");
+  if (mathIndex < 0) throw Error("missing hover fixture");
+  view.dispatch({
+    selection: { anchor: mathIndex + 2 },
+    effects: CodeView.scrollIntoView(mathIndex + 2, { y: "center" }),
+  });
+  const glyph = await until("visible source equation", () => {
+    const g = view.coordsForChar(mathIndex + 1);
+    const bounds = view.scrollDOM.getBoundingClientRect();
+    return g && g.top >= bounds.top && g.bottom <= bounds.bottom && g;
+  });
+  const x = glyph.left + (glyph.right - glyph.left) * 0.45,
+    y = (glyph.top + glyph.bottom) * 0.5;
+  const target = document.elementFromPoint(x, y);
+  if (!target || !view.contentDOM.contains(target))
+    throw Error("formula pointer outside editor");
+  target.dispatchEvent(
+    new MouseEvent("mousemove", { bubbles: true, clientX: x, clientY: y }),
+  );
+  await until("KaTeX equation on pointer hover", () =>
+    query(".formulaPopover .katex"),
+  );
+  await trace("CodeMirror math hover, no compiler or external request");
+  target.dispatchEvent(new MouseEvent("mouseleave", { bubbles: true }));
+  view.dispatch({ selection: savedSelection });
   await shot("dark-project");
   await theme("青瓷");
   if (
@@ -1687,9 +1837,24 @@ export async function interact() {
     await trace("SyncTeX round trip to an included chapter");
     await click('button[title="隐藏排版预览"]');
   }
+  const previousChapter = query(".fileTab.selected")?.dataset.file;
+  const previousSource = currentSource();
+  const previousHead = activeEditor().state.selection.main.head;
+  if (!previousChapter || !previousSource)
+    throw Error("no current chapter before close");
   await button("关闭文件夹", ".explorer");
   await until("folder closed", () => !query(".folderName"));
   await button("打开项目", ".writer .tools");
+  await until("restore last chapter instead of opening main.tex", () => {
+    return (
+      query(".fileTab.selected")?.dataset.file === previousChapter &&
+      !!query(".cm-content") &&
+      currentSource() === previousSource &&
+      activeEditor().state.selection.main.head === previousHead
+    );
+  });
+  await trace("restored last chapter, contents and exact caret");
+  await click(".treeRow[data-file='writing/main.tex'] button");
   await until(
     "saved chapter tree",
     () =>
@@ -1783,7 +1948,9 @@ export async function interact() {
       () => !query(".projectData .translatedLine"),
     );
     await until("new project text layer", () =>
-      query(".projectPdf .textLayer span")?.textContent?.includes("page 2"),
+      query(
+        ".projectPdf .pdfTile[data-current=true] .textLayer span",
+      )?.textContent?.includes("page 2"),
     );
     await chatMessage("请概括本页。");
     const payload = await until(
@@ -1945,7 +2112,72 @@ export async function interact() {
   await trace(
     "selective encrypted sync, terms and visible sizes in a temporary exchange directory",
   );
+  // Exit from a live chapter, with a transcript and unsent composer text.
+  await button("写作", ".tabs");
+  await button("打开项目", ".writer .tools");
+  await until(
+    "actual reopen project",
+    () =>
+      query(".folderName") &&
+      query(
+        ".treeRow[data-file='writing/chapters/01-introduction.tex'] button",
+      ),
+  );
+  await click(
+    ".treeRow[data-file='writing/chapters/01-introduction.tex'] button",
+  );
+  await until("chapter loaded before app restart", () =>
+    query(".cm-content")?.textContent?.includes("surface energy changes"),
+  );
+  activeEditor().dispatch({ selection: { anchor: 11 } });
+  if (!query(".writerChat textarea")?.offsetWidth)
+    await button("助手", ".writer .tools");
+  await model("QA 续接普通会话", "仅用于 QA 的续接回答");
+  const draftBox = query(".writerChat textarea")!;
+  Object.getOwnPropertyDescriptor(
+    HTMLTextAreaElement.prototype,
+    "value",
+  )!.set!.call(draftBox, "尚未发送的 QA 草稿");
+  draftBox.dispatchEvent(new Event("input", { bubbles: true }));
+  await until(
+    "stored QA composer",
+    () =>
+      document.querySelector<HTMLTextAreaElement>(".writerChat textarea")
+        ?.value === "尚未发送的 QA 草稿",
+  );
+  await wait(410);
   observer.disconnect();
   if (problems.size) throw Error([...problems].join(" ").slice(0, 500));
   await trace("native UI selection, progress write, intent and writer");
+}
+
+export async function verifyRestart() {
+  const { EditorView } = await import("@codemirror/view");
+  await until(
+    "external writer, last tab and cursor across native restart",
+    () => {
+      const source = query(".editorPane .cm-content");
+      return (
+        query(".fileTab.selected")?.dataset.file ===
+          "writing/chapters/01-introduction.tex" &&
+        source?.textContent?.includes("surface energy changes") &&
+        EditorView.findFromDOM(source)?.state.selection.main.head === 11
+      );
+    },
+  );
+  await until("completed transcript and unsent draft on restart", () => {
+    const box = document.querySelector<HTMLTextAreaElement>(
+      ".writerChat textarea",
+    );
+    return (
+      !!box?.offsetWidth &&
+      box.value === "尚未发送的 QA 草稿" &&
+      query(".writerChat")?.textContent?.includes("仅用于 QA 的续接回答")
+    );
+  });
+  if (query("dialog[open],.chatWorking,.reviewStrip"))
+    throw Error("restart replayed operation");
+  await trace(
+    "restored project, chapter caret and chat draft after process restart",
+  );
 }

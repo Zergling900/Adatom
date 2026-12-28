@@ -1,17 +1,25 @@
 // ASCII only so that string offsets equal byte offsets.
-export function sample() {
+export function sample(count = 2) {
+  const pages = Array.from({ length: count }, (_, i) => i + 1);
+  const fontObject = 3 + 2 * count;
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
-    "<< /Type /Pages /Count 2 /Kids [3 0 R 5 0 R] >>",
+    "<< /Type /Pages /Count " +
+      count +
+      " /Kids [" +
+      pages.map((n) => 1 + 2 * n + " 0 R").join(" ") +
+      "] >>",
   ];
-  for (const n of [1, 2]) {
+  for (const n of pages) {
     const text =
       "BT /F1 24 Tf 48 660 Td (Adatom sample page " +
       n +
       ") Tj ET" +
       " BT /F1 18 Tf 48 458 Td (The work function is 4.5 eV.) Tj ET";
     objects.push(
-      "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 512 720] /Resources << /Font << /F1 7 0 R >> >> /Contents " +
+      "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 512 720] /Resources << /Font << /F1 " +
+        fontObject +
+        " 0 R >> >> /Contents " +
         (2 * n + 2) +
         " 0 R >>",
       "<< /Length " + text.length + " >>\nstream\n" + text + "\nendstream",

@@ -1,3 +1,4 @@
+import { forgetBookmarks } from "./chatBookmarks";
 import { localKey } from "./localKeys.ts";
 import { localBook, uuid, writeList } from "./personalReplica.ts";
 import type { Provider } from "./assistantPlan.ts";
@@ -113,7 +114,7 @@ export function rememberChats() {
 }
 export function setRememberChats(on: boolean) {
   localStorage.setItem(preference(), on ? "on" : "off");
-  if (!on) localStorage.removeItem(localKey("resume-chat"));
+  if (!on) forgetBookmarks();
   window.dispatchEvent(new Event("adatom-chat-preference"));
 }
 function storeHistory(next: Thread[]) {
@@ -146,13 +147,7 @@ export function selectThread(id: string, on: boolean, updated: number) {
 export function removeThread(id: string) {
   const next = threads().filter((t) => t.id !== id);
   storeHistory(next);
-  const key = localKey("resume-chat");
-  try {
-    if (JSON.parse(localStorage.getItem(key) || "null")?.id === id)
-      localStorage.removeItem(key);
-  } catch {
-    /* ignore invalid bookmark */
-  }
+  forgetBookmarks(id);
   return next;
 }
 

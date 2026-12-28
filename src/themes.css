@@ -102,14 +102,67 @@
 .app .cm-editor .cm-cursor {
   border-left-color: var(--ink);
 }
-.app .cm-editor .cm-selectionMatch,
-.app .cm-editor .cm-selectionBackground,
-.app .cm-editor.cm-focused .cm-selectionBackground {
+.app .cm-editor .cm-selectionMatch {
   background: color-mix(
     in srgb,
     var(--syntax-accent, var(--brand)) 23%,
     var(--surface)
   );
+}
+/* The focused CodeMirror rule ships with a light selection. Address the
+   actual layer, including focus, so dark syntax stays legible during drag. */
+.app .cm-editor .cm-selectionLayer .cm-selectionBackground,
+.app
+  .cm-editor.cm-focused
+  > .cm-scroller
+  > .cm-selectionLayer
+  .cm-selectionBackground {
+  background-color: #badbfa;
+  background-color: color-mix(in srgb, var(--brand) 26%, var(--surface));
+}
+:root[data-appearance="dark"]
+  .app
+  .cm-editor
+  .cm-selectionLayer
+  .cm-selectionBackground {
+  background-color: #294a69;
+  background-color: color-mix(in srgb, #548ac5 36%, var(--surface));
+}
+:root[data-appearance="dark"]
+  .app
+  .writer
+  :is(
+    input,
+    textarea,
+    .diffEditor .cm-content,
+    .diffEditor .cm-line,
+    .diffEditor .cm-line *
+  )::selection {
+  background: #255887;
+  color: #fff;
+  -webkit-text-fill-color: #fff;
+}
+.app .cm-editor .cm-tooltip:has(.formulaPopover) {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+  box-shadow: 0 5px 24px #0002;
+}
+.formulaPopover {
+  max-width: min(620px, 70vw);
+  max-height: min(320px, 44vh);
+  overflow: auto;
+  padding: 12px 16px;
+  line-height: 1.5;
+  font-size: 16px;
+  color: var(--ink);
+}
+.formulaPopover .katex-display {
+  margin: 0;
+}
+.formulaPopover.unrendered {
+  font: 13px/1.5 system-ui;
+  color: var(--muted);
 }
 .app .cm-editor .cm-searchMatch {
   background: var(--warning-tint);

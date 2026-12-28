@@ -6,6 +6,14 @@
 
 工作台关闭前依次检查项目文件、文稿保存和临时对话。阅读位置与会话书签仅在本机维护，恢复时重新核对文献记录、附件散列、文稿范围和历史开关。只显示历史文字和草稿，不恢复执行授权。
 
+## 0.9.6 项目、阅读与会话恢复
+
+- `workspace/bookmark.rs` 仅在本机应用数据目录保存最近一次主动选中的项目根目录及目录身份，按文献库设备标识隔离。前端只能请求恢复已保存的目录摘要，恢复时重新核对目录并分发新句柄。明确关闭文件夹会清除书签。目录路径不写入手稿或同步事件。
+- `writerPosition.ts` 和 `useProject.ts` 对照当前文件树恢复相对标签和活动文件。每个项目最多保留 16 个打开的标签、24 处光标和 16 处 PDF 位置。只读入活动文件。库内自动保存与外部项目的手动保存分开处理。
+- `chatBookmarks.ts` 按工作环境保留最多 10 个普通对话恢复点。完成的问答只存一份，另存输入草稿、助手、部分范围偏好和阅读位置。兼容旧版单个书签。临时对话、外部会话编号、附件、待执行操作和授权不会由此恢复。
+- `PdfPages.tsx` 在三个阅读区域复用同一绘制逻辑。`pdfFlow.ts` 保存页偏移量，通过二分查找定位页码。只挂载视口附近最多 9 页，连续模式为每张画布设置像素预算，离开窗口时取消绘制并释放画布。坐标、批注和划选都对应各自页面。公式悬停走本地 KaTeX，不执行编译。
+- `attachedFile.ts` 只持有用户交给当前聊天的浏览器 File 对象。短期引用跟随本次问题构建，与项目文件、文献库权限及外部客户端的磁盘访问相互独立。参见[助手的请求边界](docs/AI_ARCHITECTURE.md)。
+
 ## 0.9.4 文献库布局与项目文件
 
 文献库导航使用独立的 `.libraryNav`，避免 PDF 查看器的通用侧栏样式。详情栏使用 `--inspector-width`，主题的 `--info` 只用于颜色。写作区切走时继续保留编辑器状态，隐藏的内容不参与文献库布局。
@@ -59,7 +67,7 @@ flowchart TD
 | 位置 | 职责 |
 |---|---|
 | `src/main.tsx`、`Shelf`、`Inspector`、`Forms` | 本机库、筛选、编辑、导入和版本历史。记录保存携带预期的父修订 |
-| `src/Reader.tsx`、`pdf.ts`、`Recognition.tsx` | PDF.js 工作线程、视口变换、文本层、批注和本机 OCR。单页画布，换页取消旧渲染 |
+| `src/Reader.tsx`、`pdf.ts`、`Recognition.tsx` | PDF.js 工作线程、视口变换、文本层、批注和本机 OCR。连续滚动或单页显示，离开绘制范围取消旧渲染 |
 | `src/SelectionTranslation.tsx`、`PreviewSelection.tsx`、`translation.ts`、`src-tauri/src/translation.rs` | [划词翻译](docs/TRANSLATION.md)复用 PDF 文字层。自动请求只走本机，文献阅读器额外提供独立的手动 Google 请求。运行时能力来自本机快照。缺组件时保留词典命中，系统错误暂停同一目标的自动请求 |
 | `src/EvidenceTable.tsx`、`observations.ts` | 将选段、笔记和引用联系到版本及页码，输出 Markdown、CSV 和 JSON |
 | `src/Research.tsx`、`semantic.ts`、`Discovery.tsx` | AI 输入范围和预算、证据定位、向量空间及发现收件箱 |

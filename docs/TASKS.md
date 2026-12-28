@@ -1,5 +1,14 @@
 # 任务与验证对应表
 
+## 0.9.6 阅读和连续工作
+
+| 任务 | 对应检查 |
+| --- | --- |
+| 连续滚动、单页和按页选区 | `tests/pdfFlow.test.mjs`、`src/qaReader.tsx`、桌面交互 |
+| 项目、光标和普通会话恢复 | `workspace::bookmark`、`tests/resume.spec.tsx`、`tests/project.spec.tsx`、独立进程重开 |
+| 本机附件直读和临时地址 | `tests/table.test.mjs`、`tests/chat.spec.tsx`、隔离 WebView 拖放 |
+| 深色选择、公式悬停 | `tests/formula.spec.tsx`、桌面编辑器与对照 |
+
 ## 窗口、退出和更新
 
 - `tests/resume.spec.tsx`、`tests/chat.spec.tsx` 与 `tests/resident.spec.tsx` 覆盖本机恢复、退出时的写入和更新行为。平台清单与限制见[桌面生命周期](TEST_STRATEGY.md#桌面生命周期)。

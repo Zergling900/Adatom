@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, it } from "vitest";
-import { bindDevice } from "../src/localKeys";
+import { bindDevice, localKey } from "../src/localKeys";
 import { saveThread, setRememberChats, removeThread } from "../src/chatHistory";
+import { saveOffset, savedOffset } from "../src/chatBookmarks";
 import type { Article } from "../src/model";
 import {
   saveConversation,
@@ -49,6 +50,53 @@ it("temporary conversations and disabled history leave no bookmark", () => {
   setRememberChats(false);
   setRememberChats(true);
   expect(restoreConversation("scope")).toBeUndefined();
+});
+it("keeps independent project bookmarks across upgrades, closure and opt-out", () => {
+  localStorage.setItem(
+    localKey("resume-chat"),
+    JSON.stringify({
+      scope: "older",
+      id: "a",
+      provider: "codex",
+      draft: "from previous version",
+      useHistory: true,
+    }),
+  );
+  saveConversation("next", "b", "claude", "do not resend this", false, true, {
+    reviewAll: true,
+    writingNone: true,
+  });
+  saveOffset("b", 126);
+  expect(restoreConversation("older")?.draft).toBe("from previous version");
+  expect(restoreConversation("next")).toMatchObject({
+    provider: "claude",
+    draft: "do not resend this",
+    items: [],
+    useHistory: false,
+    reviewAll: true,
+    writingNone: true,
+    readingNone: false,
+  });
+  expect(savedOffset("b")).toBe(126);
+  saveConversation("older", "private", "codex", "sensitive", false, false);
+  expect(restoreConversation("older")).toBeUndefined();
+  expect(restoreConversation("next")?.draft).toBe("do not resend this");
+  setRememberChats(false);
+  setRememberChats(true);
+  expect(restoreConversation("next")).toBeUndefined();
+  expect(savedOffset("b")).toBeUndefined();
+});
+it("bounds recent drafts, tolerates invalid local values and preserves the active project", () => {
+  localStorage.setItem(localKey("resume-chat"), "{");
+  expect(restoreConversation("malformed")).toBeUndefined();
+  for (let n = 0; n < 11; n++)
+    saveConversation("scope" + n, "id" + n, "agy", "draft" + n, true, true);
+  expect(restoreConversation("scope0")).toBeUndefined();
+  expect(restoreConversation("scope10")?.draft).toBe("draft10");
+  expect(() =>
+    saveConversation("scope10", "id10", "agy", "a".repeat(100001), false, true),
+  ).toThrow();
+  expect(restoreConversation("scope10")?.draft).toBe("draft10");
 });
 it("opens only tabs still local and matching the same paper", () => {
   const tabs = [

@@ -9,9 +9,10 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
-import type { PDFDocumentProxy, RenderTask } from "pdfjs-dist";
+import type { PDFDocumentProxy } from "pdfjs-dist";
 import { api, err } from "./model";
 import { openPDF } from "./pdf";
+import { PdfPages, usePageMode } from "./PdfPages";
 import { usePreviewSelection } from "./PreviewSelection";
 import type { Build } from "./writing";
 
@@ -42,51 +43,12 @@ export function TeXPreview({
 }) {
   const [pdf, load] = useState<PDFDocumentProxy>();
   const [page, flip] = useState(1),
-    [zoom, scale] = useState(1),
-    [width, resize] = useState(0);
-  const [size, measure] = useState({ x: 1, y: 1 });
+    [zoom, scale] = useState(1);
+  const { flow, button } = usePageMode();
   const [point, mark] = useState<{ x: number; y: number; page: number }>();
   const [problem, fail] = useState("");
   const root = useRef<HTMLDivElement>(null);
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const dot = useRef<HTMLDivElement>(null);
-  const last = useRef<
-    { pdf: PDFDocumentProxy; page: number; w: number; h: number } | undefined
-  >(undefined);
-  const zoomRef = useRef(zoom);
-  zoomRef.current = zoom;
-  const selection = usePreviewSelection(pdf, page, discuss);
-  useEffect(() => {
-    // Resize the last surface immediately while the splitter moves. Commit
-    // one sharp render after the last change, with the text layer at the
-    // same displayed width.
-    let timer = 0,
-      previous = -1;
-    const observer = new ResizeObserver(([entry]) => {
-      const w = entry.contentRect.width;
-      if (previous === w) return;
-      previous = w;
-      window.clearTimeout(timer);
-      const node = canvas.current,
-        old = last.current;
-      if (!old || !node || w < 40) {
-        resize(w);
-        return;
-      }
-      const scale = Math.min(
-        3,
-        Math.max(0.2, ((w - 26) * zoomRef.current) / old.w),
-      );
-      node.style.width = old.w * scale + "px";
-      node.style.height = old.h * scale + "px";
-      timer = window.setTimeout(() => resize(w), 110);
-    });
-    observer.observe(root.current!);
-    return () => {
-      observer.disconnect();
-      window.clearTimeout(timer);
-    };
-  }, []);
+  const selection = usePreviewSelection(root, pdf, page, discuss);
   useEffect(() => {
     let active = true;
     let task: ReturnType<typeof openPDF> | undefined;
@@ -104,54 +66,17 @@ export function TeXPreview({
       void task?.destroy();
     };
   }, [build.id]);
-  useEffect(() => {
-    const target = canvas.current;
-    if (!pdf || !target || width < 40) return;
-    let active = true;
-    let task: RenderTask | undefined;
-    const buffer = document.createElement("canvas");
-    if (last.current?.pdf !== pdf || last.current?.page !== page)
-      target.style.visibility = "hidden";
-    void (async () => {
-      const p = await pdf.getPage(page);
-      if (!active) return;
-      const base = p.getViewport({ scale: 1 });
-      measure({ x: base.width, y: base.height });
-      const factor = Math.min(
-        3,
-        Math.max(0.2, ((width - 26) * zoom) / base.width),
-      );
-      const ratio = Math.min(2, window.devicePixelRatio || 1);
-      const viewport = p.getViewport({ scale: factor * ratio });
-      buffer.width = Math.round(viewport.width);
-      buffer.height = Math.round(viewport.height);
-      task = p.render({ canvas: buffer, viewport });
-      await task.promise;
-      if (!active) return;
-      target.width = buffer.width;
-      target.height = buffer.height;
-      const ctx = target.getContext("2d");
-      if (!ctx) throw Error("预览画布不可用");
-      ctx.drawImage(buffer, 0, 0);
-      buffer.width = buffer.height = 1;
-      last.current = { pdf, page, w: base.width, h: base.height };
-      target.style.width = viewport.width / ratio + "px";
-      target.style.height = viewport.height / ratio + "px";
-      target.style.visibility = "";
-      if (dot.current)
-        dot.current.scrollIntoView({ block: "center", inline: "center" });
-    })().catch((e) => {
-      if (active) fail(err(e));
+  // Centre a SyncTeX result once. Scrolling back through this page must
+  // not drag the user back to the last highlighted line.
+  const centered = useRef<typeof point>(undefined);
+  function center(el: HTMLDivElement | null) {
+    if (!point || !el || centered.current === point) return;
+    centered.current = point;
+    requestAnimationFrame(() => {
+      if (el.isConnected && centered.current === point)
+        el.scrollIntoView({ block: "center", inline: "center" });
     });
-    return () => {
-      active = false;
-      task?.cancel();
-    };
-  }, [page, pdf, width, zoom]);
-  useEffect(() => {
-    if (point && point.page === page)
-      dot.current?.scrollIntoView({ block: "center", inline: "center" });
-  }, [point, page]);
+  }
   async function lookup(position: object) {
     if (stale) return fail("正文已变更，重新编译后可定位");
     try {
@@ -194,6 +119,7 @@ export function TeXPreview({
         >
           <ChevronRight />
         </button>
+        {button}
         <button
           title="缩小"
           disabled={zoom < 0.65}
@@ -221,32 +147,27 @@ export function TeXPreview({
         </button>
       </div>
       <div className="texScroll" ref={root}>
-        <div
-          className="texPage"
-          title="划选文字翻译 · 双击预览回到源码"
-          onDoubleClick={(event) => {
-            window.getSelection()?.removeAllRanges();
-            const b = event.currentTarget.getBoundingClientRect();
-            void lookup({
-              page,
-              x: ((event.clientX - b.left) / b.width) * size.x,
-              y: ((event.clientY - b.top) / b.height) * size.y,
-            });
-          }}
-        >
-          <canvas ref={canvas} />
-          {selection.layer}
-          {point && point.page === page && (
-            <div
-              className="texDot"
-              ref={dot}
-              style={{
-                top: (point.y / size.y) * 100 + "%",
-                left: (point.x / size.x) * 100 + "%",
-              }}
-            />
-          )}
-        </div>
+        {pdf && (
+          <PdfPages
+            outer={root}
+            kind="tex"
+            flow={flow}
+            pdf={pdf}
+            page={page}
+            zoom={zoom}
+            onPage={flip}
+            onLocate={(page, x, y) => void lookup({ page, x, y })}
+            overlay={(n, v) =>
+              point?.page === n && (
+                <div
+                  className="texDot"
+                  ref={center}
+                  style={{ top: point.y * v.scale, left: point.x * v.scale }}
+                />
+              )
+            }
+          />
+        )}
       </div>
       {selection.result}
       {problem ? (

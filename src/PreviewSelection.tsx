@@ -1,94 +1,44 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState, type RefObject } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { MessagesSquare } from "lucide-react";
-import { TextLayer } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { selectionPage } from "./PdfPages";
 import {
   SelectionTranslation,
   useSelectionPosition,
 } from "./SelectionTranslation";
 
-// Project and TeX canvases have different backing resolutions. Fit the text
-// to the displayed sheet in CSS pixels, independently of the device ratio.
 export function usePreviewSelection(
+  area: RefObject<HTMLDivElement | null>,
   pdf: PDFDocumentProxy | undefined,
   page: number,
   discuss?: (text: string, page: number) => void,
 ) {
-  const layer = useRef<HTMLDivElement>(null);
-  const [text, choose] = useState("");
-  const popup = useSelectionPosition(layer, text);
+  const [clip, choose] = useState<{ page: number; text: string }>();
+  const text = clip?.text;
+  const popup = useSelectionPosition(area, text);
   useEffect(() => {
-    const host = layer.current;
+    const host = area.current;
     if (!pdf || !host) return;
-    let live = true,
-      timer = 0;
-    let rendering: TextLayer | undefined;
-    function draw() {
-      rendering?.cancel();
-      host!.replaceChildren();
-      choose("");
-      const width = host!.getBoundingClientRect().width;
-      if (width < 1) return;
-      void pdf!
-        .getPage(page)
-        .then((sheet) => {
-          if (!live || width !== host!.getBoundingClientRect().width) return;
-          const scale = width / sheet.getViewport({ scale: 1 }).width;
-          const viewport = sheet.getViewport({ scale });
-          host!.style.setProperty("--scale-factor", String(scale));
-          host!.style.setProperty(
-            "--total-scale-factor",
-            String(scale * sheet.userUnit),
-          );
-          const container = document.createElement("div");
-          container.className = "textLayer";
-          host!.replaceChildren(container);
-          rendering = new TextLayer({
-            container,
-            viewport,
-            textContentSource: sheet.streamTextContent(),
-          });
-          return rendering.render();
-        })
-        .catch(() => {
-          /* A missing text layer must not interrupt the PDF canvas. */
-        });
-    }
-    let resizeTimer = 0,
-      previous = 0;
-    const observer = new ResizeObserver(([entry]) => {
-      const width = entry.contentRect.width;
-      if (width === previous) return;
-      window.clearTimeout(resizeTimer);
-      const first = previous === 0;
-      previous = width;
-      if (first) {
-        draw();
-        return;
-      }
-      host.style.visibility = "hidden";
-      resizeTimer = window.setTimeout(() => {
-        host.style.visibility = "";
-        draw();
-      }, 100);
-    });
-    observer.observe(host);
+    choose(undefined);
+    let timer = 0;
     function changed() {
       clearTimeout(timer);
       timer = window.setTimeout(() => {
-        const s = window.getSelection();
-        if (
-          !s?.rangeCount ||
-          s.isCollapsed ||
-          !host!.contains(s.anchorNode) ||
-          !host!.contains(s.focusNode)
-        ) {
-          choose("");
-          return;
-        }
-        choose(s.toString().trim());
-      }, 80);
+        const s = window.getSelection(),
+          surface = selectionPage(host, s);
+        const text = surface && s ? s.toString().trim() : "";
+        choose((prev) =>
+          surface && text
+            ? prev?.page === surface.page && prev.text === text
+              ? prev
+              : { text, page: surface.page }
+            : undefined,
+        );
+      }, 35);
     }
+    // A PDF text layer can become selectable before its canvas is ready.
+    host.addEventListener("pdf-rendered", changed);
+    changed();
     function escape(event: KeyboardEvent) {
       if (
         event.key === "Escape" &&
@@ -99,19 +49,13 @@ export function usePreviewSelection(
     document.addEventListener("selectionchange", changed);
     document.addEventListener("keydown", escape);
     return () => {
-      live = false;
       clearTimeout(timer);
-      window.clearTimeout(resizeTimer);
-      host.style.visibility = "";
-      rendering?.cancel();
-      observer.disconnect();
-      host.replaceChildren();
+      host.removeEventListener("pdf-rendered", changed);
       document.removeEventListener("selectionchange", changed);
       document.removeEventListener("keydown", escape);
     };
-  }, [pdf, page]);
+  }, [area, pdf, page]);
   return {
-    layer: <div className="previewSelection" ref={layer} />,
     result: text && (
       <div
         className="previewTranslation"
@@ -123,8 +67,8 @@ export function usePreviewSelection(
             className="discussSelection"
             title="把选段附到聊天"
             onClick={() => {
-              discuss(text, page);
-              choose("");
+              discuss(text, clip.page);
+              choose(undefined);
               window.getSelection()?.removeAllRanges();
             }}
           >
@@ -134,7 +78,7 @@ export function usePreviewSelection(
         <SelectionTranslation
           text={text}
           close={() => {
-            choose("");
+            choose(undefined);
             window.getSelection()?.removeAllRanges();
           }}
         />

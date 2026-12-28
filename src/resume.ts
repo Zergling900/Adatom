@@ -1,3 +1,9 @@
+import {
+  bookmarks,
+  setBookmark,
+  forgetBookmarks,
+  type Bookmark,
+} from "./chatBookmarks";
 import { localKey } from "./localKeys";
 import type { Panel } from "./Inspector";
 import { rememberChats, threads } from "./chatHistory";
@@ -68,7 +74,6 @@ export function restoreReading(
 
 // A bookmark points to an already-sanitized, completed transcript. Never
 // persist native session handles, file grants, attachments, or edit plans.
-const chatKey = () => localKey("resume-chat");
 export function saveConversation(
   scope: string,
   id: string,
@@ -76,40 +81,41 @@ export function saveConversation(
   draft: string,
   useHistory: boolean,
   enabled: boolean,
+  options?: Pick<Bookmark, "reviewAll" | "writingNone" | "readingNone">,
 ) {
-  if (!enabled || !rememberChats() || !scope) {
-    localStorage.removeItem(chatKey());
-    return;
-  }
+  if (!rememberChats()) return forgetBookmarks();
+  if (!scope) return;
+  if (!enabled) return setBookmark(scope);
   if (draft.length > 100_000) throw Error("问题草稿过长，请先另存");
-  localStorage.setItem(
-    chatKey(),
-    JSON.stringify({ scope, id, provider, draft, useHistory }),
-  );
+  setBookmark(scope, {
+    scope,
+    id,
+    provider,
+    draft,
+    useHistory,
+    reviewAll: options?.reviewAll === true,
+    writingNone: options?.writingNone === true,
+    readingNone: options?.readingNone === true,
+  });
 }
 export function restoreConversation(
   scope: string,
-): (ChatSeed & { draft: string }) | undefined {
+):
+  | (ChatSeed & { draft: string; writingNone: boolean; readingNone: boolean })
+  | undefined {
   try {
     if (!rememberChats()) return;
-    const r = JSON.parse(localStorage.getItem(chatKey()) || "null");
-    if (
-      !scope ||
-      r?.scope !== scope ||
-      typeof r.id !== "string" ||
-      typeof r.draft !== "string" ||
-      r.draft.length > 100_000
-    )
-      return;
+    const r = bookmarks().find((v) => v.scope === scope);
+    if (!scope || !r) return;
     const thread = threads().find((t) => t.id === r.id);
-    if (!["codex", "claude", "agy", "custom"].includes(r.provider)) return;
-    if (!thread && !r.draft) return;
     return {
       thread: thread?.id,
       provider: thread?.provider ?? r.provider,
       items: thread?.items ?? [],
       useHistory: r.useHistory === true,
-      reviewAll: false,
+      reviewAll: r.reviewAll === true,
+      writingNone: r.writingNone === true,
+      readingNone: r.readingNone === true,
       draft: r.draft,
     };
   } catch {

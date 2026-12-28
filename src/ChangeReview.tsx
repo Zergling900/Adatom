@@ -3,6 +3,7 @@ import { ChevronDown, ChevronUp, X, FileDiff } from "lucide-react";
 import { EditorState } from "@codemirror/state";
 import { EditorView, lineNumbers } from "@codemirror/view";
 import { sourceLanguage } from "./writingLanguage";
+import { formulaHover } from "./formulaHover";
 import { syntaxTheme } from "./syntaxTheme";
 import { getChunks, unifiedMergeView } from "@codemirror/merge";
 import { type FileEdit } from "./project";
@@ -34,6 +35,7 @@ export function ChangeReview({
         doc: edit.after,
         extensions: [
           syntaxTheme,
+          /\.(?:tex|ltx)$/i.test(edit.path) ? formulaHover : [],
           EditorState.readOnly.of(true),
           EditorView.editable.of(false),
           EditorView.contentAttributes.of({

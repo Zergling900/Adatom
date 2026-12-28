@@ -4,7 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p .tools
 if [[ -x .tools/node/bin/node && -x .tools/cargo/bin/cargo ]]; then source scripts/env.sh; fi
-unset VITE_ADATOM_QA VITE_ADATOM_PORTABLE_QA ADATOM_TEST_HOME ADATOM_DIAGNOSTIC ADATOM_TEST_BACKUP ADATOM_QA_ALL_PAGES TAURI_CONFIG
+unset VITE_ADATOM_QA VITE_ADATOM_WORD_FIXTURE VITE_ADATOM_PORTABLE_QA ADATOM_TEST_HOME ADATOM_DIAGNOSTIC ADATOM_TEST_BACKUP ADATOM_QA_ALL_PAGES TAURI_CONFIG
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}"
 npm run tauri -- build --bundles app >.tools/release.log 2>&1 || { tail -36 .tools/release.log | cut -c1-240;exit 1; }
 tail -8 .tools/release.log

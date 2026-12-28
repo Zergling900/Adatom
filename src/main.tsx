@@ -443,11 +443,17 @@ function App() {
       className="app"
       onDragOver={(e) => {
         e.preventDefault();
-        if (e.dataTransfer.types.includes("Files") && !busy) drop(true);
+        if (e.dataTransfer.types.includes("Files") && !busy)
+          drop(
+            !(
+              e.target instanceof Element && e.target.closest(".assistantPanel")
+            ),
+          );
       }}
       onDragLeave={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node)) drop(false);
       }}
+      onDropCapture={() => drop(false)}
       onDrop={(e) => {
         e.preventDefault();
         drop(false);

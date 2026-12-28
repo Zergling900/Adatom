@@ -76,7 +76,7 @@ export function highlightText(
     const r = first.getBoundingClientRect(),
       s = area.getBoundingClientRect();
     if (r.top < s.top + 12 || r.bottom > s.bottom - 12)
-      area.scrollTop += r.top - s.top - 72;
+      area.scrollTop += Math.max(bounds.top - s.top, r.top - s.top - 72);
     if (r.left < s.left || r.right > s.right)
       area.scrollLeft += r.left - s.left - 40;
   }

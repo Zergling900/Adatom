@@ -1,4 +1,5 @@
-//! A folder chosen by the user is a session-scoped capability. The UI never
+//! The native picker can remember the last folder. Each opening, including a
+//! resume, issues a new session-scoped capability. The UI never
 //! supplies an absolute path. Listing a cloud folder reads metadata only.
 use crate::Library;
 use adatom_store::{digest, uid};
@@ -18,6 +19,7 @@ const BINARY: usize = 64 * 1024 * 1024;
 const MAX_ENTRIES: usize = 10_000;
 const BATCH: usize = 16 * 1024 * 1024;
 
+mod bookmark;
 mod files;
 use files::{Expected, stamp};
 
@@ -25,6 +27,9 @@ use files::{Expected, stamp};
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Request {
     Open,
+    Resume {
+        key: String,
+    },
     List {
         id: String,
     },
@@ -369,7 +374,7 @@ impl Workspace {
             }
         }
         Ok(
-            json!({"id":self.id, "projectKey":digest(self.root.as_os_str().as_encoded_bytes()),"lazy":self.lazy, "title":self.root.file_name().unwrap_or_default().to_string_lossy(), "entries":entries, "limited":limited, "skipped":skipped}),
+            json!({"id":self.id, "projectKey":bookmark::key(&self.root),"lazy":self.lazy, "title":self.root.file_name().unwrap_or_default().to_string_lossy(), "entries":entries, "limited":limited, "skipped":skipped}),
         )
     }
     fn compare(&self, name: &str) -> Result<Value> {
@@ -518,17 +523,31 @@ pub fn pending(lib: &Library) -> bool {
 }
 pub fn run(lib: &Library, request: Request) -> Result<Value> {
     match request {
-        Request::Open => {
-            #[cfg(all(feature = "qa-runner", debug_assertions))]
-            let path = fixture(&lib.base)?;
-            #[cfg(not(all(feature = "qa-runner", debug_assertions)))]
-            let Some(path) = rfd::FileDialog::new()
-                .set_title("打开写作与研究数据所在的项目文件夹")
-                .pick_folder()
-            else {
-                return Ok(Value::Null);
+        Request::Open | Request::Resume { .. } => {
+            let saved = bookmark::file(lib)?;
+            let restoring = matches!(request, Request::Resume { .. });
+            let mut folder = if let Request::Resume { key } = request {
+                let Some(project) = bookmark::recover(&saved, &key)? else {
+                    return Ok(Value::Null);
+                };
+                #[cfg(all(feature = "qa-runner", debug_assertions))]
+                ensure!(
+                    project.root == lib.base.join("Surface study").canonicalize()?,
+                    "非测试项目"
+                );
+                project
+            } else {
+                #[cfg(all(feature = "qa-runner", debug_assertions))]
+                let path = fixture(&lib.base)?;
+                #[cfg(not(all(feature = "qa-runner", debug_assertions)))]
+                let Some(path) = rfd::FileDialog::new()
+                    .set_title("打开写作与研究数据所在的项目文件夹")
+                    .pick_folder()
+                else {
+                    return Ok(Value::Null);
+                };
+                Workspace::open(&path)?
             };
-            let mut folder = Workspace::open(&path)?;
             #[cfg(not(all(feature = "qa-runner", debug_assertions)))]
             {
                 let base = lib.base.canonicalize()?;
@@ -539,12 +558,15 @@ pub fn run(lib: &Library, request: Request) -> Result<Value> {
                     "请单独选择研究项目，不能打开整个用户目录或文献库"
                 );
             }
-            let listing = folder.initial()?;
+            let mut listing = folder.initial()?;
             let mut guard = lock(lib)?;
             ensure!(
-                guard.as_ref().is_none_or(|v| !v.dirty),
+                guard.is_none() || (!restoring && guard.as_ref().is_some_and(|v| !v.dirty)),
                 "请先保存或关闭当前项目"
             );
+            if !restoring && bookmark::save(&saved, &folder).is_err() {
+                listing["resumeUnavailable"] = Value::Bool(true);
+            }
             *guard = Some(folder);
             Ok(listing)
         }
@@ -580,8 +602,10 @@ pub fn run(lib: &Library, request: Request) -> Result<Value> {
             Ok(Value::Null)
         }
         Request::Close { id } => {
+            let saved = bookmark::file(lib)?;
             let mut g = lock(lib)?;
             selected(&g, &id)?;
+            bookmark::forget(&saved)?;
             *g = None;
             Ok(Value::Null)
         }

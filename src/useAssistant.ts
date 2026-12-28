@@ -1,3 +1,4 @@
+import { confirmOrdinary, setConfirmOrdinary } from "./chatBookmarks";
 import { useBeforeQuit } from "./desktopExit";
 import { restoreConversation, saveConversation } from "./resume";
 import {
@@ -70,6 +71,7 @@ import {
   type NativeProvider,
 } from "./nativeSessions";
 
+import { forTurn, readSelected } from "./attachedFile";
 export type AssistantProps = {
   workspace: ProjectState;
   visible: boolean;
@@ -198,12 +200,17 @@ export function useAssistant(props: AssistantProps) {
     revoke();
   }
   const [useHistory, includeHistory] = useState(seed?.useHistory ?? true);
-  const [writingScope, setWritingScope] = useState<Scope>("auto");
-  const [readingScope, setReadingScope] = useState<Scope>("auto");
+  const [writingScope, setWritingScope] = useState<Scope>(
+    resume?.writingNone ? "none" : "auto",
+  );
+  const [readingScope, setReadingScope] = useState<Scope>(
+    resume?.readingNone ? "none" : "auto",
+  );
   const setScope = reading ? setReadingScope : setWritingScope;
   const [reviewAll, setReviewAll] = useState(seed?.reviewAll ?? false);
   // A grant exists only for this conversation and provider, never in a
   // manuscript revision, synced preference, or local storage.
+  const [confirmEach, requirePreview] = useState(confirmOrdinary);
   const [grant, permit] = useState<string>();
   const revoke = () => permit(undefined);
   const [question, write] = useState(resume?.draft ?? ""),
@@ -215,12 +222,27 @@ export function useAssistant(props: AssistantProps) {
   const clips = reading ? readingClips : writingClips;
   const add = reading ? addReading : addWriting;
   const scope = reading
-    ? readingScope
+    ? clips.some((c) => c.localFile)
+      ? "none"
+      : readingScope
     : writingScope === "auto" && clips.some((c) => c.selectionOnly)
       ? "none"
       : writingScope;
   const direct =
-    !native && !reading && grant === p.key + ":" + provider + ":" + scope;
+    !native &&
+    !reading &&
+    provider !== "custom" &&
+    (scope === "none" || scope === "auto") &&
+    (!confirmEach || grant === p.key + ":" + provider + ":" + scope);
+  function chooseConfirmation(value: boolean) {
+    revoke();
+    requirePreview(value);
+    try {
+      setConfirmOrdinary(value);
+    } catch {
+      fail("本机无法保存发送偏好，此设置仅在当前对话生效。");
+    }
+  }
   const [problem, fail] = useState(""),
     [phase, report] = useState(""),
     [pending, approve] = useState<Pending>();
@@ -259,6 +281,11 @@ export function useAssistant(props: AssistantProps) {
         question,
         useHistory,
         remember && !temporary && !native,
+        {
+          reviewAll,
+          writingNone: writingScope === "none",
+          readingNone: readingScope === "none",
+        },
       );
       bookmarkFailed.current = false;
     } catch {
@@ -271,6 +298,9 @@ export function useAssistant(props: AssistantProps) {
     provider,
     question,
     useHistory,
+    reviewAll,
+    writingScope,
+    readingScope,
     remember,
     temporary,
     native,
@@ -748,7 +778,12 @@ export function useAssistant(props: AssistantProps) {
     }
   }
 
-  async function finish(id: number, frame: Frame, reply: Reply) {
+  async function finish(
+    id: number,
+    frame: Frame,
+    reply: Reply,
+    fromFile = false,
+  ) {
     if (!current(id)) return;
     const plan = makePlan(reply, frame);
     if (plan.terms) {
@@ -771,6 +806,7 @@ export function useAssistant(props: AssistantProps) {
     // A revised batch supersedes it, without applying either to the original.
     const pendingEdits = review?.plan && reviewFiles(review.plan).length;
     const auto =
+      !fromFile &&
       !native &&
       !plan.manual &&
       !(files.length && (reviewAll || provider === "custom" || pendingEdits));
@@ -841,7 +877,22 @@ export function useAssistant(props: AssistantProps) {
               frame.entries.some(
                 (e) => e.path === frame.active && e.kind === "text",
               )))));
-    if (!approved && (!ordinary || !direct)) {
+    // An explicit file drop and Send authorizes only the selected files for
+    // this question. Keep previews for native sessions, custom endpoints,
+    // binary data, third-party sources and mixed project/library requests.
+    const selectedOnly =
+      !!state.uploads?.length &&
+      state.clips.every((c) => c.filePart) &&
+      !state.uploads.some((v) => v.last?.binary) &&
+      !confirmEach &&
+      !state.native &&
+      state.provider !== "custom" &&
+      state.scope === "none" &&
+      !pins.length &&
+      !state.asked.length &&
+      !input.sources.length &&
+      !state.review;
+    if (!approved && ((!selectedOnly && (!ordinary || !direct)) || missing)) {
       // The render which created the preview owns the original paper, page and
       // revision. A later render may already be looking at a different source.
       approve({
@@ -866,6 +917,11 @@ export function useAssistant(props: AssistantProps) {
       step ? (reading ? "正在核对补读页…" : "正在核对其他文件…") : "正在生成…",
     );
     patch(id, { status: "planning" });
+    if (step === 0 && state.uploads?.length) {
+      // Release the composer's references once this turn actually starts.
+      // Subsequent reads use only the captured, question-local set.
+      add((old) => old.filter((clip) => !clip.localFile));
+    }
     let answer: string;
     const linked = activeNative.current;
     if (import.meta.env.VITE_ADATOM_QA === "1") {
@@ -891,6 +947,24 @@ export function useAssistant(props: AssistantProps) {
     if (!current(id)) return;
     const decoded = decodeAnswer(answer);
     if (decoded.actions.some((a) => a.op !== "term")) assertSurface();
+    const reads = decoded.actions.flatMap((a) =>
+      a.op === "readAttachment" ? [a] : [],
+    );
+    if (reads.length) {
+      if (!state.uploads?.length)
+        throw Error("附件地址已过期，请重新附加文件。");
+      if (step >= 2)
+        throw Error("本轮已补读两次，请指定文件中需要的部分重新提问。");
+      report("正在本机读取所选附件…");
+      const { extra, uploads } = await readSelected(state.uploads, reads);
+      if (!current(id)) return;
+      assertSurface();
+      return askModel(
+        id,
+        { ...state, uploads, clips: [...state.clips, ...extra] },
+        step + 1,
+      );
+    }
     const pages = decoded.actions.flatMap((a) =>
       a.op === "readPage" ? [a.page] : [],
     );
@@ -949,8 +1023,8 @@ export function useAssistant(props: AssistantProps) {
         input.suggestions,
         decoded,
       );
-      await finish(id, review.frame, revision);
-    } else await finish(id, frame, decoded);
+      await finish(id, review.frame, revision, !!state.uploads?.length);
+    } else await finish(id, frame, decoded, !!state.uploads?.length);
     if (current(id)) report("");
   }
   async function confirm(remember = false) {
@@ -1021,7 +1095,7 @@ export function useAssistant(props: AssistantProps) {
     write("");
     report("准备上下文…");
     try {
-      const context = [...clips];
+      const { context, uploads } = forTurn(clips);
       const paper =
         reading && scope !== "none" ? await readCurrent(reading) : undefined;
       if (paper?.clip) context.unshift(paper.clip);
@@ -1087,6 +1161,7 @@ export function useAssistant(props: AssistantProps) {
         prompt,
         scope,
         clips: context,
+        uploads,
         frame,
         history,
         native: !!activeNative.current,
@@ -1128,6 +1203,8 @@ export function useAssistant(props: AssistantProps) {
     hasReview,
     select,
     direct,
+    confirmEach,
+    chooseConfirmation,
     revoke,
     reviewAll,
     setReviewAll,

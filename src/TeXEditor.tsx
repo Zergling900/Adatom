@@ -1,4 +1,7 @@
 import { useEffect, useRef, type RefObject } from "react";
+import { useBeforeQuit } from "./desktopExit";
+import { savePoint, savedPoint } from "./writerPosition";
+import { formulaHover } from "./formulaHover";
 import { basicSetup } from "codemirror";
 import { sourceLanguage } from "./writingLanguage";
 import { syntaxTheme } from "./syntaxTheme";
@@ -23,6 +26,7 @@ export type EditorCache = Map<
 >;
 type Props = {
   cache: EditorCache;
+  scope?: string;
   path: string;
   jump?: { path: string; line: number };
   selection: (c: Cursor) => void;
@@ -88,12 +92,20 @@ export function TeXEditor(props: Props) {
         ? saved.live
         : { current: props };
   }
+  const checkpoint = useRef<() => void>(() => {});
+  useBeforeQuit(() => checkpoint.current());
   const live = binding.current;
   live.current = props;
   useEffect(() => {
-    const { path, cache } = live.current;
+    const { path, cache, scope } = live.current;
+    const point = scope ? savedPoint(scope, path) : undefined;
     const saved = cache.get(path);
     const restore = saved?.live === live ? saved : undefined;
+    let timer = 0;
+    const schedule = () => {
+      clearTimeout(timer);
+      timer = window.setTimeout(() => checkpoint.current(), 240);
+    };
     const position = (state: EditorState) => {
       const { head, from, to } = state.selection.main;
       const line = state.doc.lineAt(head);
@@ -145,10 +157,13 @@ export function TeXEditor(props: Props) {
             syntaxTheme,
             basicSetup,
             /\.(?:tex|ltx)$/i.test(path)
-              ? texDecorations(
-                  (key) => live.current.inspect?.(key),
-                  (blocked) => live.current.reveal?.(blocked),
-                )
+              ? [
+                  formulaHover,
+                  texDecorations(
+                    (key) => live.current.inspect?.(key),
+                    (blocked) => live.current.reveal?.(blocked),
+                  ),
+                ]
               : [],
             sourceLanguage(path, complete),
             EditorView.contentAttributes.of({
@@ -189,29 +204,73 @@ export function TeXEditor(props: Props) {
             EditorView.updateListener.of((update) => {
               if (update.docChanged)
                 live.current.onChange(update.state.doc.toString());
-              if (update.docChanged || update.selectionSet)
+              if (update.docChanged || update.selectionSet) {
                 position(update.state);
+                schedule();
+              }
             }),
           ],
         }),
     });
     live.current.view.current = view;
     const start = view.state.doc.toString().match(/\\section\{[^}]*\}\n[^\n]*/);
-    if (restore) view.scrollDOM.scrollTop = restore.top;
-    else if (start?.index !== undefined)
+    let top = restore?.top ?? point?.top ?? 0,
+      left = point?.left ?? 0;
+    if (!restore && point && !props.jump) {
+      view.dispatch({
+        selection: {
+          anchor: Math.max(
+            0,
+            Math.min(view.state.doc.length, Math.floor(point.head)),
+          ),
+        },
+      });
+    }
+    if ((restore || point) && !props.jump) {
+      view.scrollDOM.scrollTop = top;
+      view.scrollDOM.scrollLeft = left;
+      // After line wrapping CodeMirror may measure the actual document height later.
+      view.requestMeasure({
+        read: () => top,
+        write: (y) => {
+          if (live.current.view.current === view) view.scrollDOM.scrollTop = y;
+        },
+      });
+    } else if (!restore && start?.index !== undefined)
       view.dispatch({ selection: { anchor: start.index + start[0].length } });
     else {
       const body = view.state.doc.toString().search(/\\input\s*\{/);
       if (body >= 0) view.dispatch({ selection: { anchor: body } });
     }
+    const scroll = () => {
+      if (!view.scrollDOM.clientHeight) return;
+      top = Math.max(0, view.scrollDOM.scrollTop);
+      left = Math.max(0, view.scrollDOM.scrollLeft);
+      schedule();
+    };
+    checkpoint.current = () => {
+      clearTimeout(timer);
+      if (scope)
+        savePoint(scope, path, {
+          head: view.state.selection.main.head,
+          top,
+          left,
+        });
+    };
+    view.scrollDOM.addEventListener("scroll", scroll, { passive: true });
+    window.addEventListener("pagehide", checkpoint.current);
     position(view.state);
     return () => {
+      view.scrollDOM.removeEventListener("scroll", scroll);
+      window.removeEventListener("pagehide", checkpoint.current);
+      checkpoint.current();
+      checkpoint.current = () => {};
       cache.delete(path);
       if (cache.size >= 24) cache.delete(cache.keys().next().value!);
       cache.set(path, {
         state: view.state,
         live,
-        top: view.scrollDOM.scrollTop,
+        top,
       });
       view.destroy();
       if (live.current.view.current === view) live.current.view.current = null;

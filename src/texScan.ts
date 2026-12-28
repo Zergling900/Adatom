@@ -23,7 +23,7 @@ export function inlineLiteralEnd(s: string, from: number) {
 
 // Mask syntax without changing UTF-16 offsets, so the build, outline and
 // editor all see the same active TeX. This is a lexer, not a macro expander.
-export function scanTeX(s: string) {
+export function scanTeX(s: string, preserveBreaks = false) {
   const ignored: Span[] = [],
     comments: Span[] = [];
   const tokens = /[\\%]/g;
@@ -54,7 +54,7 @@ export function scanTeX(s: string) {
     }
     const ch = s[from + 1];
     if (ch === "\\" || ch === "%") {
-      if (ch === "\\") ignored.push({ from, to: from + 2 });
+      if (!preserveBreaks && ch === "\\") ignored.push({ from, to: from + 2 });
       tokens.lastIndex = from + 2;
       continue;
     }

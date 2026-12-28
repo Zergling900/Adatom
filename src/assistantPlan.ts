@@ -39,6 +39,7 @@ export const views = [
 ] as const;
 export type Page = (typeof views)[number];
 export type Operation =
+  | import("./attachedFile.ts").FileRequest
   | { op: "read"; path: string }
   | { op: "readPage"; page: number }
   | { op: "searchPages"; query: string }
@@ -121,6 +122,13 @@ function parseOp(v: unknown): Operation {
     case "read":
       only("path");
       return { op, path: path() };
+    case "readAttachment": {
+      only("path", "part");
+      const ref = string(v.path, 48);
+      if (!/^attachment:\/\/[0-9a-f]{16}$/.test(ref))
+        throw Error("不是当前附件的临时地址。");
+      return { op, path: ref, part: line(v.part) ?? 1 };
+    }
     case "searchPages": {
       only("query");
       const query = string(v.query, 120).trim();
@@ -223,6 +231,11 @@ export function decodeAnswer(text: string): Reply {
     (!actions.every((a) => a.op === "read") || actions.length > 3)
   )
     throw Error("一次只可请求读取 1 到 3 个文件");
+  if (
+    actions.some((a) => a.op === "readAttachment") &&
+    (!actions.every((a) => a.op === "readAttachment") || actions.length > 3)
+  )
+    throw Error("请单独请求 1 到 3 个附件片段");
   if (actions.some((a) => a.op === "searchPages") && actions.length !== 1)
     throw Error("文内检索请单独请求");
   if (
@@ -431,6 +444,7 @@ export function makePlan(reply: Reply, frame: Frame): Plan {
         throw Error("请在阅读器中打开需要补读的 PDF");
       case "revise":
         throw Error("找不到待审的上一版建议");
+      case "readAttachment":
       case "read":
         throw Error("读取请求尚未完成");
       case "create": {

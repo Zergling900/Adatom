@@ -1,3 +1,10 @@
+import {
+  attachFile,
+  forTurn,
+  manifest,
+  readSelected,
+} from "../src/attachedFile.ts";
+import { wordText } from "../src/wordText.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { archive, docs, sheetFixture } from "../scripts/worksheet-fixture.mjs";
@@ -114,4 +121,109 @@ test("preview bytes are coalesced, bounded and never reused after sync or projec
   );
   await cache.load(b, read);
   assert.equal(reads, 8);
+});
+
+test("Word attachment reads only visible body text with table boundaries, without field instructions, comments or embedded objects", async () => {
+  globalThis.DOMParser = new JSDOM("").window.DOMParser;
+  const main =
+    '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' +
+    "<w:p><w:r><w:t>日文</w:t><w:tab/><w:t>&amp; English</w:t><w:instrText>INCLUDE this</w:instrText></w:r></w:p>" +
+    "<w:del><w:r><w:t>deleted</w:t></w:r></w:del>" +
+    "<w:r><w:rPr><w:vanish/></w:rPr><w:t>hidden</w:t></w:r>" +
+    "<w:drawing><w:t>embedded</w:t></w:drawing>" +
+    "<w:tbl><w:tr><w:tc><w:p><w:r><w:t>A</w:t></w:r></w:p></w:tc>" +
+    "<w:tc><w:p><w:r><w:t>42</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body></w:document>";
+  for (const method of [true, false]) {
+    const data = archive(
+      {
+        "word/document.xml": main,
+        "word/comments.xml": "<comment>private</comment>",
+        "word/header1.xml": "bad",
+      },
+      method,
+    );
+    const result = await attachFile(new File([data], "Draft.DOCX"));
+    assert.equal(result.text, "日文\t& English\nA\t42");
+    assert.equal(result.selectionOnly, true);
+    assert.equal(result.localFile.initial.label, "Word 正文");
+    assert.equal("path" in result, false);
+    new Uint8Array(data)[50] ^= 1;
+    await assert.rejects(wordText(data));
+  }
+  await assert.rejects(
+    wordText(archive({ "word/document.xml": "<!DOCTYPE a>" + main }, false)),
+  );
+  await assert.rejects(
+    wordText(archive({ "word/header1.xml": main }, true)),
+    /正文/,
+  );
+  await assert.rejects(attachFile(new File(["stub"], "draft.doc")), /另存/);
+  await assert.rejects(attachFile(new File([], "draft.docx.download")), /下载/);
+  await assert.rejects(
+    attachFile({ size: 34 * 1024 * 1024, name: "big.docx" }),
+    /32 MiB/,
+  );
+});
+
+test("only selected files can be read on demand and the capability expires each turn", async () => {
+  const payload = "only the selected file, never the directory";
+  const clip = await attachFile(
+    new File([payload], "folder/measure.unknown"),
+    true,
+  );
+  const first = forTurn([clip]),
+    next = forTurn([clip]);
+  const info = manifest(first.uploads);
+  assert.equal(info[0].name, "measure.unknown");
+  assert.equal(info[0].bytes, payload.length);
+  assert.notEqual(info[0].path, manifest(next.uploads)[0].path);
+  assert.deepEqual(Object.keys(info[0]).sort(), ["bytes", "name", "path"]);
+  assert.equal(first.context.length, 0);
+  const req = { op: "readAttachment", path: info[0].path, part: 1 };
+  await assert.rejects(readSelected(next.uploads, [req]), /本轮/);
+  await assert.rejects(
+    readSelected(first.uploads, [{ ...req, path: "../measure.unknown" }]),
+    /本轮/,
+  );
+  await assert.rejects(readSelected(first.uploads, [req, req]), /已提供/);
+  const result = await readSelected(first.uploads, [req]);
+  assert.equal(result.extra[0].text, payload);
+  assert.deepEqual(manifest(result.uploads)[0].seen, [1]);
+  await assert.rejects(readSelected(result.uploads, [req]), /已提供/);
+  await assert.rejects(
+    readSelected(result.uploads, [{ ...req, part: 2 }]),
+    /超出/,
+  );
+});
+test("direct text reads are bounded, extension-independent and retain UTF-8 and UTF-16 pairs across boundaries", async () => {
+  for (const [body, encoding] of [
+    ["a".repeat(12287) + "😸试料\n", "utf8"],
+    ["\uFEFF" + "b".repeat(6142) + "🌸之后", "utf16le"],
+  ]) {
+    const file = new File([Buffer.from(body, encoding)], "run.newformat");
+    const eager = await attachFile(file);
+    const { uploads, context } = forTurn([eager]);
+    assert.equal(uploads[0].last.count, 2);
+    assert.ok(context[0].partial);
+    const { extra } = await readSelected(uploads, [
+      { op: "readAttachment", path: uploads[0].path, part: 2 },
+    ]);
+    assert.equal(context[0].text + extra[0].text, body.replace(/^\uFEFF/, ""));
+  }
+});
+test("spreadsheets use visible sheets and opaque data is explicitly labelled", async () => {
+  globalThis.DOMParser = new JSDOM("").window.DOMParser;
+  const { uploads, context } = forTurn([
+    await attachFile(new File([sheetFixture().buffer], "sample.xlsx")),
+  ]);
+  assert.ok(context[0].name.includes("Results"));
+  assert.equal(uploads[0].last.count, 2);
+  const part = await readSelected(uploads, [
+    { op: "readAttachment", path: uploads[0].path, part: 2 },
+  ]);
+  assert.ok(part.extra[0].name.includes("Sweep"));
+  const opaque = await attachFile(new File([new Uint8Array(8192)], "raw.bin"));
+  assert.equal(opaque.localFile.initial.binary, true);
+  assert.equal(opaque.text.split(" ").length, 256);
+  assert.match(opaque.localFile.initial.label, /非文档正文/);
 });

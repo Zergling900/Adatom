@@ -14,7 +14,12 @@ import { bindDevice } from "./localKeys";
 import { threads } from "./chatHistory";
 import { readTerms } from "./personalTerms";
 import { sample } from "./sample";
-import { addSamples, templatesCheck, interact } from "./qaInteractions";
+import {
+  addSamples,
+  templatesCheck,
+  interact,
+  verifyRestart,
+} from "./qaInteractions";
 import { defaultConfig, encoder, translation, summarize } from "./semantic";
 
 async function check(message: string, condition = true) {
@@ -75,6 +80,7 @@ export async function diagnose() {
           threads().filter((t) => t.shared).length === 1 &&
           !JSON.stringify(threads()).includes("仅此窗口的临时提问"),
       );
+      await verifyRestart();
       await check("QA OK reopen");
       return;
     }
@@ -303,6 +309,11 @@ export async function diagnose() {
       formatPapers(papers, "bibtex").toLowerCase().includes("demo"),
     );
     if (phase === "first") {
+      const { checkLongPDF } = await import("./qaReader");
+      const peak = await checkLongPDF();
+      await check(
+        "240 pages, first/middle/end/back, peak sampled canvases " + peak,
+      );
       if (import.meta.env.VITE_ADATOM_PORTABLE_QA === "1") {
         await addSamples(snap);
         await check("portable profile (no TeX or Apple model)");

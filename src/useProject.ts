@@ -1,4 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  lastTabs,
+  rememberProject,
+  saveTabs,
+  validTabs,
+} from "./writerPosition";
 import { localKey } from "./localKeys";
 import { invoke } from "@tauri-apps/api/core";
 import { api, err, type Article, type Manuscript } from "./model";
@@ -90,9 +96,26 @@ function entriesFor(w: Work, m?: Manuscript): Entry[] {
   }
   return entries.sort((a, b) => byName(a.path, b.path));
 }
-export function useProject(session: Session, fail: (msg: string) => void) {
+function initialManuscript(key: string, session: Session): Work {
+  const base = initial(key);
+  if (!session.current) return base;
+  const state = validTabs(
+    lastTabs("draft/" + session.current.row.doc),
+    entriesFor(base, session.current.data),
+  );
+  return state ? { ...base, ...state } : base;
+}
+export function useProject(
+  session: Session,
+  fail: (msg: string) => void,
+  resumeProject = "",
+) {
+  const [restoring, restore] = useState(!!resumeProject);
+  const opening = useRef(false);
   const internalKey = session.current?.row.doc + "-" + session.version;
-  const [work, setWork] = useState<Work>(() => initial(internalKey));
+  const [work, setWork] = useState<Work>(() =>
+    initialManuscript(internalKey, session),
+  );
   const live = useRef(work),
     opened = useRef(0),
     saving = useRef(false);
@@ -153,9 +176,24 @@ export function useProject(session: Session, fail: (msg: string) => void) {
   useLayoutEffect(() => {
     if (!live.current.folder && live.current.key !== internalKey) {
       opened.current++;
-      update(initial(internalKey));
+      update(initialManuscript(internalKey, session));
     }
   }, [internalKey]);
+  const scope = folder
+    ? folder.projectKey
+      ? "project/" + folder.projectKey
+      : ""
+    : "draft/" + (session.current?.row.doc || "library");
+  useEffect(() => {
+    if (
+      restoring ||
+      opening.current ||
+      !scope ||
+      (!folder && (!session.current || work.key !== internalKey))
+    )
+      return;
+    saveTabs(scope, active, work.tabs);
+  }, [restoring, scope, active, work.tabs, work.key, internalKey, !!folder]);
   const get = (path: string) =>
     fileContent(live.current, current.current.snapshot(), path);
   const files = () =>
@@ -248,6 +286,22 @@ export function useProject(session: Session, fail: (msg: string) => void) {
       jump: undefined,
     });
   }
+  // Tabs restored at startup are metadata only. Read their text on activation.
+  useEffect(() => {
+    if (
+      !folder ||
+      restoring ||
+      opening.current ||
+      !active ||
+      folder.buffers[active]
+    )
+      return;
+    const kind = meta(active)?.kind;
+    if (kind === "text" || kind === "data")
+      void read(active).catch((e) => {
+        if (live.current.key === work.key) fail(err(e));
+      });
+  }, [active, work.key, restoring]);
   async function copyPath(item: Entry) {
     guard(work.key);
     const f = live.current.folder;
@@ -415,10 +469,53 @@ export function useProject(session: Session, fail: (msg: string) => void) {
     await open(path);
   }
   async function openFolder() {
-    if (live.current.folder) throw Error("请先关闭当前文件夹");
+    if (live.current.folder || opening.current)
+      throw Error("请先关闭当前文件夹");
     await current.current.flush();
-    let listing = await disk<Listing | null>("open");
-    if (!listing) return;
+    const listing = await disk<Listing | null>("open");
+    if (!listing) return false;
+    await loadFolder(listing);
+    return true;
+  }
+  useEffect(() => {
+    if (!resumeProject || opening.current) return;
+    opening.current = true;
+    void (async () => {
+      const listing = await disk<Listing | null>("resume", {
+        key: resumeProject,
+      });
+      if (!listing || listing.projectKey !== resumeProject)
+        throw Error("上次目录不可用");
+      await loadFolder(listing);
+    })()
+      .catch((e) => fail("未能恢复上次项目，请重新选择「打开项目」。" + err(e)))
+      .finally(() => {
+        opening.current = false;
+        restore(false);
+      });
+  }, []);
+  async function loadFolder(listing: Listing) {
+    const project = listing.projectKey;
+    const nav = project ? lastTabs("project/" + project) : undefined;
+    if (project && nav && listing.lazy) {
+      const dirs = new Set(
+        [nav.active, ...nav.tabs]
+          .map((path) => parent(path).slice(0, -1))
+          .filter(Boolean),
+      );
+      for (const path of dirs) {
+        if (
+          !listing.lazy ||
+          listing.entries.some((e) => e.path === path && !e.lazy)
+        )
+          continue;
+        try {
+          listing = await disk<Listing>("expand", { id: listing.id, path });
+        } catch {
+          /* Files may have been renamed while closed. */
+        }
+      }
+    }
     let main = defaultEntry(listing.entries);
     let remembered: Manuscript["engine"] | undefined;
     if (listing.projectKey) {
@@ -465,13 +562,31 @@ export function useProject(session: Session, fail: (msg: string) => void) {
         private: true,
       },
     });
-    if (main) await selectEntry(main, remembered);
-    else {
-      const first = listing.entries.find(
-        (e) => e.path.toLowerCase() === "readme.md",
-      );
-      if (first) await open(first.path);
+    if (
+      !rememberProject(listing.resumeUnavailable ? undefined : project) ||
+      listing.resumeUnavailable
+    )
+      fail("已打开项目，但无法记住此目录。下次请重新选择。");
+    const back = validTabs(nav, listing.entries);
+    if (!back) {
+      if (main) await selectEntry(main, remembered);
+      else {
+        const first = listing.entries.find(
+          (e) => e.path.toLowerCase() === "readme.md",
+        );
+        if (first) await open(first.path);
+      }
+      return;
     }
+    const prev = live.current;
+    // Only open the active file. A cloud project may have many offline tabs.
+    update({
+      ...prev,
+      tabs: back.tabs,
+      folder: { ...prev.folder!, engine: remembered ?? prev.folder!.engine },
+    });
+    if (back.active) await open(back.active);
+    if (main && !remembered && main === back.active) await selectEntry(main);
   }
   async function closeFolder(discard = false) {
     const f = live.current.folder;
@@ -482,7 +597,8 @@ export function useProject(session: Session, fail: (msg: string) => void) {
     await disk("close", { id: f.id });
     guard(f.id);
     opened.current++;
-    update(initial(internalKey));
+    rememberProject();
+    update(initialManuscript(internalKey, current.current));
   }
   function changeMeta(patch: Partial<Manuscript>) {
     const w = live.current;
@@ -906,6 +1022,8 @@ export function useProject(session: Session, fail: (msg: string) => void) {
     get(active) !== undefined;
   return {
     ...work,
+    scope,
+    restoring,
     data,
     entries,
     selected,

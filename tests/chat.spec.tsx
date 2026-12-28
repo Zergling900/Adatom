@@ -125,7 +125,70 @@ async function optInForThisConversation() {
   expect(box.checked).toBe(true);
 }
 
-function fixture() {
+test("an ordinary first message is direct by default and the user can opt into previews", async () => {
+  const { send, messages, replies, click } = fixture(false);
+  replies.push("First answer");
+  await waitFor(() => expect(invoke).toHaveBeenCalled());
+  await send("First question");
+  await screen.findByText("First answer");
+  expect(messages).toHaveLength(1);
+  expect(screen.queryByText("仅发送本轮")).toBeNull();
+  await click("直发中");
+  await send("Second question");
+  await screen.findByText("仅发送本轮");
+  expect(messages).toHaveLength(1);
+  expect(localStorage.getItem(localKey("confirm-ordinary-chat"))).toBe("on");
+});
+test.each(["pick", "paste"])(
+  "Word %s stays in this request and obeys the preview setting",
+  async (mode) => {
+    const { archive } = await import("../scripts/worksheet-fixture.mjs");
+    const { messages, send, click } = fixture();
+    await waitFor(() => expect(invoke).toHaveBeenCalled());
+    const data = archive(
+      {
+        "word/document.xml":
+          '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>For one turn only</w:t></w:r></w:p></w:body></w:document>',
+        "word/comments.xml": "private comments",
+      },
+      false,
+    );
+    const files = [
+      {
+        name: "Example.docx",
+        size: data.byteLength,
+        arrayBuffer: async () => data,
+      },
+    ];
+    if (mode === "pick") {
+      fireEvent.change(screen.getByLabelText("选择本机附件"), {
+        target: { files },
+      });
+    } else {
+      const pasted = fireEvent.paste(screen.getByLabelText("向助手提问"), {
+        clipboardData: { files },
+      });
+      expect(pasted).toBe(false);
+    }
+    await waitFor(() =>
+      expect(document.querySelector(".contextChips")?.textContent).toContain(
+        "Example.docx",
+      ),
+    );
+    expect(messages).toHaveLength(0);
+    await send("Please check the attached example");
+    await screen.findByText("仅发送本轮");
+    const text = document.querySelector(".outgoingRequest")!.textContent;
+    expect(text).toContain("For one turn only");
+    expect(text).not.toContain("private comments");
+    expect(JSON.stringify(localStorage)).not.toContain("For one turn only");
+    await click("取消");
+    expect(messages).toHaveLength(0);
+  },
+);
+function fixture(preview = true) {
+  // Most cases inspect the exact outgoing request before approving it.
+  if (preview) localStorage.setItem(localKey("confirm-ordinary-chat"), "on");
   const messages: string[] = [];
   const replies: string[] = [];
   const saves: Edit[][] = [];
@@ -370,7 +433,9 @@ test("the same conversation follows reading, requires approval per page group an
   cleanup();
   const fresh = fixture();
   // A restart restores this exact saved thread without an additional click.
-  await screen.findByText("A scientific question", { selector: ".userMessage" });
+  await screen.findByText("A scientific question", {
+    selector: ".userMessage",
+  });
   await screen.findByText("First response");
   expect(screen.queryByText("加入本机词典")).toBeNull();
   expect(fresh.messages).toEqual([]);
@@ -1051,4 +1116,86 @@ test("leaving native history during a read does not replace a draft with a late 
     (screen.getByLabelText("向助手提问") as HTMLTextAreaElement).value,
   ).toBe("My draft");
   expect(calls).toHaveLength(1);
+});
+
+test.each([false, true])(
+  "a manual file is scoped to one turn, metadata-only option %s",
+  async (defer) => {
+    if (defer) localStorage.setItem(localKey("defer-files"), "on");
+    const { messages, send, replies } = fixture(false);
+    const core = invoke.getMockImplementation()!;
+    const { File } = await import("node:buffer");
+    const marker = "UNIQUE_SELECTED_ATTACHMENT";
+    const file = new File([marker], "sample.in");
+    const read = vi.spyOn(file, "slice");
+    let path = "";
+    invoke.mockImplementation((command, opts) => {
+      if (
+        opts.action.op === "writingAgent" &&
+        opts.action.text.includes("READ_SAMPLE") &&
+        !path
+      ) {
+        const payload = JSON.parse(opts.action.text.split("\n\n").at(-1));
+        path = payload.attachments[0].path;
+        if (defer)
+          replies.push(
+            JSON.stringify({
+              message: "",
+              actions: [{ op: "readAttachment", path, part: 1 }],
+            }),
+          );
+        replies.push("Read the selected attachment.");
+      }
+      return core(command, opts);
+    });
+    await waitFor(() => expect(invoke).toHaveBeenCalled());
+    fireEvent.drop(screen.getByLabelText("向助手提问"), {
+      dataTransfer: { types: ["Files"], files: [file] },
+    });
+    await waitFor(() =>
+      expect(document.querySelector(".contextChips")?.textContent).toContain(
+        "sample.in",
+      ),
+    );
+    expect(messages).toHaveLength(0);
+    if (defer) expect(read).not.toHaveBeenCalled();
+    await send("READ_SAMPLE");
+    await screen.findByText("Read the selected attachment.");
+    expect(messages).toHaveLength(defer ? 2 : 1);
+    expect(messages[0].includes(marker)).toBe(!defer);
+    expect(messages.at(-1)).toContain(marker);
+    expect(path).toMatch(/^attachment:\/\/[0-9a-f]{16}$/);
+    expect(document.querySelector(".contextChips")?.textContent).not.toContain(
+      "sample.in",
+    );
+    expect(JSON.stringify(localStorage)).not.toContain(marker);
+    expect(JSON.stringify(localStorage)).not.toContain(path);
+    const count = read.mock.calls.length;
+    replies.push(
+      JSON.stringify({
+        message: "",
+        actions: [{ op: "readAttachment", path, part: 1 }],
+      }),
+    );
+    await send("Try a stale handle");
+    await screen.findByText(/附件地址已过期/);
+    expect(read).toHaveBeenCalledTimes(count);
+    expect(messages.at(-1)).not.toContain(path);
+    expect(messages.at(-1)).not.toContain(marker);
+  },
+);
+test("a raw binary header is previewed and cannot be confused with decoded text", async () => {
+  const { send, messages } = fixture(false);
+  const { File } = await import("node:buffer");
+  const files = [new File([new Uint8Array([1, 0, 3])], "opaque.raw")];
+  fireEvent.change(screen.getByLabelText("选择本机附件"), {
+    target: { files },
+  });
+  await screen.findByText(/含二进制文件/);
+  await send("Read this");
+  await screen.findByText("仅发送本轮");
+  expect(messages).toHaveLength(0);
+  expect(document.querySelector(".outgoingRequest")!.textContent).toContain(
+    "01 00 03",
+  );
 });

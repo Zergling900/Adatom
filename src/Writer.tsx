@@ -31,6 +31,12 @@ import {
 } from "lucide-react";
 import { SelectionTranslation } from "./SelectionTranslation";
 import { localKey } from "./localKeys";
+import {
+  lastProject,
+  saveLayout,
+  writerLayout,
+  rememberProject,
+} from "./writerPosition";
 import { Modal } from "./Forms";
 import {
   api,
@@ -143,25 +149,33 @@ export default function Writer({
   // Opening only the reading assistant must not autosave a restored draft.
   const visited = useRef(active);
   if (active) visited.current = true;
-  const session = useManuscript(records, editor, visited.current);
+  const [reopen] = useState(lastProject);
+  const [layout] = useState(writerLayout);
+  const [external, setExternal] = useState(!!reopen);
+  const session = useManuscript(records, editor, visited.current && !external);
   const current = session.current;
   const doc = current?.row.doc;
   useEffect(() => {
-    if (active && doc) {
+    if (active && doc && !external) {
       try {
         localStorage.setItem(localKey("last-manuscript"), doc);
       } catch {
         /* The manuscript itself remains in the library. */
       }
     }
-  }, [active, doc]);
+  }, [active, doc, external]);
 
   const [problem, fail] = useState(""),
     [running, busy] = useState("");
-  const ws = useProject(session, fail);
+  const ws = useProject(session, fail, reopen);
   const { folder, data } = ws;
+  useEffect(
+    () => setExternal(!!folder || ws.restoring),
+    [!!folder, ws.restoring],
+  );
   useBeforeQuit(async () => {
-    if (running || ws.busy) throw Error("请等待正在进行的项目操作完成。");
+    if (running || ws.busy || ws.restoring)
+      throw Error("请等待正在进行的项目操作完成。");
     if (folder && ws.dirty.length)
       throw Error("请先保存项目文件，或在编辑器中明确放弃改动。");
     if (!visited.current || folder || !session.dirty) return;
@@ -182,7 +196,7 @@ export default function Writer({
   }, [cache, ws.entries]);
   const [cursor, position] = useState<Cursor>();
   const [translated, translate] = useState("");
-  const [hiddenChinese, hideComments] = useState(false);
+  const [hiddenChinese, hideComments] = useState(layout.hiddenChinese);
   const [checking, inspect] = useState<string>();
   useEffect(() => {
     inspect(undefined);
@@ -222,13 +236,17 @@ export default function Writer({
     return () => window.clearTimeout(timer);
   }, [share]);
   const [line, point] = useState(1),
-    [pane, tab] = useState<Pane>("files");
-  const [side, toggle] = useState(true),
+    [pane, tab] = useState<Pane>(layout.pane);
+  const [side, toggle] = useState(layout.side),
     [preview, show] = useState(true),
-    [chat, chatOpen] = useState(true);
+    [chat, chatOpen] = useState(layout.chat);
   const [screen, width] = useState(window.innerWidth);
-  const [left, resizeLeft] = useState(252),
-    [right, resizeRight] = useState(346);
+  const [left, resizeLeft] = useState(layout.left),
+    [right, resizeRight] = useState(layout.right);
+  useEffect(() => {
+    if (active && !ws.restoring)
+      saveLayout({ left, right, chat, pane, side, hiddenChinese });
+  }, [active, ws.restoring, left, right, chat, pane, side, hiddenChinese]);
   const [chatFocus, focus] = useState(0);
   const [comparisonView, compareEdits] = useState<Preview>();
   const proposal = comparisonView?.key === ws.key ? comparisonView : undefined;
@@ -358,8 +376,7 @@ export default function Writer({
     allow("");
     sourceMap({});
     attach(undefined);
-    tab("files");
-    toggle(true);
+    if (folder && pane === "versions") tab("files");
     position(undefined);
     nextChat.current = undefined;
     compareEdits(undefined);
@@ -368,7 +385,7 @@ export default function Writer({
     if (active) view.current?.requestMeasure();
   }, [active, side, preview, chat, previewWidth]);
   useEffect(() => {
-    if (!doc || folder || pane !== "versions") return;
+    if (ws.restoring || !doc || folder || pane !== "versions") return;
     let live = true;
     api<Row<Manuscript>[]>("history", { doc })
       .then((r) => {
@@ -380,7 +397,7 @@ export default function Writer({
     return () => {
       live = false;
     };
-  }, [doc, current?.row.rev, pane, folder?.id]);
+  }, [doc, current?.row.rev, pane, folder?.id, ws.restoring]);
   async function run(what: string, job: () => Promise<void>) {
     if (running) return;
     busy(what);
@@ -429,7 +446,10 @@ export default function Writer({
   function openFolder() {
     if (folder) return closeFolder();
     void run("读取文件夹…", async () => {
-      await ws.openFolder();
+      if (await ws.openFolder()) {
+        tab("files");
+        toggle(true);
+      }
     });
   }
   function closeFolder() {
@@ -512,7 +532,7 @@ export default function Writer({
     filterBy("pending");
   }
   useEffect(() => {
-    if (!active) return;
+    if (!active || ws.restoring) return;
     const key = (e: KeyboardEvent) => {
       if (
         !(e.metaKey || e.ctrlKey) ||
@@ -717,11 +737,7 @@ export default function Writer({
       />
       <WritingAssistant
         key={ws.key}
-        resumeKey={
-          folder
-            ? folder.projectKey && "project/" + folder.projectKey
-            : "draft/" + (doc || "library")
-        }
+        resumeKey={ws.scope || undefined}
         workspace={ws}
         visible={reading ? !!reading.target : active && showChat}
         reading={reading}
@@ -801,6 +817,12 @@ export default function Writer({
           : session.dirty
             ? "本机草稿"
             : "已保存");
+  if (ws.restoring)
+    return active ? (
+      <div role="status" className="boot">
+        正在恢复上次的写作项目…
+      </div>
+    ) : null;
   return (
     <div
       className={"writer" + (compactView ? " compactWriter" : "")}
@@ -860,7 +882,11 @@ export default function Writer({
                 value={doc}
                 onChange={(e) => {
                   const r = records.find((r) => r.doc === e.target.value);
-                  if (r) void run("打开中", () => session.select(r));
+                  if (r)
+                    void run("打开中", async () => {
+                      await session.select(r);
+                      rememberProject();
+                    });
                 }}
               >
                 {records.map((r) => (
@@ -1340,6 +1366,7 @@ export default function Writer({
                     {ws.editable ? (
                       <TeXEditor
                         key={ws.key + ":" + ws.active + ":" + ws.generation}
+                        scope={ws.scope}
                         initial={ws.text}
                         path={ws.active}
                         cache={cache}

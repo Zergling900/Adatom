@@ -18,7 +18,7 @@
 
 **关闭窗口后，Adatom 仍在后台运行。** 左键点击 Windows 任务栏右侧或 Mac 菜单栏的图标可回到原窗口，右键打开菜单，选「退出 Adatom」才会结束应用。Mac 也可以用 ⌘Q。再次启动同一工作区会唤醒原窗口。在「文献库设置」中点「检查更新」。[了解关闭和重开的行为](docs/USER_GUIDE.md#关闭窗口重新打开和检查更新)。
 
-**0.9.5**（Mac 构建 17）也包含 0.9.4 的改动，修复了从写作返回文献库时的栏宽问题，并增加了[文件右键菜单](docs/PROJECT_WORKSPACE.md#管理项目文件)。公开下载以[最新发行版](https://github.com/Zergling900/Adatom/releases/latest)的 **Assets** 为准。GitHub 的 *Source code* 压缩包供自行编译。
+**当前源码 0.9.6**（Mac 构建 18）。新增 PDF 连续滚动、项目与聊天恢复、[本机文件附件](docs/PROJECT_WORKSPACE.md#在对话中附加本机文件)和 LaTeX 公式悬停预览。本次仅更新源码，公开下载以[最新发行版](https://github.com/Zergling900/Adatom/releases/latest)的 **Assets** 为准。GitHub 的 *Source code* 压缩包供自行编译。
 
 | 电脑 | 选择的文件 | 使用方式 |
 | --- | --- | --- |
