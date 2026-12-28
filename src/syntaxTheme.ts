@@ -4,31 +4,28 @@ import { tags } from "@lezer/highlight";
 export const syntaxTheme = syntaxHighlighting(
   HighlightStyle.define([
     {
-      tag: [
-        tags.keyword,
-        tags.controlKeyword,
-        tags.tagName,
-        tags.special(tags.variableName),
-        tags.macroName,
-      ],
-      color: "var(--brand)",
+      tag: [tags.keyword, tags.controlKeyword, tags.tagName, tags.macroName],
+      class: "srcCommand",
     },
-    { tag: [tags.comment, tags.meta], color: "var(--muted)" },
+    { tag: tags.comment, class: "srcComment" },
+    { tag: [tags.meta, tags.bracket], class: "srcBracket" },
+    { tag: [tags.special(tags.variableName), tags.operator], class: "srcMath" },
     {
       tag: [tags.number, tags.bool, tags.atom, tags.literal],
-      color: "var(--purple)",
+      class: "srcNumber",
     },
     {
-      tag: [tags.attributeName, tags.string, tags.url, tags.link],
-      color: "var(--info)",
+      tag: [tags.attributeName, tags.string, tags.url],
+      class: "srcArgument",
     },
+    { tag: tags.link, class: "srcReference" },
     { tag: [tags.invalid], color: "var(--danger)" },
     { tag: [tags.emphasis], fontStyle: "italic" },
     {
-      tag: [tags.heading, tags.strong],
-      fontWeight: "bold",
-      color: "var(--brand)",
+      tag: tags.heading,
+      class: "srcCommand srcHeading",
     },
+    { tag: tags.strong, fontWeight: "bold" },
     { tag: tags.strikethrough, textDecoration: "line-through" },
   ]),
 );

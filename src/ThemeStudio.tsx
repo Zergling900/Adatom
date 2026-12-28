@@ -33,6 +33,9 @@ import {
   defaults,
   loadPrefs,
   install,
+  writingLabels,
+  writingPalette,
+  writingRoles,
   type Theme,
   type ThemePrefs,
 } from "./themes";
@@ -128,6 +131,88 @@ function Tile({
         {selected && <Check />}
       </span>
     </button>
+  );
+}
+function WritingPalette({
+  theme,
+  prefs,
+  update,
+}: {
+  theme: Theme;
+  prefs: ThemePrefs;
+  update: (p: ThemePrefs) => void;
+}) {
+  const { mode } = theme;
+  const { requested, resolved } = writingPalette(theme, prefs);
+  const custom = prefs.writing?.[mode];
+  const adjusted = writingRoles.filter(
+    (role) => custom?.[role] && requested[role] !== resolved[role],
+  );
+  const modeName = mode === "dark" ? "深色" : "浅色";
+  return (
+    <details className="writingPalette">
+      <summary>
+        <ChevronRight aria-hidden="true" />
+        <strong>写作配色</strong>
+        <small>{modeName}</small>
+        <span className="spacer" />
+        {writingRoles.map((role) => (
+          <i
+            key={role}
+            aria-hidden="true"
+            style={{ background: resolved[role] }}
+          />
+        ))}
+      </summary>
+      <div className="syntaxGrid">
+        {writingRoles.map((role) => (
+          <label key={role}>
+            <input
+              type="color"
+              aria-label={writingLabels[role] + "颜色"}
+              value={custom?.[role] ?? resolved[role]}
+              onChange={(e) => {
+                const value = e.currentTarget.value;
+                if (/^#[0-9a-f]{6}$/i.test(value))
+                  update({
+                    ...prefs,
+                    writing: {
+                      ...prefs.writing,
+                      [mode]: { ...custom, [role]: value },
+                    },
+                  });
+              }}
+            />
+            {writingLabels[role]}
+          </label>
+        ))}
+      </div>
+      <div className="syntaxNote">
+        <small role="status">
+          {adjusted.length
+            ? "已自动调整" +
+              adjusted.map((role) => writingLabels[role]).join("、") +
+              "的明暗，以便在当前背景上阅读。"
+            : "浅色和深色分别保存在本机，点击色块即可预览。"}
+        </small>
+        <button
+          type="button"
+          className="plain"
+          disabled={!custom}
+          onClick={() => {
+            const writing = { ...prefs.writing };
+            delete writing[mode];
+            update({
+              ...prefs,
+              writing: Object.keys(writing).length ? writing : undefined,
+            });
+          }}
+        >
+          <RotateCcw />
+          恢复{modeName}配色
+        </button>
+      </div>
+    </details>
   );
 }
 export function Themes() {
@@ -257,11 +342,19 @@ export function Themes() {
                 </div>
                 <div>
                   <small>编辑器预览</small>
-                  <code>
-                    <span>{"\\section"}</span>
-                    {"{Results}"}
+                  <code aria-label="写作配色预览">
+                    <span className="srcComment">% 能量与质量</span>
                     <br />
-                    {"E = E₀ + ΔE"}
+                    <span className="srcCommand">{"\\begin"}</span>
+                    <span className="srcArgument">{"{equation}"}</span>
+                    <br />
+                    <span className="srcMath">E = mc^</span>
+                    <span className="srcNumber">2</span>{" "}
+                    <span className="srcCommand">{"\\label"}</span>
+                    <span className="srcReference">{"{eq:E}"}</span>
+                    <br />
+                    <span className="srcCommand">{"\\end"}</span>
+                    <span className="srcArgument">{"{equation}"}</span>
                   </code>
                 </div>
               </div>
@@ -286,6 +379,7 @@ export function Themes() {
                   </label>
                 ))}
               </div>
+              <WritingPalette theme={current} prefs={draft} update={edit} />
               <div className="themePluginBar">
                 <strong>主题插件</strong>
                 <span className="spacer" />

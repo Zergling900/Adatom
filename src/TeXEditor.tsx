@@ -1,9 +1,7 @@
 import { useEffect, useRef, type RefObject } from "react";
 import { basicSetup } from "codemirror";
-import { markdown } from "@codemirror/lang-markdown";
-import { StreamLanguage } from "@codemirror/language";
+import { sourceLanguage } from "./writingLanguage";
 import { syntaxTheme } from "./syntaxTheme";
-import { stex } from "@codemirror/legacy-modes/mode/stex";
 import { EditorState, Prec } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import type { CompletionContext } from "@codemirror/autocomplete";
@@ -137,7 +135,6 @@ export function TeXEditor(props: Props) {
           }
         : null;
     };
-    const language = StreamLanguage.define(stex);
     const view = new EditorView({
       parent: holder.current!,
       state:
@@ -153,11 +150,7 @@ export function TeXEditor(props: Props) {
                   (blocked) => live.current.reveal?.(blocked),
                 )
               : [],
-            /\.md$/i.test(path)
-              ? markdown()
-              : /\.txt$/i.test(path)
-                ? []
-                : [language, language.data.of({ autocomplete: complete })],
+            sourceLanguage(path, complete),
             EditorView.contentAttributes.of({
               "aria-label": /\.(?:tex|ltx)$/i.test(path)
                 ? "LaTeX 源码"

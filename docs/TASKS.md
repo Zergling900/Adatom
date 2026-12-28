@@ -1,5 +1,10 @@
 # 任务与验证对应表
 
+## 写作配色
+
+- `tests/texDecorations.spec.tsx` 在真实编辑器状态下验证 TeX、BibTeX、Markdown 与纯文本，覆盖编辑、撤销、显隐与点击引用。
+- `tests/themes.test.mjs` 与 `tests/themeStudio.spec.tsx` 检查对比度、预览取消、保存、重启和按明暗模式重置。桌面自检在同一份合成稿件上来回切换主题并核对颜色与原文。
+
 ## 插件开发文档与示例
 
 - 文献工作台和 AILab 的交接示例只用虚构数据。应用与两平台的离线指南均应保留同一个交接标题。

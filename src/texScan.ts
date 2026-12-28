@@ -3,8 +3,23 @@ export type CiteSpan = Span & { key: string };
 const han = /\p{Script=Han}/u;
 const directive =
   /^%+\s*(?:!\s*(?:tex|bib|root)|[<>]|(?:tex|bib|latex)(?:-|\s*[:=])|region\b|endregion\b|arara:|coding[:=]|&)/i;
-const literal =
-  /\\begin\s*\{(verbatim\*?|Verbatim\*?|BVerbatim|lstlisting\*?|minted\*?|comment|filecontents\*?|alltt)\}/y;
+const literalName =
+  /^(?:verbatim\*?|Verbatim\*?|BVerbatim|lstlisting\*?|minted\*?|comment|filecontents\*?|alltt)$/;
+const literal = /\\begin\s*\{([^{}\s]+)\}/y;
+export const isLiteralEnv = (name: string) => literalName.test(name);
+
+// Share the exact literal boundaries with the incremental editor lexer.
+export function inlineLiteralEnd(s: string, from: number) {
+  if (s[from + 1] !== "v" && s[from + 1] !== "l") return from;
+  const inline = /^\\(?:verb\*?|lstinline\*?(?:\[[^\]\n]*\])?)([^\w\s])/.exec(
+    s.slice(from, from + 512),
+  );
+  if (!inline) return from;
+  const newline = s.indexOf("\n", from);
+  const close = s.indexOf(inline[1], from + inline[0].length);
+  const end = newline < 0 ? s.length : newline;
+  return close < 0 ? end : Math.min(end, close + 1);
+}
 
 // Mask syntax without changing UTF-16 offsets, so the build, outline and
 // editor all see the same active TeX. This is a lexer, not a macro expander.
@@ -46,7 +61,7 @@ export function scanTeX(s: string) {
     if (ch === "b") {
       literal.lastIndex = from;
       const env = literal.exec(s);
-      if (env) {
+      if (env && isLiteralEnv(env[1])) {
         const end = "\\end{" + env[1] + "}",
           endAt = s.indexOf(end, literal.lastIndex);
         const to = endAt < 0 ? s.length : endAt + end.length;
@@ -56,15 +71,8 @@ export function scanTeX(s: string) {
       }
     }
     if (ch === "v" || ch === "l") {
-      const inline =
-        /^\\(?:verb\*?|lstinline\*?(?:\[[^\]\n]*\])?)([^\w\s])/.exec(
-          s.slice(from, from + 512),
-        );
-      if (inline) {
-        const newline = s.indexOf("\n", from);
-        const close = s.indexOf(inline[1], from + inline[0].length);
-        const end = newline < 0 ? s.length : newline;
-        const to = close < 0 ? end : Math.min(end, close + 1);
+      const to = inlineLiteralEnd(s, from);
+      if (to > from) {
         ignored.push({ from, to });
         tokens.lastIndex = to;
       }

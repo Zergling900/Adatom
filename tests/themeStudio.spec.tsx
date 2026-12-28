@@ -37,6 +37,50 @@ const press = (name: string) =>
     within(screen.getByRole("dialog")).getByRole("button", { name }),
   );
 const prefs = () => loadPrefs(localStorage.getItem(localKey("themes-v1")));
+it("previews writing colors, cancels safely and resets only the current appearance", () => {
+  bindDevice("palette");
+  start();
+  const color = () =>
+    document.documentElement.style.getPropertyValue("--syntax-comment");
+  const choose = (value: string) =>
+    fireEvent.change(screen.getByLabelText("注释颜色"), { target: { value } });
+  open();
+  press("青瓷");
+  press("应用主题");
+  const original = color();
+  open();
+  fireEvent.click(screen.getByText("写作配色"));
+  choose("#663366");
+  expect(color()).toBe("#663366");
+  press("取消");
+  expect(color()).toBe(original);
+  expect(prefs().writing).toBeUndefined();
+  open();
+  fireEvent.click(screen.getByText("写作配色"));
+  choose("#ffffff");
+  expect(color()).not.toBe("#ffffff");
+  expect(screen.getByText(/已自动调整注释/)).toBeTruthy();
+  choose("#663366");
+  press("松夜");
+  expect(color()).not.toBe("#663366");
+  choose("#ddffdd");
+  press("应用主题");
+  expect(prefs().writing).toEqual({
+    light: { comment: "#663366" },
+    dark: { comment: "#ddffdd" },
+  });
+  cleanup();
+  start();
+  expect(color()).toBe("#ddffdd");
+  open();
+  fireEvent.click(screen.getByText("写作配色"));
+  press("恢复深色配色");
+  expect(color()).not.toBe("#ddffdd");
+  press("青瓷");
+  expect(color()).toBe("#663366");
+  press("应用主题");
+  expect(prefs().writing).toEqual({ light: { comment: "#663366" } });
+});
 const upload = (theme: object) => {
   const bytes = new TextEncoder().encode("\uFEFF" + JSON.stringify(theme));
   fireEvent.change(screen.getByLabelText("选择 JSON 主题"), {

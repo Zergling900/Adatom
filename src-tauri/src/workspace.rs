@@ -560,6 +560,11 @@ fn fixture(base: &Path) -> Result<PathBuf> {
 \section{Introduction}
 % 中文注释只在源码中保留，测试显隐和保存。
 We examine how the surface energy changes with distance.
+For $x = 2$, see Eq.~\eqref{eq:energy}.
+The relative change is 5\%. % 行尾注释
+\begin{equation}
+  E(x) = \frac{1}{2} k x^2 \label{eq:energy}
+\end{equation}
 
 \section{Methods}
 Each configuration was relaxed before sampling the energy.

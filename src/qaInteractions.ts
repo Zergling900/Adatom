@@ -346,7 +346,18 @@ export async function interact() {
         query(".themeTile[aria-pressed=true]")?.getAttribute("aria-label") ===
         name,
     );
-    if (!save) await shot("themes");
+    if (!save) {
+      await shot("themes");
+      await click(".writingPalette summary");
+      const picker = await until(
+        "writing colors",
+        () =>
+          document.querySelectorAll(".writingPalette[open] input[type=color]")
+            .length === 6 && query(".writingPalette"),
+      );
+      picker.scrollIntoView({ block: "center" });
+      await shot("writing-palette");
+    }
     await button(save ? "应用主题" : "取消", 'dialog[aria-label="主题"]');
     await click(
       'dialog[aria-label="文献库设置"] button[aria-label="关闭对话框"]',
@@ -1082,6 +1093,39 @@ export async function interact() {
   const originalSource = currentSource();
   if (!originalSource.includes("中文注释"))
     throw Error("missing comment fixture");
+  const syntaxColors = () =>
+    until("distinct colors for writing", () => {
+      const colors = [
+        "",
+        " .srcComment",
+        " .srcCommand",
+        " .srcNumber",
+        " .srcMath",
+        " .srcReference",
+        " .srcArgument",
+      ].map((suffix) => {
+        const el = query(".editorPane .cm-content" + suffix);
+        return el && getComputedStyle(el).color;
+      });
+      return (
+        colors.every(Boolean) &&
+        new Set(colors).size === colors.length &&
+        colors.join("|")
+      );
+    });
+  const lightColors = await syntaxColors();
+  await theme("松夜");
+  if ((await syntaxColors()) === lightColors)
+    throw Error("writing syntax did not follow appearance");
+  await shot("dark-project");
+  await theme("青瓷");
+  if (
+    currentSource() !== originalSource ||
+    query(".closeFile.unsaved") ||
+    (await syntaxColors()) !== lightColors
+  )
+    throw Error("theme change altered the draft or colors failed to restore");
+  await trace("light and dark writing colors preserve source");
   await click('button[aria-label="隐藏中文注释"]');
   if (
     currentSource() !== originalSource ||

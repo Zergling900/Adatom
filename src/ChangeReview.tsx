@@ -2,11 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, X, FileDiff } from "lucide-react";
 import { EditorState } from "@codemirror/state";
 import { EditorView, lineNumbers } from "@codemirror/view";
-import { StreamLanguage } from "@codemirror/language";
+import { sourceLanguage } from "./writingLanguage";
 import { syntaxTheme } from "./syntaxTheme";
-import { stex } from "@codemirror/legacy-modes/mode/stex";
 import { getChunks, unifiedMergeView } from "@codemirror/merge";
-import { texFile, type FileEdit } from "./project";
+import { type FileEdit } from "./project";
 import "./changeReview.css";
 
 export type Preview = { key: string; files: FileEdit[]; index: number };
@@ -44,7 +43,7 @@ export function ChangeReview({
           }),
           EditorView.lineWrapping,
           lineNumbers(),
-          texFile(edit.path) ? StreamLanguage.define(stex) : [],
+          sourceLanguage(edit.path),
           unifiedMergeView({
             original: edit.before ?? "",
             mergeControls: false,

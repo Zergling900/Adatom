@@ -33,12 +33,12 @@
   text-decoration: underline;
   text-decoration-style: dotted;
   text-underline-offset: 3px;
-  text-decoration-color: var(--leaf);
+  text-decoration-color: currentColor;
   border-radius: 3px;
 }
 .editorPane .texCitation:hover {
   background: var(--tint);
-  color: var(--brand);
+  text-decoration-style: solid;
 }
 .citationCheck {
   border: 1px solid var(--line);

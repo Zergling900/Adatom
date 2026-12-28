@@ -12,7 +12,80 @@ import {
   parseTheme,
   contrast,
   maxThemes,
+  writingPalette,
+  writingRoles,
 } from "../src/themes.ts";
+test("all writing colors are distinct from body text and readable in shipped appearances", () => {
+  for (const t of [...builtins, sample]) {
+    const { resolved } = writingPalette(t, defaults);
+    assert.equal(new Set([...Object.values(resolved), t.colors.ink]).size, 7);
+    for (const role of writingRoles) {
+      for (const bg of [t.colors.surface, t.colors.quiet, t.colors.tint]) {
+        assert.ok(contrast(resolved[role], bg) >= 4.5, t.id + " " + role);
+      }
+    }
+    const chosen = t.colors.surface;
+    const prefs = { ...defaults, writing: { [t.mode]: { comment: chosen } } };
+    const adjusted = writingPalette(t, prefs);
+    assert.equal(adjusted.requested.comment, chosen);
+    assert.ok(contrast(adjusted.resolved.comment, chosen) >= 4.5);
+    assert.equal(prefs.writing[t.mode].comment, chosen);
+    assert.equal(adjusted.resolved.math, resolved.math);
+  }
+});
+test("mid-tone plugins keep selected and active text on the readable side of the contrast boundary", () => {
+  for (const [mode, bg, ink] of [
+    ["light", "#797979", "#000000"],
+    ["dark", "#737373", "#ffffff"],
+  ]) {
+    const theme = parseTheme(
+      JSON.stringify({
+        ...sample,
+        mode,
+        colors: {
+          ink,
+          muted: ink,
+          brand: ink,
+          onBrand: bg,
+          surface: bg,
+          quiet: bg,
+          tint: bg,
+        },
+      }),
+    );
+    const { resolved, accent } = writingPalette(theme, defaults);
+    assert.equal(accent, mode === "dark" ? "#000000" : "#ffffff");
+    for (const c of Object.values(resolved)) assert.ok(contrast(c, bg) >= 4.5);
+  }
+});
+test("restores only known per-appearance colors without passing arbitrary CSS", () => {
+  const prefs = loadPrefs(
+    JSON.stringify({
+      ...defaults,
+      writing: {
+        light: {
+          comment: "#224422",
+          math: "url(https://example.invalid)",
+          other: "#123456",
+          number: "#FFF",
+        },
+        dark: { comment: "#abcdef", command: [] },
+        extra: { math: "#222222" },
+      },
+    }),
+  );
+  assert.deepEqual(prefs.writing, {
+    light: { comment: "#224422" },
+    dark: { comment: "#abcdef" },
+  });
+  assert.equal(loadPrefs('{"installed":[],"writing":null}').writing, undefined);
+  assert.equal(
+    loadPrefs(
+      '{"installed":[],"writing":{"light":{"math":"#fff000;display:none"}}}',
+    ).writing,
+    undefined,
+  );
+});
 test("all shipped palettes pass normal-text contrast and follow the OS without changing a manual selection", () => {
   for (const t of [...builtins, sample]) {
     const file = { ...t, id: "example.theme" };
@@ -74,7 +147,7 @@ test("custom themes update by ID and expose only approved variables", () => {
     style: {
       setProperty: (k, v) =>
         assert.ok(
-          /^--(brand|on-brand|quiet|surface|muted|ink|tint|radius|reading-size|editor-size|reading-font)$/.test(
+          /^--(brand|on-brand|quiet|surface|muted|ink|tint|radius|reading-size|editor-size|reading-font|syntax-(?:accent|comment|command|math|number|reference|argument))$/.test(
             k,
           ) && typeof v === "string",
         ),

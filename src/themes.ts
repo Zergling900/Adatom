@@ -21,6 +21,7 @@ export type ThemePrefs = {
   installed: Theme[];
   readingSize: number;
   editorSize: number;
+  writing?: WritingOverrides;
 };
 export const defaults: ThemePrefs = {
   current: "system",
@@ -108,6 +109,102 @@ export function contrast(a: string, b: string) {
   const x = luminance(a),
     y = luminance(b);
   return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}
+// Keep device preferences independent of the portable theme file. Each
+// appearance has its own set of overrides when the OS changes at night.
+export const writingLabels = {
+  comment: "注释",
+  command: "命令",
+  math: "公式",
+  number: "数字",
+  reference: "引用与标签",
+  argument: "环境与路径",
+};
+export type WritingRole = keyof typeof writingLabels;
+export type WritingColors = Record<WritingRole, string>;
+type WritingOverrides = Partial<Record<Theme["mode"], Partial<WritingColors>>>;
+export const writingRoles = Object.keys(writingLabels) as WritingRole[];
+const inks: Record<Theme["mode"], WritingColors> = {
+  light: {
+    comment: "#247344",
+    command: "#215ab6",
+    math: "#803fac",
+    number: "#a44b0b",
+    reference: "#ae305e",
+    argument: "#006c7a",
+  },
+  dark: {
+    comment: "#87d59d",
+    command: "#90beff",
+    math: "#d6abff",
+    number: "#ffbb78",
+    reference: "#ff9fbd",
+    argument: "#61d7d5",
+  },
+};
+function readWriting(value: unknown) {
+  const result: WritingOverrides = {};
+  if (!value || typeof value !== "object") return result;
+  for (const mode of ["light", "dark"] as const) {
+    const set = (value as WritingOverrides)[mode];
+    if (!set || typeof set !== "object") continue;
+    for (const role of writingRoles) {
+      const color = set[role];
+      if (typeof color === "string" && /^#[0-9a-f]{6}$/i.test(color))
+        (result[mode] ??= {})[role] = color;
+    }
+  }
+  return result;
+}
+function blend(a: string, b: string, amount: number) {
+  const channel = (s: string, i: number) => parseInt(s.slice(i, i + 2), 16);
+  return (
+    "#" +
+    [1, 3, 5]
+      .map((i) =>
+        Math.round(channel(a, i) * (1 - amount) + channel(b, i) * amount)
+          .toString(16)
+          .padStart(2, "0"),
+      )
+      .join("")
+  );
+}
+export function writingPalette(theme: Theme, prefs: ThemePrefs) {
+  const { mode, colors } = theme;
+  const requested = { ...inks[mode], ...readWriting(prefs.writing)[mode] };
+  const resolved = { ...requested };
+  const end = mode === "dark" ? "#ffffff" : "#000000";
+  // The active line can overlap the selection. A mid-tone custom theme
+  // may have too little contrast even at the darkest/lightest text color.
+  // In that case tint the backgrounds in the other direction instead.
+  function tints(accent: string) {
+    const line = mode === "light" ? 0.06 : 0.09;
+    const selection = blend(colors.surface, accent, 0.23);
+    return [
+      blend(colors.surface, accent, line),
+      selection,
+      blend(selection, accent, line),
+    ];
+  }
+  const accent = tints(colors.brand).every((bg) => contrast(end, bg) >= 4.5)
+    ? colors.brand
+    : mode === "dark"
+      ? "#000000"
+      : "#ffffff";
+  const backgrounds = [
+    colors.surface,
+    colors.quiet,
+    colors.tint,
+    ...tints(accent),
+  ];
+  for (const role of writingRoles) {
+    for (let n = 0; n <= 40; n++) {
+      const c = n ? blend(requested[role], end, n / 40) : requested[role];
+      resolved[role] = c;
+      if (backgrounds.every((b) => contrast(c, b) >= 4.5)) break;
+    }
+  }
+  return { requested, resolved, accent };
 }
 function exact(
   o: unknown,
@@ -247,11 +344,13 @@ export function loadPrefs(text: string | null): ThemePrefs {
     )
       ? data.current
       : "system";
+    const writing = readWriting(data.writing);
     return {
       current,
       installed,
       readingSize: size(data.readingSize),
       editorSize: size(data.editorSize),
+      ...(Object.keys(writing).length ? { writing } : {}),
     };
   } catch {
     return defaults;
@@ -261,6 +360,10 @@ export function applyTheme(root: HTMLElement, p: ThemePrefs, night: boolean) {
   const t = activeTheme(p, night);
   root.dataset.appearance = t.mode;
   root.dataset.theme = t.id;
+  const { resolved, accent } = writingPalette(t, p);
+  root.style.setProperty("--syntax-accent", accent);
+  for (const role of writingRoles)
+    root.style.setProperty("--syntax-" + role, resolved[role]);
   for (const key of Object.keys(day.colors) as (keyof Colors)[]) {
     root.style.setProperty(
       "--" + (key === "onBrand" ? "on-brand" : key),

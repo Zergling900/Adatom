@@ -1,5 +1,11 @@
 # 可复现测试
 
+## 写作配色
+
+1. 运行 `scripts/dev node --test tests/themes.test.mjs` 和 `scripts/dev npm run test:ui`。检查浅色与深色独立保存、预览取消、低对比度修正、行内和跨行公式、转义百分号、逐字内容及 BibTeX 的网址。
+2. 运行 `scripts/dev npm run qa`。编辑器正文与六类标记应有七个不同的计算后颜色。青瓷切到松夜再切回，原文逐字相同，文件保持已保存状态。
+3. 满足完整自检条件的 Mac 上运行 `scripts/dev npm run qa -- --full --views`。对照合成的 `project`、`dark-project`、`comments`、`writing-palette` 与 `review-small`。确认注释清楚可读、隐藏后公式仍完整、六项色块可见、增删标记优先。截图仅供本机检查。
+
 ## 原生会话
 
 1. 运行 `scripts/dev cargo test --locked -p adatom agents::`，核对不同编号拒绝发送、临时通道隔离、翻页、隐藏工具及来源撤权。用 `scripts/dev npm run test:ui` 覆盖新建、切换、延迟读取、刷新、入口移除和同步隔离。

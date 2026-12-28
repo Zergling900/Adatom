@@ -17,7 +17,11 @@
   --brand-over: color-mix(in srgb, var(--brand) 90%, var(--ink));
   --hover: color-mix(in srgb, var(--ink) 7%, transparent);
   --ring: color-mix(in srgb, var(--brand) 18%, transparent);
-  --active-line: color-mix(in srgb, var(--brand) 6%, transparent);
+  --active-line: color-mix(
+    in srgb,
+    var(--syntax-accent, var(--brand)) 6%,
+    transparent
+  );
   --warning: #874415;
   --danger: #9c3932;
   --success: #16613e;
@@ -38,7 +42,11 @@
   --purple: #dcc0fe;
   --info: #a7ceff;
   --line: color-mix(in srgb, var(--ink) 16%, var(--surface));
-  --active-line: color-mix(in srgb, var(--brand) 9%, transparent);
+  --active-line: color-mix(
+    in srgb,
+    var(--syntax-accent, var(--brand)) 9%,
+    transparent
+  );
 }
 :root[data-appearance="light"] {
   color-scheme: light;
@@ -97,7 +105,11 @@
 .app .cm-editor .cm-selectionMatch,
 .app .cm-editor .cm-selectionBackground,
 .app .cm-editor.cm-focused .cm-selectionBackground {
-  background: color-mix(in srgb, var(--brand) 23%, var(--surface));
+  background: color-mix(
+    in srgb,
+    var(--syntax-accent, var(--brand)) 23%,
+    var(--surface)
+  );
 }
 .app .cm-editor .cm-searchMatch {
   background: var(--warning-tint);
@@ -233,7 +245,7 @@
 .themePreview,
 .themeSizes {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 16px;
 }
 .themePreview {
@@ -256,11 +268,123 @@
   font-size: var(--reading-size);
 }
 .themePreview code {
+  overflow-wrap: anywhere;
   font-family: var(--picked-code, ui-monospace, monospace);
   font-size: var(--picked-code-size, var(--editor-size));
+  display: block;
+  line-height: 1.55;
 }
-.themePreview code span {
-  color: var(--brand);
+:is(.editorPane, .themePreview) .srcComment {
+  color: var(--syntax-comment, var(--success));
+}
+:is(.editorPane, .themePreview) .srcCommand {
+  color: var(--syntax-command, var(--info));
+}
+:is(.editorPane, .themePreview) .srcMath {
+  color: var(--syntax-math, var(--purple));
+}
+:is(.editorPane, .themePreview) .srcNumber {
+  color: var(--syntax-number, var(--warning));
+}
+:is(.editorPane, .themePreview) :is(.srcReference, .texCitation) {
+  color: var(--syntax-reference, var(--purple));
+}
+:is(.editorPane, .themePreview) .srcArgument {
+  color: var(--syntax-argument, var(--brand));
+}
+.editorPane .srcHeading {
+  font-weight: 650;
+}
+.editorPane .srcBracket {
+  color: var(--ink-soft);
+}
+/* Search selection and the assistant's diff take priority even when
+   CodeMirror nests a highlighted token inside another mark. */
+.app
+  .cm-editor
+  :is(.cm-searchMatch-selected, .cm-matchingBracket, .cm-nonmatchingBracket)
+  span,
+.changeReview
+  .diffEditor
+  .cm-editor
+  :is(.cm-changedText, .cm-deletedText)
+  span {
+  color: inherit;
+}
+.writingPalette {
+  border-block: 1px solid var(--line);
+}
+.writingPalette summary {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  list-style: none;
+  padding: 12px 2px;
+  gap: 7px;
+  font-size: 14px;
+}
+.writingPalette summary::-webkit-details-marker {
+  display: none;
+}
+.writingPalette summary svg {
+  width: 15px;
+  height: 15px;
+  color: var(--muted);
+}
+.writingPalette[open] summary svg {
+  transform: rotate(90deg);
+}
+.writingPalette summary i {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+}
+.syntaxGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(175px, 100%), 1fr));
+  gap: 8px;
+}
+.themeStudio .syntaxGrid label {
+  flex-direction: row;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  background: var(--quiet);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.themeStudio .syntaxGrid label:is(:hover, :focus-within) {
+  border-color: var(--brand);
+}
+.themeStudio .syntaxGrid input[type="color"] {
+  width: 27px;
+  height: 23px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  overflow: hidden;
+  cursor: pointer;
+  background: transparent;
+}
+.syntaxGrid input::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.syntaxGrid input::-webkit-color-swatch {
+  border: none;
+  border-radius: 5px;
+}
+.syntaxNote {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 7px 0;
+}
+.syntaxNote button {
+  font-size: 12px;
 }
 .themeSizes > label span,
 .themePluginBar {
