@@ -2,6 +2,8 @@
 
 ## 插件开发文档与示例
 
+- 文献工作台和 AILab 的交接示例只用虚构数据。应用与两平台的离线指南均应保留同一个交接标题。
+
 - 由 [指南](PLUGINS.md) 进入。主题与证据转换在 `tests/pluginExamples.test.mjs` 中用正式解析和导出路径验证。模型包在 `model_packs.rs` 的测试中直接读取发行样例。
 - `tests/pluginGuide.spec.tsx` 检查按需加载与复制失败提示，`scripts/test_plugin_guide.py` 检查两个离线手册，`src/guideExercise.ts` 检查真实窗口、面板和代码块宽度。
 

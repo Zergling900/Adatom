@@ -1,6 +1,6 @@
 # 构建与测试
 
-## Adatom 0.9.1 双平台构建
+## Adatom 0.9.2 双平台构建
 
 普通用户见 [Mac](MACOS.md) 和 [Windows](WINDOWS.md)。从源码构建需要 Git、Node.js 24、npm（使用 package-lock.json）、rustup 及 Rust 1.101.0 的 rustfmt 和 Clippy。包装和测试用 CPython 3.11 以上，CI 使用 3.13，不需要第三方 Python 包。
 
