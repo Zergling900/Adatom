@@ -36,6 +36,18 @@ with tempfile.TemporaryDirectory(prefix="adatom-guard-") as scratch:
     git("add", ".")
     expect(True)
     git("commit", "-qm", "Only code")
+    # License files still pass through the same content checks as source.
+    for name in ["LICENSE", "docs/licenses/CPAL-1.0.txt"]:
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("Example license notice")
+        git("add", name)
+        expect(True)
+        path.write_text("sk-" + "mock" * 7)
+        git("add", name)
+        expect(False)
+        git("rm", "-q", "--cached", name)
+        path.unlink()
     disguised = root / "src" / "payload.ts"
     with sqlite3.connect(disguised) as db:
         db.execute("CREATE TABLE example (n INTEGER)")
@@ -45,7 +57,7 @@ with tempfile.TemporaryDirectory(prefix="adatom-guard-") as scratch:
     git("rm", "--cached", "-q", "src/payload.ts")
     disguised.unlink()
     expect(True)
-    for name in ["sync-key-v1", "exchange.sealed", "export.csv", "paper.pdf",
+    for name in ["docs/licenses/other.txt", "sync-key-v1", "exchange.sealed", "export.csv", "paper.pdf",
                  "library.sqlite3", "archive.tar.age", "archive.tar", "docs.archive.age", "data.json", "src/private.key", "notebook.ipynb"]:
         path = root / name
         path.write_text("fictional data")

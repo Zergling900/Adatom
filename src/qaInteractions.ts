@@ -1447,10 +1447,14 @@ export async function interact() {
     selection: { anchor: activeEditor().state.doc.line(2).from },
   });
   await wait(120);
-  await click('button[title^="保存所有修改"]');
+  const saveAll = 'button[title^="保存所有修改"]:enabled';
+  await click(saveAll);
+  // Dirty markers clear before the folder refresh finishes. Closing while
+  // the writer is busy would ignore the click and never reopen the folder.
   await until(
-    "no dirty files",
+    "save complete and no dirty files",
     () =>
+      query(saveAll) &&
       !query(".treeRow i") &&
       !query(".closeFile.unsaved") &&
       !query(".compileError"),

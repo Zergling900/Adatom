@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import notices
 import release
 
 
@@ -25,6 +26,26 @@ class Release(unittest.TestCase):
                 package.with_suffix(".sha256").write_text(
                     release.sha(package) + "  " + name + "\r\n", encoding="ascii"
                 )
+
+    @unittest.skipUnless((notices.ROOT / "node_modules").exists(), "run npm ci for notice checks")
+    def test_notices_use_locked_citation_sources(self):
+        output = self.root / "notices.txt"
+        with patch.object(notices, "rust_dependencies", return_value=[]):
+            notices.generate(output, "x86_64-pc-windows-msvc")
+        text = output.read_text(encoding="utf-8")
+        for path in (
+            "LICENSE",
+            "docs/licenses/CPAL-1.0.txt",
+            "node_modules/citeproc/LICENSE",
+            "node_modules/pdfjs-dist/standard_fonts/LICENSE_FOXIT",
+        ):
+            self.assertIn((notices.ROOT / path).read_text(encoding="utf-8").strip(), text)
+        self.assertIn("Copyright (c) 2026 Zergling900", text)
+        self.assertIn("https://registry.npmjs.org/citeproc/-/citeproc-2.5.0.tgz", text)
+        self.assertIn("npm  citeproc 2.5.0  CPAL-1.0\n", text)
+        self.assertIn("https://creativecommons.org/licenses/by-sa/3.0/", text)
+        self.assertIn("Brenton M. Wiernik", text)
+        self.assertIn("Locale en-US", text)
 
     def test_ref_and_private_gate(self):
         release.validate_ref("refs/tags/" + release.TAG)

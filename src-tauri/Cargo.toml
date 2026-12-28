@@ -1,6 +1,7 @@
 [package]
 name = "adatom"
 version = "0.9.3"
+license = "MIT"
 edition = "2024"
 publish = false
 

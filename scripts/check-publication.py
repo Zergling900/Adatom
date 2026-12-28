@@ -37,9 +37,10 @@ def paths(ref):
 TOP = {
     ".gitignore", ".gitattributes", "Cargo.toml", "Cargo.lock", "package.json", "package-lock.json",
     "index.html", "rust-toolchain.toml", "tsconfig.json", "AGENTS.md", "ARCHITECTURE.md", "CHANGELOG.md",
-    "DEVELOPMENT.md", "README.md", "ROADMAP.md",
+    "DEVELOPMENT.md", "README.md", "ROADMAP.md", "LICENSE",
 }
 EXACT = {
+    "docs/licenses/CPAL-1.0.txt",
     "examples/local-model.json", "examples/pine.adatom-theme.json", "examples/review.mjs",
     ".github/workflows/ci.yml", ".github/workflows/release.yml", "postcss.config.mjs",
     "scripts/installer.iss", "src/font-sources.json",

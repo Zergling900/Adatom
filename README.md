@@ -2,7 +2,7 @@
 
 **Adatom 是一款把文献阅读和论文写作放在一起的桌面应用。** 读到值得引用的段落时，记下它能支持哪个论点。写 LaTeX 稿件时，可以按章节查找这些证据，点击页码回到 PDF 原文。
 
-[下载桌面应用](https://github.com/Zergling900/Adatom/releases/latest) · [Mac 安装](docs/MACOS.md) · [Windows 安装](docs/WINDOWS.md) · [使用手册](docs/USER_GUIDE.md) · [从源码构建](docs/DEVELOPMENT.md)
+[下载桌面应用](https://github.com/Zergling900/Adatom/releases/latest) · [Mac 安装](docs/MACOS.md) · [Windows 安装](docs/WINDOWS.md) · [使用手册](docs/USER_GUIDE.md) · [从源码构建](docs/DEVELOPMENT.md) · [MIT 许可证](LICENSE)
 
 ## 第一次使用
 
@@ -25,6 +25,8 @@
 | Windows 免安装 | `*-windows-x64.zip` | 全部解压后双击 `Adatom.exe` |
 
 请核对下载来源和对应的 `.sha256`。Mac 版采用临时签名，未做 Developer ID 签名和公证。Windows 版未签名，需要 [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/)。请保留系统安全设置。升级前退出应用，备份文献库和外部稿件目录。
+
+转发已发布的安装包时，请一并附上[引文引擎等第三方组件的许可和源码说明](docs/THIRD_PARTY.md)。
 
 文献默认保存在本机。外部 AI、网盘同步和自动阅读需要另行启用。授权前请核对发送范围与费用。
 
@@ -101,3 +103,9 @@ scripts/build-macos.sh
 [主题开发](docs/THEMES.md) · [产品范围](docs/REQUIREMENTS.md) · [路线图](ROADMAP.md) · [任务书](docs/TASKS.md) · [架构](ARCHITECTURE.md) · [数据模型](docs/DATA_MODEL.md) · [同步协议](docs/SYNC_PROTOCOL.md) · [模型与发现](docs/AI_ARCHITECTURE.md) · [归档主机](docs/STATION.md) · [研究数据](docs/RESEARCH_DATA.md)
 
 [测试策略](docs/TEST_STRATEGY.md) · [变更记录](CHANGELOG.md) · [会话交接](docs/SESSION_HANDOFF.md) · [协作规范](AGENTS.md)
+
+## 许可与第三方组件
+
+Adatom 的原创代码和文档采用 [MIT 许可证](LICENSE)，署名为 `Copyright (c) 2026 Zergling900`。你可以使用、修改和再分发，包括商用。再分发软件副本或其实质部分时，请保留版权声明和许可声明。
+
+第三方依赖各自保留原许可。引文排版引擎 citeproc-js 按 CPAL 1.0 分发，所附 CSL 引用样式和语言资源采用 CC BY-SA 3.0。详见[第三方许可与源码](docs/THIRD_PARTY.md)和随包的 `Third-party notices.txt`。上述授权不涵盖导入的论文、附件或个人文献库。

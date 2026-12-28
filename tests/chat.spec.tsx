@@ -112,6 +112,19 @@ test("changing imported endpoints always previews a single request and excludes 
   }
 });
 
+async function optInForThisConversation() {
+  // A label can already exist before showModal() and the per-request
+  // consent reset have run. Click only the control in the open dialog.
+  await screen.findByRole("dialog", { name: /核对发送给/ });
+  const box = screen.getByRole<HTMLInputElement>("checkbox", {
+    name: /本次对话直接发送问题/,
+  });
+  expect(box.closest("dialog[open]")).not.toBeNull();
+  expect(box.checked).toBe(false);
+  fireEvent.click(box);
+  expect(box.checked).toBe(true);
+}
+
 function fixture() {
   const messages: string[] = [];
   const replies: string[] = [];
@@ -215,7 +228,7 @@ test("one sidebar carries a discussion across new manuscript acceptance but not 
   );
   await send("先聊一下写作结构");
   expect(messages).toHaveLength(0);
-  fireEvent.click(await screen.findByLabelText(/本次对话直接发送问题/));
+  await optInForThisConversation();
   await click("允许并发送");
   await screen.findByText("Start with the substrate.");
   await send("按刚才的意见创建文件");
@@ -319,7 +332,7 @@ test("the same conversation follows reading, requires approval per page group an
     proposal,
   );
   await app.send("A scientific question");
-  fireEvent.click(await screen.findByLabelText(/本次对话直接发送问题/));
+  await optInForThisConversation();
   await app.click("允许并发送");
   await screen.findByText("First response");
   app.view(r);
